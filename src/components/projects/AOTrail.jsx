@@ -19,6 +19,9 @@ const fmtDate = v => {
 const tsOf = v => { const t = new Date(v || 0).getTime(); return Number.isFinite(t) ? t : 0; };
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+// Last result per AO, so reopening a card shows the trail at once while fresh data loads behind it.
+const trailCache = new Map();
+
 // SOC reports are read through the server (the table is not readable from the browser); share one request per project.
 const socCache = new Map();
 function loadSocReports(projectId, force = false) {
@@ -64,13 +67,42 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
   // The card renders one instance for each placement; only the one that fits the screen shows and loads.
   const show = placement === 'bottom' ? !wide : wide;
 
+  // Show the trail the moment the card opens: what was loaded last time is used straight away, the database
+  // answers replace it as soon as they arrive, and the slow checks (live postal status, SOC reports) fill in after.
+  const cacheKey = `${projectId}|${aoKey}`;
+  useEffect(() => {
+    const hit = trailCache.get(cacheKey);
+    if (hit) { setNotices(hit.notices); setSoc(hit.soc); }
+  }, [cacheKey]);
+
   const load = useCallback(async (force = false) => {
     if (!show || !projectId || !aoKey) return;
+    const socPromise = loadSocReports(String(projectId), force).then(r => socForAO(r, ao, aoKey));
     const { data: rows } = await sb.from('notices')
       .select('id, run_number, notice_date, created_at, section_1, section_2, section_3, section_6, section_10, section_2_subsections, delivery_method, posted_letter_id, status')
       .eq('project_id', String(projectId)).eq('ao_id', aoKey).eq('status', 'served')
       .order('notice_date', { ascending: true }).order('run_number', { ascending: true });
     const list = rows || [];
+    const ids = list.map(n => n.posted_letter_id).filter(Boolean);
+    const [lettersRes, copiesRes] = await Promise.all([
+      ids.length ? sb.from('posted_letters').select('id, tracking_number, status, testmode, shipped_at, returned_reason').in('id', ids) : Promise.resolve({ data: [] }),
+      list.length ? sb.from('posted_letters')
+        .select('id, notice_id, created_at, tracking_number, status, testmode, shipped_at, returned_reason')
+        .in('notice_id', list.map(n => n.id)).order('created_at', { ascending: true }) : Promise.resolve({ data: [] }),
+    ]);
+    const build = (letterRows, copyRows) => {
+      const letters = {}; for (const l of letterRows) letters[l.id] = l;
+      const copies = {}; for (const l of copyRows) (copies[l.notice_id] = copies[l.notice_id] || []).push(l);
+      return list.map(n => ({ notice: n, letter: n.posted_letter_id ? letters[n.posted_letter_id] || null : null, copies: copies[n.id] || [] }));
+    };
+    const letterRows = lettersRes.data || [];
+    const copyRows = copiesRes.data || [];
+    const first = build(letterRows, copyRows);
+    setNotices(first);
+    const prev = trailCache.get(cacheKey);
+    trailCache.set(cacheKey, { notices: first, soc: prev?.soc ?? null });
+
+    // Live postal status (a call to the carrier) is slow, so it updates the trail afterwards.
     const { data: { session } } = await sb.auth.getSession();
     const refresh = async l => {
       if (letterStatusLabel(l.status).final) return l;
@@ -79,22 +111,17 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
         return res.ok ? { ...l, ...(await res.json()) } : l;
       } catch { return l; }
     };
-    const letters = {};
-    const ids = list.map(n => n.posted_letter_id).filter(Boolean);
-    if (ids.length) {
-      const { data } = await sb.from('posted_letters').select('id, tracking_number, status, testmode, shipped_at, returned_reason').in('id', ids);
-      for (const l of await Promise.all((data || []).map(refresh))) letters[l.id] = l;
+    const needsRefresh = [...letterRows, ...copyRows].some(l => !letterStatusLabel(l.status).final);
+    const socNow = await socPromise;
+    setSoc(socNow);
+    trailCache.set(cacheKey, { notices: first, soc: socNow });
+    if (needsRefresh) {
+      const [lr, cr] = await Promise.all([Promise.all(letterRows.map(refresh)), Promise.all(copyRows.map(refresh))]);
+      const fresh = build(lr, cr);
+      setNotices(fresh);
+      trailCache.set(cacheKey, { notices: fresh, soc: socNow });
     }
-    const copies = {};
-    if (list.length) {
-      const { data: copyRows } = await sb.from('posted_letters')
-        .select('id, notice_id, created_at, tracking_number, status, testmode, shipped_at, returned_reason')
-        .in('notice_id', list.map(n => n.id)).order('created_at', { ascending: true });
-      for (const l of await Promise.all((copyRows || []).map(refresh))) (copies[l.notice_id] = copies[l.notice_id] || []).push(l);
-    }
-    setNotices(list.map(n => ({ notice: n, letter: n.posted_letter_id ? letters[n.posted_letter_id] || null : null, copies: copies[n.id] || [] })));
-    setSoc(socForAO(await loadSocReports(String(projectId), force), ao, aoKey));
-  }, [projectId, aoKey, show, ao]);
+  }, [projectId, aoKey, show, ao, cacheKey]);
 
   useEffect(() => {
     load();

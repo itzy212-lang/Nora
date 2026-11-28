@@ -15,8 +15,7 @@ export default function WalletCard({ cardStyle, isMobile }) {
   const [busy, setBusy] = useState(0);
   const [sent, setSent] = useState(0);
   const [error, setError] = useState('');
-  if (!plan) return null;
-  const balance = plan.wallet_pence ?? 0;
+  const balance = plan?.wallet_pence ?? 0;
 
   const ask = async amount => {
     setBusy(amount); setError('');
@@ -38,7 +37,7 @@ export default function WalletCard({ cardStyle, isMobile }) {
       <div onClick={() => { setOpen(true); setSent(0); setError(''); }} role="button" tabIndex={0}
         style={{ ...cardStyle, padding: isMobile ? '16px' : '18px 20px', minWidth: 0, cursor: 'pointer' }}>
         <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 8 }}>Wallet</div>
-        <div style={{ fontSize: isMobile ? 22 : 26, fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.5px', lineHeight: 1.1 }}>{gbp(balance)}</div>
+        <div style={{ fontSize: isMobile ? 22 : 26, fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.5px', lineHeight: 1.1 }}>{plan ? gbp(balance) : '£—'}</div>
       </div>
       {open && (
         <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
