@@ -153,8 +153,8 @@ export default function Sidebar({ currentView, onNavigate, onRaiseInvoice, onClo
           <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.7px', marginBottom: 3 }}>Your plan</div>
           <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text)', lineHeight: 1.35 }}>{myPlan.label}</div>
           {myPlan.note && <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>{myPlan.note}</div>}
-          {typeof myPlan.letter_credit_pence === 'number' && myPlan.letter_credit_pence !== 0 && (
-            <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>Letter credit £{(myPlan.letter_credit_pence / 100).toFixed(2)}</div>
+          {typeof myPlan.wallet_pence === 'number' && myPlan.wallet_pence !== 0 && (
+            <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>Wallet £{(myPlan.wallet_pence / 100).toFixed(2)}</div>
           )}
         </div>
       )}

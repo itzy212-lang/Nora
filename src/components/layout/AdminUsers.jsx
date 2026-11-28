@@ -123,17 +123,17 @@ function UserCard({ u, me, onUsers }) {
       </div>
 
       <div style={box}>
-        <div style={lbl}>Letter credit (prepaid)</div>
+        <div style={lbl}>Wallet</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
-          <strong>£{((u.letter_credit_pence || 0) / 100).toFixed(2)}</strong>
+          <strong>£{((u.wallet_pence || 0) / 100).toFixed(2)}</strong>
           <span style={{ color: 'var(--text3)' }}>balance</span>
           <input type="number" step="0.01" placeholder="Add £" value={credit} onChange={e => setCredit(e.target.value)} style={{ width: 90, padding: '5px 8px' }} />
           <button className="btn btn-ghost btn-sm" disabled={!!busy || !(Math.abs(Number(credit)) > 0)}
-            onClick={async () => { await run('credit', { action: 'add_credit', amount_pence: Math.round(Number(credit) * 100) }, 'Credit updated.'); setCredit(''); }}>
-            {busy === 'credit' ? 'Saving…' : 'Add credit'}
+            onClick={async () => { await run('credit', { action: 'add_credit', amount_pence: Math.round(Number(credit) * 100) }, 'Wallet updated.'); setCredit(''); }}>
+            {busy === 'credit' ? 'Saving…' : 'Add to wallet'}
           </button>
         </div>
-        <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 4 }}>Each real letter is taken from this (price plus VAT). Use a minus to take credit away.</div>
+        <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 4 }}>Each real letter is taken from this (price plus VAT). Use a minus to take money away.{u.wallet_requests_pence ? <strong style={{ color: 'var(--amber)' }}> Asked to add £{(u.wallet_requests_pence / 100).toFixed(0)}.</strong> : null}</div>
       </div>
 
       <div style={{ ...box, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

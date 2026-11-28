@@ -6,7 +6,7 @@
 //   set_complimentary   { addons: [...] | null, until: ISO date | null, note }   free Core + bolt-ons; null addons clears it; until null = indefinitely
 //   set_trial           { days }                                        (re)start a free trial of everything
 //   lock / unlock       { reason }                                      unlock returns them to an active plan
-//   add_credit          { amount_pence, note }                          letter credit (prepaid); negative takes it away
+//   add_credit          { amount_pence, note }                          wallet money (prepaid); negative takes it away
 // Nothing here is enforced yet (api/lib/entitlements.js is record-only); this only sets what will apply.
 import { createClient } from '@supabase/supabase-js';
 import { ADDONS, describeAccess } from './lib/entitlements.js';
@@ -38,6 +38,8 @@ async function listUsers() {
   const byId = new Map((plans || []).map(p => [p.user_id, p]));
   const { data: asked } = await supabase.from('upgrade_requests').select('user_id, addon').is('handled_at', null);
   const balances = await extrasBalances(supabase);
+  const { data: topups } = await supabase.from('wallet_topup_requests').select('user_id, amount_pence').is('handled_at', null);
+  const topupsById = new Map((topups || []).map(t => [t.user_id, t.amount_pence]));
   const requestsById = new Map();
   for (const r of asked || []) requestsById.set(r.user_id, [...(requestsById.get(r.user_id) || []), r.addon]);
   return users.map(u => {
@@ -49,7 +51,8 @@ async function listUsers() {
       trial_ends_at: row?.trial_ends_at || null, locked_reason: row?.locked_reason || '', is_admin: !!row?.is_admin,
       access: describeAccess(row),
       upgrade_requests: requestsById.get(u.id) || [],
-      letter_credit_pence: balances.get(u.id)?.balance_pence ?? 0,
+      wallet_pence: balances.get(u.id)?.balance_pence ?? 0,
+      wallet_requests_pence: topupsById.get(u.id) ?? null,
     };
   }).sort((a, b) => String(a.email).localeCompare(String(b.email)));
 }
@@ -73,6 +76,7 @@ export default async function handler(req, res) {
       if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > MAX_CREDIT_CHANGE_PENCE) return res.status(400).json({ error: 'Enter an amount up to £1,000' });
       const { error: creditErr } = await supabase.from('extras_credits').insert({ user_id: userId, amount_pence: amount, note: String(b.note || '').slice(0, 300) || null, added_by: adminId });
       if (creditErr) return res.status(500).json({ error: creditErr.message });
+      if (amount > 0) await supabase.from('wallet_topup_requests').update({ handled_at: new Date().toISOString() }).eq('user_id', userId).is('handled_at', null);
       return res.status(200).json({ ok: true, users: await listUsers() });
     }
     let patch;

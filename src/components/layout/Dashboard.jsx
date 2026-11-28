@@ -5,6 +5,7 @@ import sb from '../../supabaseClient';
 import useDocumentGenerator from '../../hooks/useDocumentGenerator';
 import { buildNoticePlaceholders } from '../../utils/buildNoticePlaceholders';
 import { saveAdjoiningOwners } from '../../utils/adjoiningOwners';
+import WalletCard from './WalletCard';
 
 const cardStyle = {
   background: '#ffffff',
@@ -409,12 +410,13 @@ Give Itzik a concise briefing in 2-3 sentences. Start with "${greeting}, Itzik."
     <div style={{ padding: isMobile ? '16px' : '24px 28px', display: 'flex', flexDirection: 'column', gap: isMobile ? 14 : 16, background: '#f1f3f6', minHeight: '100%' }}>
 
       {/* Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(5, 1fr)', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(6, 1fr)', gap: 14 }}>
         <StatCard label="Active projects" value={activeProjects} colour="blue" isMobile={isMobile} />
         <StatCard label="Unpaid invoices" value={fmt(unpaidInvoices)} colour="amber" isMobile={isMobile} />
         <StatCard label="Needs attention" value={needsAttention} colour="red" isMobile={isMobile} />
         <StatCard label="Fee pipeline" value={fmt(feePipeline)} colour="green" isMobile={isMobile} />
         <StatCard label="Lead pipeline" value={fmt(leadPipeline)} colour="purple" isMobile={isMobile} />
+        <WalletCard cardStyle={cardStyle} isMobile={isMobile} />
       </div>
 
 
