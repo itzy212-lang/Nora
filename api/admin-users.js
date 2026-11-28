@@ -6,9 +6,11 @@
 //   set_complimentary   { addons: [...] | null, until: ISO date | null, note }   free Core + bolt-ons; null addons clears it; until null = indefinitely
 //   set_trial           { days }                                        (re)start a free trial of everything
 //   lock / unlock       { reason }                                      unlock returns them to an active plan
+//   add_credit          { amount_pence, note }                          letter credit (prepaid); negative takes it away
 // Nothing here is enforced yet (api/lib/entitlements.js is record-only); this only sets what will apply.
 import { createClient } from '@supabase/supabase-js';
 import { ADDONS, describeAccess } from './lib/entitlements.js';
+import { MAX_CREDIT_CHANGE_PENCE, extrasBalances } from './lib/extras.js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
@@ -35,6 +37,7 @@ async function listUsers() {
   const { data: plans } = await supabase.from('user_plans').select('*');
   const byId = new Map((plans || []).map(p => [p.user_id, p]));
   const { data: asked } = await supabase.from('upgrade_requests').select('user_id, addon').is('handled_at', null);
+  const balances = await extrasBalances(supabase);
   const requestsById = new Map();
   for (const r of asked || []) requestsById.set(r.user_id, [...(requestsById.get(r.user_id) || []), r.addon]);
   return users.map(u => {
@@ -46,6 +49,7 @@ async function listUsers() {
       trial_ends_at: row?.trial_ends_at || null, locked_reason: row?.locked_reason || '', is_admin: !!row?.is_admin,
       access: describeAccess(row),
       upgrade_requests: requestsById.get(u.id) || [],
+      letter_credit_pence: balances.get(u.id)?.balance_pence ?? 0,
     };
   }).sort((a, b) => String(a.email).localeCompare(String(b.email)));
 }
@@ -64,6 +68,13 @@ export default async function handler(req, res) {
     if (!existing) return res.status(404).json({ error: 'That user has no plan record' });
 
     const b = req.body || {};
+    if (action === 'add_credit') {
+      const amount = Math.round(Number(b.amount_pence));
+      if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > MAX_CREDIT_CHANGE_PENCE) return res.status(400).json({ error: 'Enter an amount up to £1,000' });
+      const { error: creditErr } = await supabase.from('extras_credits').insert({ user_id: userId, amount_pence: amount, note: String(b.note || '').slice(0, 300) || null, added_by: adminId });
+      if (creditErr) return res.status(500).json({ error: creditErr.message });
+      return res.status(200).json({ ok: true, users: await listUsers() });
+    }
     let patch;
     if (action === 'set_addons') {
       if (!validAddons(b.addons)) return res.status(400).json({ error: 'Unknown bolt-on' });

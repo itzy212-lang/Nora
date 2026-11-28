@@ -48,6 +48,7 @@ function UserCard({ u, me, onUsers }) {
   const [until, setUntil] = useState(dateInput(u.complimentary_until));
   const [note, setNote] = useState(u.complimentary_note || '');
   const [trialDays, setTrialDays] = useState('14');
+  const [credit, setCredit] = useState('');
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
 
@@ -119,6 +120,20 @@ function UserCard({ u, me, onUsers }) {
         <button className="btn btn-primary btn-sm" style={{ marginTop: 8 }} disabled={busy || !freeChanged || (freeMode === 'until' && !until)} onClick={saveFree}>
           {busy === 'free' ? 'Saving…' : 'Save free access'}
         </button>
+      </div>
+
+      <div style={box}>
+        <div style={lbl}>Letter credit (prepaid)</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
+          <strong>£{((u.letter_credit_pence || 0) / 100).toFixed(2)}</strong>
+          <span style={{ color: 'var(--text3)' }}>balance</span>
+          <input type="number" step="0.01" placeholder="Add £" value={credit} onChange={e => setCredit(e.target.value)} style={{ width: 90, padding: '5px 8px' }} />
+          <button className="btn btn-ghost btn-sm" disabled={!!busy || !(Math.abs(Number(credit)) > 0)}
+            onClick={async () => { await run('credit', { action: 'add_credit', amount_pence: Math.round(Number(credit) * 100) }, 'Credit updated.'); setCredit(''); }}>
+            {busy === 'credit' ? 'Saving…' : 'Add credit'}
+          </button>
+        </div>
+        <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 4 }}>Each real letter is taken from this (price plus VAT). Use a minus to take credit away.</div>
       </div>
 
       <div style={{ ...box, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

@@ -5,6 +5,7 @@
 // Works the same for every user and every mail/storage provider.
 import { createClient } from '@supabase/supabase-js';
 import { describeAccess, loadPlan } from './lib/entitlements.js';
+import { extrasBalance } from './lib/extras.js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
@@ -18,5 +19,6 @@ export default async function handler(req, res) {
 
   const row = await loadPlan(supabase, user.id);
   const d = describeAccess(row);
-  return res.status(200).json({ ...d, is_admin: !!row?.is_admin });
+  const extras = await extrasBalance(supabase, user.id);
+  return res.status(200).json({ ...d, is_admin: !!row?.is_admin, letter_credit_pence: extras.balance_pence });
 }

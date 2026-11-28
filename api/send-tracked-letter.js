@@ -12,6 +12,7 @@ import { createClient } from '@supabase/supabase-js';
 import { PDFDocument } from 'pdf-lib';
 import { MAX_SHEETS, letterPriceBreakdown, letterCostPence, royalMailTrackingUrl, costToPence } from './lib/letter-post.js';
 import { buildPrintForm, createPrint } from './lib/intelliprint.js';
+import { extrasBalance, poundsText } from './lib/extras.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '4mb' } } };
 
@@ -61,6 +62,16 @@ export default async function handler(req, res) {
   const price = letterPriceBreakdown(sheets);
   if (Number.isFinite(Number(expected_price_pence)) && Number(expected_price_pence) !== price.net) {
     return res.status(409).json({ error: 'The price has changed since you looked. Please check it again.', sheets, price });
+  }
+
+  // Letters are prepaid: a real letter is paid for from the person's letter credit (price + VAT). The owner's own
+  // letters are recorded the same way but never refused, as the owner pays Intelliprint directly.
+  const grossPence = price.net + price.vat;
+  if (!planRow.is_admin && process.env.INTELLIPRINT_LIVE === '1') {
+    const { balance_pence: balance } = await extrasBalance(supabase, userId);
+    if (balance < grossPence) {
+      return res.status(402).json({ error: `Not enough letter credit. This letter costs ${poundsText(grossPence)} including VAT and your balance is ${poundsText(Math.max(balance, 0))}.`, needs_credit: true });
+    }
   }
 
   const live = process.env.INTELLIPRINT_LIVE === '1';
