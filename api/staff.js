@@ -25,7 +25,8 @@ import { createClient } from '@supabase/supabase-js';
 import { describeAccess } from './lib/entitlements.js';
 import { extrasBalance } from './lib/extras.js';
 import { applyAdminAction } from './lib/admin-actions.js';
-import { buildStatements, subscriptionNetPence } from './lib/billing-view.js';
+import { buildStatements, subscriptionNetPence, subscriptionPeriods, vatOn } from './lib/billing-view.js';
+import { invoicePdf } from './lib/invoice-pdf.js';
 import { ACCESS_MINUTES, CODE_MINUTES, MAX_ATTEMPTS, activeGrant, effectiveStatus, newCode, sameCode } from './lib/staff-access.js';
 import { SESSION_HOURS, clearCookie, newSecret, newToken, otpauthUri, readCookie, sessionCookie, sha256, staffFromRequest, verifyTotp } from './lib/staff-auth.js';
 
@@ -215,17 +216,104 @@ async function billing(req, res, staff) {
     supabase.from('user_plans').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('extras_credits').select('created_at, amount_pence, note').eq('user_id', userId).order('created_at'),
     supabase.from('posted_letters').select('created_at, price_net_pence, vat_pence, testmode, sheets, notice_id').eq('user_id', userId).order('created_at'),
-    supabase.from('nora_invoices').select('id, kind, number, period_start, period_end, net_pence, vat_pence, gross_pence, status, issued_at, paid_at').eq('user_id', userId).order('issued_at', { ascending: false }).limit(24),
+    supabase.from('nora_invoices').select('id, kind, number, period_start, period_end, net_pence, vat_pence, gross_pence, status, issued_at, paid_at, emailed_at').eq('user_id', userId).order('issued_at', { ascending: false }).limit(24),
   ]);
   const access = describeAccess(plan.data || null);
   const net = subscriptionNetPence(plan.data?.addons || []);
   const wallet = await extrasBalance(supabase, userId);
   await audit(staff.id, 'view_billing', userId);
   return res.status(200).json({
-    subscription: { monthly_net_pence: net, monthly_vat_pence: Math.round(net * 0.2), plan: access.label, note: access.note || '', not_charged_now: ['trial', 'complimentary'].includes(access.reason) || plan.data?.status === 'trial', invoices: invoices.data || [] },
+    subscription: { subscribed_at: plan.data?.subscribed_at || null, monthly_net_pence: net, monthly_vat_pence: Math.round(net * 0.2), plan: access.label, note: access.note || '', not_charged_now: ['trial', 'complimentary'].includes(access.reason) || plan.data?.status === 'trial', invoices: invoices.data || [] },
     wallet: { balance_pence: wallet.balance_pence, topups: [...(credits.data || [])].reverse().slice(0, 20) },
     statements: buildStatements(credits.data || [], letters.data || []),
   });
+}
+
+// ---- Subscription invoices: start date, create, mark paid, download, email -------------------------------------------
+const planName = addons => describeAccess({ status: 'active', addons }).label;
+
+async function subscriptionStart(req, res, staff) {
+  const { user_id: userId, date } = req.body || {};
+  if (!UUID.test(String(userId || ''))) return res.status(400).json({ error: 'No company given' });
+  const d = date ? new Date(`${date}T09:00:00Z`) : null;
+  if (date && Number.isNaN(d.getTime())) return res.status(400).json({ error: 'That date does not look right' });
+  const { error } = await supabase.from('user_plans').update({ subscribed_at: d ? d.toISOString() : null }).eq('user_id', userId);
+  if (error) return res.status(500).json({ error: 'Could not save' });
+  await audit(staff.id, 'subscription_start', userId, { date: date || null });
+  return res.status(200).json({ ok: true });
+}
+
+// Creates any monthly invoice that has come due since the subscription start date. Safe to press twice (one per period).
+async function invoiceGenerate(req, res, staff) {
+  const userId = String(req.body?.user_id || '');
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
+  const { data: plan } = await supabase.from('user_plans').select('*').eq('user_id', userId).maybeSingle();
+  if (!plan?.subscribed_at) return res.status(400).json({ error: 'Set the date their subscription starts first' });
+  const periods = subscriptionPeriods(plan.subscribed_at);
+  if (!periods.length) return res.status(400).json({ error: 'Their subscription has not started yet' });
+  const net = subscriptionNetPence(plan.addons || []);
+  const rows = periods.map(p => ({ user_id: userId, kind: 'subscription', ...p, net_pence: net, vat_pence: vatOn(net), gross_pence: net + vatOn(net), status: 'unpaid', issued_at: `${p.period_start}T09:00:00Z` }));
+  const { data, error } = await supabase.from('nora_invoices').upsert(rows, { onConflict: 'user_id,kind,period_start', ignoreDuplicates: true }).select('id');
+  if (error) { console.error('[staff] invoice_generate', error.message); return res.status(500).json({ error: 'Could not create invoices' }); }
+  await audit(staff.id, 'invoice_generate', userId, { created: (data || []).length });
+  return res.status(200).json({ ok: true, created: (data || []).length });
+}
+
+async function invoiceMark(req, res, staff) {
+  const { id, status } = req.body || {};
+  if (!UUID.test(String(id || '')) || !['paid', 'unpaid', 'void'].includes(status)) return res.status(400).json({ error: 'Not understood' });
+  const { data, error } = await supabase.from('nora_invoices').update({ status, paid_at: status === 'paid' ? new Date().toISOString() : null }).eq('id', id).select('user_id').maybeSingle();
+  if (error || !data) return res.status(404).json({ error: 'Invoice not found' });
+  await audit(staff.id, `invoice_${status}`, data.user_id, { id });
+  return res.status(200).json({ ok: true });
+}
+
+async function loadInvoicePack(id) {
+  const { data: invoice } = await supabase.from('nora_invoices').select('*').eq('id', id).maybeSingle();
+  if (!invoice) return null;
+  const [{ data: au }, { data: plan }, { data: profile }] = await Promise.all([
+    supabase.auth.admin.getUserById(invoice.user_id),
+    supabase.from('user_plans').select('addons').eq('user_id', invoice.user_id).maybeSingle(),
+    supabase.from('firm_settings').select('firm_name').eq('user_id', invoice.user_id).maybeSingle(),
+  ]);
+  const customer = { email: au?.user?.email || '', company: profile?.firm_name || au?.user?.user_metadata?.company || '' };
+  const fmt = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const description = `Nora subscription, ${planName(plan?.addons || [])}${invoice.period_start ? ` (${fmt(invoice.period_start)} to ${fmt(invoice.period_end)})` : ''}`;
+  return { invoice, customer, pdf: await invoicePdf({ invoice, customer, description }) };
+}
+
+async function invoiceDownload(req, res, staff) {
+  const id = String(req.query?.id || '');
+  if (!UUID.test(id)) return res.status(400).json({ error: 'Not understood' });
+  const pack = await loadInvoicePack(id);
+  if (!pack) return res.status(404).json({ error: 'Invoice not found' });
+  await audit(staff.id, 'invoice_download', pack.invoice.user_id, { id });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${pack.invoice.number}.pdf"`);
+  return res.status(200).send(pack.pdf);
+}
+
+// Emails the invoice to the customer. Needs an email sender (Resend): RESEND_API_KEY and BILLING_FROM on Vercel.
+async function invoiceEmail(req, res, staff) {
+  const id = String(req.body?.id || '');
+  if (!UUID.test(id)) return res.status(400).json({ error: 'Not understood' });
+  if (!process.env.RESEND_API_KEY || !process.env.BILLING_FROM) return res.status(503).json({ error: 'Email sending is not set up yet. Download the invoice for now.' });
+  const pack = await loadInvoicePack(id);
+  if (!pack) return res.status(404).json({ error: 'Invoice not found' });
+  if (!pack.customer.email) return res.status(400).json({ error: 'No email address for this customer' });
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: process.env.BILLING_FROM, to: [pack.customer.email], subject: `Invoice ${pack.invoice.number} from Nora`,
+      text: `Hello,\n\nPlease find attached invoice ${pack.invoice.number}.\n\nThank you,\nNora`,
+      attachments: [{ filename: `${pack.invoice.number}.pdf`, content: pack.pdf.toString('base64') }],
+    }),
+  });
+  if (!r.ok) { console.error('[staff] invoice_email', r.status); return res.status(502).json({ error: 'The email did not send' }); }
+  await supabase.from('nora_invoices').update({ emailed_at: new Date().toISOString() }).eq('id', id);
+  await audit(staff.id, 'invoice_email', pack.invoice.user_id, { id });
+  return res.status(200).json({ ok: true });
 }
 
 async function latestRequest(staffId, userId) {
@@ -349,6 +437,11 @@ export default async function handler(req, res) {
     if (op === 'search' && req.method === 'GET') return await search(req, res, staff);
     if (op === 'company' && req.method === 'GET') return await company(req, res, staff);
     if (op === 'billing' && req.method === 'GET') return await billing(req, res, staff);
+    if (op === 'subscription_start' && req.method === 'POST') return await subscriptionStart(req, res, staff);
+    if (op === 'invoice_generate' && req.method === 'POST') return await invoiceGenerate(req, res, staff);
+    if (op === 'invoice_mark' && req.method === 'POST') return await invoiceMark(req, res, staff);
+    if (op === 'invoice_download' && req.method === 'GET') return await invoiceDownload(req, res, staff);
+    if (op === 'invoice_email' && req.method === 'POST') return await invoiceEmail(req, res, staff);
     if (op === 'access_status' && req.method === 'GET') return await accessStatus(req, res, staff);
     if (op === 'access_request' && req.method === 'POST') return await accessRequest(req, res, staff);
     if (op === 'access_verify' && req.method === 'POST') return await accessVerify(req, res, staff);

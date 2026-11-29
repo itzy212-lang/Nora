@@ -285,7 +285,16 @@ function BillingPanel({ userId }) {
   const [error, setError] = useState('');
   const [open, setOpen] = useState(1);
   const [allInv, setAllInv] = useState(false);
-  useEffect(() => { staffCall('billing', { query: { user_id: userId } }).then(setB).catch(e => setError(e.message)); }, [userId]);
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const reload = () => staffCall('billing', { query: { user_id: userId } }).then(setB).catch(e => setError(e.message));
+  const doIt = async (key, op, body, ok) => {
+    setBusy(key); setNote('');
+    try { await staffCall(op, { method: 'POST', body }); setNote(ok || ''); await reload(); } catch (e) { setNote(e.message); }
+    setBusy('');
+  };
+  useEffect(() => { reload(); }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <p style={{ color: C.bad }}>{error}</p>;
   if (!b) return <p style={{ color: C.dim }}>Loading…</p>;
   const sub = b.subscription;
@@ -298,12 +307,25 @@ function BillingPanel({ userId }) {
       <div style={row}><span>{sub.plan}</span><span>{sub.monthly_net_pence ? `${gbp(sub.monthly_net_pence)} + VAT a month` : 'Nothing to pay'}</span></div>
       {sub.not_charged_now && <div style={{ color: C.dim, fontSize: 13 }}>Not being charged at the moment{sub.note ? ` (${sub.note})` : ''}.</div>}
       <div style={sub2}>Invoices</div>
-      {sub.invoices.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>No invoices yet. They will appear here, marked paid or not paid, once billing is switched on.</div> : (allInv ? sub.invoices : sub.invoices.slice(0, 3)).map(i => (
-        <div key={i.id} style={{ ...row, borderTop: `1px solid ${C.line}` }}>
-          <span>{i.number || 'Invoice'} · {fmtDate(i.issued_at)}</span>
-          <span>{gbp(i.gross_pence)} <b style={{ color: i.status === 'paid' ? C.good : i.status === 'void' ? C.dim : C.warn, marginLeft: 10 }}>{i.status === 'paid' ? 'Paid' : i.status === 'void' ? 'Cancelled' : 'Not paid'}</b></span>
+      {sub.invoices.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>No invoices yet.</div> : (allInv ? sub.invoices : sub.invoices.slice(0, 3)).map(i => (
+        <div key={i.id} style={{ ...row, borderTop: `1px solid ${C.line}`, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span><b>{i.number || 'Invoice'}</b> <span style={{ color: C.dim }}>· {fmtDate(i.issued_at)} · {gbp(i.gross_pence)}</span></span>
+          <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <b style={{ color: i.status === 'paid' ? C.good : i.status === 'void' ? C.dim : C.warn }}>{i.status === 'paid' ? 'Paid' : i.status === 'void' ? 'Cancelled' : 'Not paid'}</b>
+            <a href={`/api/staff?op=invoice_download&id=${i.id}`} style={{ ...btn('ghost'), padding: '6px 12px', textDecoration: 'none' }}>Download</a>
+            <button style={{ ...btn('ghost', !!busy), padding: '6px 12px' }} disabled={!!busy} onClick={() => doIt('mail' + i.id, 'invoice_email', { id: i.id }, 'Invoice emailed')}>{i.emailed_at ? 'Email again' : 'Email'}</button>
+            {i.status !== 'void' && <button style={{ ...btn('ghost', !!busy), padding: '6px 12px' }} disabled={!!busy} onClick={() => doIt('mark' + i.id, 'invoice_mark', { id: i.id, status: i.status === 'paid' ? 'unpaid' : 'paid' })}>{i.status === 'paid' ? 'Mark not paid' : 'Mark paid'}</button>}
+          </span>
         </div>
       ))}
+      <div style={{ ...label, marginTop: 22 }}>Monthly invoicing</div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', color: C.dim, fontSize: 14 }}>
+        Subscription starts <input type="date" style={{ ...input, width: 170, padding: '8px 10px' }} value={startDate || (sub.subscribed_at ? sub.subscribed_at.slice(0, 10) : '')} onChange={e => setStartDate(e.target.value)} />
+        <button style={btn('ghost', !!busy || !startDate)} disabled={!!busy || !startDate} onClick={() => doIt('start', 'subscription_start', { user_id: userId, date: startDate }, 'Start date saved')}>Save date</button>
+        <button style={btn('primary', !!busy || !sub.subscribed_at)} disabled={!!busy || !sub.subscribed_at} onClick={() => doIt('gen', 'invoice_generate', { user_id: userId }, 'Invoices up to date')}>Create invoices due</button>
+      </div>
+      <div style={{ color: C.dim, fontSize: 12, marginTop: 6 }}>One invoice a month, on the same day of the month they subscribed, billed in advance. Pressing it twice never doubles up.</div>
+      {note && <div style={{ color: C.accent, fontSize: 13, marginTop: 8 }}>{note}</div>}
       {sub.invoices.length > 3 && <button style={{ ...btn('ghost'), marginTop: 8 }} onClick={() => setAllInv(!allInv)}>{allInv ? 'Show fewer' : `Show all ${sub.invoices.length}`}</button>}
      </Section>
      <Section title="Month by month">

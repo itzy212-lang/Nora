@@ -33,3 +33,21 @@ describe('subscription price', () => {
     expect(subscriptionNetPence(['soc', 'assistant'])).toBe(7900);
   });
 });
+
+import { addMonthsClamped, subscriptionPeriods, vatOn } from '../billing-view.js';
+describe('subscription periods', () => {
+  it('counts monthly from the day they subscribed', () => {
+    const p = subscriptionPeriods('2026-10-15T10:00:00Z', new Date('2026-12-20T00:00:00Z'));
+    expect(p).toEqual([
+      { period_start: '2026-10-15', period_end: '2026-11-14' },
+      { period_start: '2026-11-15', period_end: '2026-12-14' },
+      { period_start: '2026-12-15', period_end: '2027-01-14' },
+    ]);
+  });
+  it('clamps the 31st to short months and none before the start', () => {
+    expect(addMonthsClamped('2026-01-31T00:00:00Z', 1).toISOString().slice(0, 10)).toBe('2026-02-28');
+    expect(subscriptionPeriods('2027-01-01T00:00:00Z', new Date('2026-12-01T00:00:00Z'))).toEqual([]);
+    expect(subscriptionPeriods(null)).toEqual([]);
+  });
+  it('vat is 20%', () => expect(vatOn(7900)).toBe(1580));
+});

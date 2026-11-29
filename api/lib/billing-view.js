@@ -49,3 +49,29 @@ export function buildStatements(credits = [], allLetters = [], now = new Date(),
   }
   return out.reverse().slice(0, maxMonths);
 }
+
+/** Same day of the month as `anchor`, `n` months later (31 Jan + 1 month = 28/29 Feb). UTC dates. */
+export function addMonthsClamped(anchor, n) {
+  const a = new Date(anchor);
+  const y = a.getUTCFullYear(), m = a.getUTCMonth() + n;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(a.getUTCDate(), last)));
+}
+
+const ymd = d => d.toISOString().slice(0, 10);
+
+/** Monthly subscription periods that have started by `now`, counted from the day they subscribed. Billed in advance. */
+export function subscriptionPeriods(subscribedAt, now = new Date(), maxPeriods = 36) {
+  if (!subscribedAt) return [];
+  const out = [];
+  for (let i = 0; i < maxPeriods; i++) {
+    const start = addMonthsClamped(subscribedAt, i);
+    if (start.getTime() > now.getTime()) break;
+    const end = new Date(addMonthsClamped(subscribedAt, i + 1).getTime() - 864e5);
+    out.push({ period_start: ymd(start), period_end: ymd(end) });
+  }
+  return out;
+}
+
+export const VAT_RATE = 0.2;
+export const vatOn = netPence => Math.round(netPence * VAT_RATE);
