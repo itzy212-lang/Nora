@@ -1,4 +1,12 @@
 {
+  "redirects": [
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "admin.noraworks.co.uk" }],
+      "destination": "/staff.html",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/n/:slug",
