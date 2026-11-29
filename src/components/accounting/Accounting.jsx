@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useInvoices } from '../../hooks/useInvoices';
+import ReconcileModal from './ReconcileModal';
 import InvoiceModal from './InvoiceModal';
 import { getCurrentUserEmail } from '../../utils/getCurrentUserEmail';
 
@@ -64,6 +65,8 @@ export default function Accounting({ projects = [], settings = {}, onOpenCompose
     }
   };
 
+  const [showReconcile, setShowReconcile] = useState(false);
+
   const handleMarkPaid = async (inv) => {
     await markPaid(inv.id);
   };
@@ -87,12 +90,18 @@ export default function Accounting({ projects = [], settings = {}, onOpenCompose
 
   return (
     <div style={styles.container}>
+      {showReconcile && <ReconcileModal invoices={invoices} markPaid={markPaid} onClose={() => setShowReconcile(false)} />}
       {/* Header */}
       <div style={styles.pageHeader}>
         <h1 style={styles.pageTitle}>Accounting</h1>
-        <button onClick={() => { setEditingInvoice(null); setShowModal(true); }} style={styles.primaryBtn}>
-          + Invoice
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button onClick={() => setShowReconcile(true)} style={{ ...styles.primaryBtn, background: 'transparent', color: 'var(--text, #111)', border: '1px solid var(--border, #d1d5db)' }}>
+            Reconcile bank statement
+          </button>
+          <button onClick={() => { setEditingInvoice(null); setShowModal(true); }} style={styles.primaryBtn}>
+            + Invoice
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
