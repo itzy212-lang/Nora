@@ -93,26 +93,44 @@ function Login({ onDone }) {
   );
 }
 
-function Search({ onOpen }) {
+const STATUS = {
+  new: { name: 'New', colour: C.accent },
+  open: { name: 'Open', colour: C.warn },
+  waiting: { name: 'Waiting on customer', colour: C.dim },
+  done: { name: 'Done', colour: C.good },
+};
+const ago = d => {
+  const m = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 60000));
+  return m < 60 ? `${m || 1}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+};
+
+function Pill({ status }) {
+  const s = STATUS[status] || STATUS.new;
+  return <span style={{ color: s.colour, border: `1px solid ${s.colour}`, borderRadius: 999, padding: '2px 10px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>{s.name}</span>;
+}
+
+function Home({ onOpenCompany, onOpenTicket }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
+  const [filter, setFilter] = useState('active');
+  const [dash, setDash] = useState(null);
   const [error, setError] = useState('');
+  useEffect(() => { staffCall('dashboard', { query: { status: filter } }).then(setDash).catch(e => setError(e.message)); }, [filter]);
   useEffect(() => {
     if (q.trim().length < 2) { setResults(null); return undefined; }
     const t = setTimeout(() => { staffCall('search', { query: { q } }).then(r => { setResults(r.results); setError(''); }).catch(e => setError(e.message)); }, 300);
     return () => clearTimeout(t);
   }, [q]);
+  const counts = dash?.counts || {};
   return (
-    <div style={{ paddingTop: 40 }}>
-      <h1 style={{ fontSize: 30, margin: '0 0 8px', textAlign: 'center' }}>Find a company</h1>
-      <p style={{ color: C.dim, textAlign: 'center', margin: '0 0 26px' }}>Search by company name or email address.</p>
-      <input autoFocus style={{ ...input, fontSize: 18, padding: '16px 18px' }} placeholder="Company name or email" value={q} onChange={e => setQ(e.target.value)} />
+    <div style={{ paddingTop: 12 }}>
+      <input style={{ ...input, fontSize: 17, padding: '15px 18px' }} placeholder="Find a company: name or email" value={q} onChange={e => setQ(e.target.value)} />
       {error && <p style={{ color: C.bad }}>{error}</p>}
-      {results && (
-        <div style={{ marginTop: 18, display: 'grid', gap: 10 }}>
+      {results ? (
+        <div style={{ marginTop: 16, display: 'grid', gap: 10 }}>
           {results.length === 0 && <div style={{ color: C.dim, textAlign: 'center', padding: 20 }}>Nothing found.</div>}
           {results.map(r => (
-            <div key={r.user_id} onClick={() => onOpen(r.user_id)} style={{ ...card, padding: '16px 20px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+            <div key={r.user_id} onClick={() => onOpenCompany(r.user_id)} style={{ ...card, padding: '16px 20px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600 }}>{r.company || 'No company name'}</div>
                 <div style={{ color: C.dim, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.email}</div>
@@ -121,7 +139,78 @@ function Search({ onOpen }) {
             </div>
           ))}
         </div>
+      ) : (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, margin: '24px 0' }}>
+            {['new', 'open', 'waiting', 'done'].map(k => (
+              <div key={k} onClick={() => setFilter(filter === k ? 'active' : k)} style={{ ...card, padding: 18, cursor: 'pointer', borderColor: filter === k ? STATUS[k].colour : C.line }}>
+                <div style={label}>{STATUS[k].name}</div>
+                <div style={{ fontSize: 34, fontWeight: 700, color: STATUS[k].colour }}>{counts[k] ?? '–'}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ ...label, marginBottom: 12 }}>{filter === 'active' ? 'Tickets needing attention' : `${STATUS[filter].name} tickets`}</div>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {dash && dash.tickets.length === 0 && <div style={{ ...card, color: C.dim, textAlign: 'center' }}>No tickets here.</div>}
+            {(dash?.tickets || []).map(t => (
+              <div key={t.id} onClick={() => onOpenTicket(t.id)} style={{ ...card, padding: '14px 18px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.subject}</div>
+                  <div style={{ color: C.dim, fontSize: 13 }}>{t.company || t.user_email || 'Unknown'} · {ago(t.last_message_at)}{t.last_from === 'customer' && t.status !== 'new' ? ' · customer replied' : ''}</div>
+                </div>
+                <Pill status={t.status} />
+              </div>
+            ))}
+          </div>
+        </>
       )}
+    </div>
+  );
+}
+
+function Ticket({ id, onBack, onOpenCompany }) {
+  const [d, setD] = useState(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = useCallback(() => staffCall('ticket', { query: { id } }).then(setD).catch(e => setError(e.message)), [id]);
+  useEffect(() => { load(); }, [load]);
+  if (error && !d) return <div style={{ paddingTop: 30 }}><p style={{ color: C.bad }}>{error}</p><button style={btn('ghost')} onClick={onBack}>Back</button></div>;
+  if (!d) return <p style={{ color: C.dim, paddingTop: 30 }}>Loading…</p>;
+  const send = async note => {
+    setBusy(true); setError('');
+    try { await staffCall('ticket_reply', { method: 'POST', body: { id, body: text, note } }); setText(''); await load(); } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const setStatus = async status => { try { await staffCall('ticket_status', { method: 'POST', body: { id, status } }); await load(); } catch (e) { setError(e.message); } };
+  const t = d.ticket;
+  return (
+    <div style={{ paddingTop: 16 }}>
+      <button style={{ ...btn('ghost'), marginBottom: 16 }} onClick={onBack}>← Back</button>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14, marginBottom: 6 }}>
+        <h1 style={{ margin: 0, fontSize: 24 }}>{t.subject}</h1><Pill status={t.status} />
+      </div>
+      <div style={{ color: C.dim, marginBottom: 18, fontSize: 14 }}>
+        <span style={{ color: C.accent, cursor: 'pointer' }} onClick={() => onOpenCompany(t.user_id)}>{t.company || t.user_email || 'Open company'}</span>
+        {t.plan_label ? ` · ${t.plan_label}` : ''}{t.page ? ` · from the ${t.page} page` : ''} · opened {ago(t.created_at)}
+      </div>
+      <div style={{ display: 'grid', gap: 10, marginBottom: 18 }}>
+        {d.messages.map(m => (
+          <div key={m.id} style={{ ...card, padding: '14px 18px', background: m.author === 'note' ? '#2a2410' : m.author === 'staff' ? '#0f2036' : C.panel, borderColor: m.author === 'note' ? '#5a4a12' : C.line }}>
+            <div style={{ fontSize: 12, color: C.dim, marginBottom: 6 }}>{m.author === 'staff' ? 'Nora team' : m.author === 'note' ? 'Private note (customer cannot see)' : 'Customer'} · {new Date(m.created_at).toLocaleString('en-GB')}</div>
+            <div style={{ whiteSpace: 'pre-wrap', fontSize: 15, lineHeight: 1.5 }}>{m.body}</div>
+          </div>
+        ))}
+      </div>
+      <textarea style={{ ...input, minHeight: 110, fontFamily: 'inherit' }} placeholder="Write a reply to the customer, or a private note" value={text} onChange={e => setText(e.target.value)} />
+      {error && <p style={{ color: C.bad }}>{error}</p>}
+      <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+        <button style={btn('primary', busy || !text.trim())} disabled={busy || !text.trim()} onClick={() => send(false)}>Reply to customer</button>
+        <button style={btn('ghost', busy || !text.trim())} disabled={busy || !text.trim()} onClick={() => send(true)}>Save private note</button>
+        <span style={{ flex: 1 }} />
+        {t.status !== 'open' && <button style={btn('ghost')} onClick={() => setStatus('open')}>Mark open</button>}
+        {t.status !== 'done' ? <button style={btn('ghost')} onClick={() => setStatus('done')}>Mark done</button> : <button style={btn('ghost')} onClick={() => setStatus('open')}>Reopen</button>}
+      </div>
     </div>
   );
 }
@@ -135,7 +224,7 @@ function Section({ title, children, right }) {
   );
 }
 
-function Company({ userId, onBack }) {
+function Company({ userId, onBack, onOpenTicket }) {
   const [c, setC] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -157,7 +246,7 @@ function Company({ userId, onBack }) {
 
   return (
     <div style={{ paddingTop: 24 }}>
-      <button style={{ ...btn('ghost'), marginBottom: 18 }} onClick={onBack}>← Search</button>
+      <button style={{ ...btn('ghost'), marginBottom: 18 }} onClick={onBack}>← Home</button>
       <div style={{ marginBottom: 22 }}>
         <h1 style={{ margin: 0, fontSize: 28 }}>{c.company || 'No company name'}</h1>
         <div style={{ color: C.dim, marginTop: 4 }}>{c.email} · joined {fmtDate(c.created_at)} · last signed in {fmtDate(c.last_sign_in_at)}</div>
@@ -209,7 +298,13 @@ function Company({ userId, onBack }) {
         )}
       </Section>
 
-      <Section title="Tickets"><div style={{ color: C.dim, fontSize: 14 }}>Coming next.</div></Section>
+      <Section title="Tickets">
+        {c.tickets.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>No tickets from this company.</div> : c.tickets.map(t => (
+          <div key={t.id} onClick={() => onOpenTicket(t.id)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '8px 0', cursor: 'pointer', borderTop: `1px solid ${C.line}` }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.subject}</span><Pill status={t.status} />
+          </div>
+        ))}
+      </Section>
       <Section title="Customer data"><div style={{ color: C.dim, fontSize: 14 }}>Personal information is hidden. Viewing it will need an access code approved by the customer (coming next).</div></Section>
 
       {c.recent_staff_activity.length > 0 && (
@@ -224,15 +319,17 @@ function Company({ userId, onBack }) {
 export default function StaffApp() {
   const setupToken = (window.location.hash.match(/setup=([^&]+)/) || [])[1];
   const [staff, setStaff] = useState(undefined); // undefined = checking
-  const [open, setOpen] = useState(null);
+  const [view, setView] = useState({ type: 'home' });
   useEffect(() => { if (setupToken) return; staffCall('me').then(r => setStaff(r.staff)).catch(() => setStaff(null)); }, [setupToken]);
   if (setupToken) return <Setup token={decodeURIComponent(setupToken)} />;
   if (staff === undefined) return <Shell><p style={{ color: C.dim }}>Loading…</p></Shell>;
   if (!staff) return <Login onDone={setStaff} />;
-  const signOut = async () => { try { await staffCall('logout', { method: 'POST', body: {} }); } catch { /* ignore */ } setStaff(null); setOpen(null); };
+  const signOut = async () => { try { await staffCall('logout', { method: 'POST', body: {} }); } catch { /* ignore */ } setStaff(null); setView({ type: 'home' }); };
   return (
-    <Shell staff={staff} onSignOut={signOut} onHome={() => setOpen(null)}>
-      {open ? <Company userId={open} onBack={() => setOpen(null)} /> : <Search onOpen={setOpen} />}
+    <Shell staff={staff} onSignOut={signOut} onHome={() => setView({ type: 'home' })}>
+      {view.type === 'company' ? <Company userId={view.id} onBack={() => setView({ type: 'home' })} onOpenTicket={id => setView({ type: 'ticket', id, from: view })} />
+        : view.type === 'ticket' ? <Ticket id={view.id} onBack={() => setView(view.from || { type: 'home' })} onOpenCompany={id => setView({ type: 'company', id })} />
+        : <Home onOpenCompany={id => setView({ type: 'company', id })} onOpenTicket={id => setView({ type: 'ticket', id })} />}
     </Shell>
   );
 }

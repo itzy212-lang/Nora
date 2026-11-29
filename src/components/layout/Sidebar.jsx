@@ -42,6 +42,7 @@ const NAV = [
   {
     section: 'ACCOUNT',
     items: [
+      { id: 'help', icon: '💬', label: 'Help' },
       { id: 'settings', icon: '⚙️', label: 'Settings' },
     ],
   },

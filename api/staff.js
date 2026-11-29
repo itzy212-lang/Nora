@@ -7,6 +7,10 @@
 //   GET  me | POST logout
 //   GET  search         ?q=                       a company name or an email; short list to verify the right one
 //   GET  company        ?user_id=                 control panel numbers - never names, emails of clients, projects or documents
+//   GET  dashboard      the home page: ticket counts and the latest tickets (?status=new|open|waiting|done|active)
+//   GET  ticket         ?id=                      one ticket with its whole thread (including private notes)
+//   POST ticket_reply   { id, body, note }        reply to the customer (sets Waiting) or leave a private note
+//   POST ticket_status  { id, status }
 //   POST action         { user_id, action, ... }  plan / trial / free access / lock / wallet (api/lib/admin-actions.js)
 // Every company opened and every change is written to staff_audit. Personal data is not available here at all.
 import { createClient } from '@supabase/supabase-js';
@@ -111,7 +115,7 @@ async function company(req, res, staff) {
   if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
   const { data: au } = await supabase.auth.admin.getUserById(userId);
   if (!au?.user) return res.status(404).json({ error: 'Not found' });
-  const [plan, firm, wallet, asked, topup, projects, letters, recent] = await Promise.all([
+  const [plan, firm, wallet, asked, topup, projects, letters, recent, theirTickets] = await Promise.all([
     supabase.from('user_plans').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('firm_settings').select('firm_name').eq('user_id', userId).maybeSingle(),
     extrasBalance(supabase, userId),
@@ -120,6 +124,7 @@ async function company(req, res, staff) {
     supabase.from('projects').select('id', { count: 'exact', head: true }).eq('user_id', userId),
     supabase.from('posted_letters').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('testmode', false),
     supabase.from('staff_audit').select('created_at, action, detail, staff_id').eq('target_user_id', userId).order('created_at', { ascending: false }).limit(8),
+    supabase.from('tickets').select('id, subject, status, last_message_at').eq('user_id', userId).order('last_message_at', { ascending: false }).limit(20),
   ]);
   const row = plan.data || null;
   await audit(staff.id, 'open_company', userId);
@@ -131,9 +136,66 @@ async function company(req, res, staff) {
     trial_ends_at: row?.trial_ends_at || null, locked_reason: row?.locked_reason || '',
     wallet: { balance_pence: wallet.balance_pence, spent_pence: wallet.spent_pence, added_pence: wallet.added_pence, asked_pence: topup.data?.amount_pence ?? null },
     upgrade_requests: (asked.data || []).map(r => r.addon),
+    tickets: theirTickets.data || [],
     counts: { projects: projects.count ?? 0, letters_posted: letters.count ?? 0 },
     recent_staff_activity: (recent.data || []).map(r => ({ at: r.created_at, action: r.action, detail: r.detail })),
   });
+}
+
+const STATUSES = ['new', 'open', 'waiting', 'done'];
+
+async function withCompanies(tickets) {
+  const ids = [...new Set(tickets.map(t => t.user_id))];
+  const { data: firms } = ids.length ? await supabase.from('firm_settings').select('user_id, firm_name').in('user_id', ids) : { data: [] };
+  const by = new Map((firms || []).map(f => [f.user_id, f.firm_name]));
+  return tickets.map(t => ({ ...t, company: by.get(t.user_id) || '' }));
+}
+
+async function dashboard(req, res) {
+  const filter = String(req.query?.status || 'active');
+  const counts = {};
+  await Promise.all(STATUSES.map(async s => { const { count } = await supabase.from('tickets').select('id', { count: 'exact', head: true }).eq('status', s); counts[s] = count || 0; }));
+  let q = supabase.from('tickets').select('id, user_id, user_email, subject, status, created_at, last_message_at, last_from').order('last_message_at', { ascending: false }).limit(50);
+  q = filter === 'active' ? q.in('status', ['new', 'open', 'waiting']) : STATUSES.includes(filter) ? q.eq('status', filter) : q;
+  const { data } = await q;
+  return res.status(200).json({ counts, tickets: await withCompanies(data || []) });
+}
+
+async function ticketDetail(req, res, staff) {
+  const id = String(req.query?.id || '');
+  if (!UUID.test(id)) return res.status(400).json({ error: 'No ticket given' });
+  const { data: t } = await supabase.from('tickets').select('*').eq('id', id).maybeSingle();
+  if (!t) return res.status(404).json({ error: 'Ticket not found' });
+  const { data: msgs } = await supabase.from('ticket_messages').select('id, created_at, author, body').eq('ticket_id', id).order('created_at');
+  const [withCompany] = await withCompanies([t]);
+  await audit(staff.id, 'open_ticket', t.user_id, { ticket_id: id });
+  return res.status(200).json({ ticket: withCompany, messages: msgs || [] });
+}
+
+async function ticketReply(req, res, staff) {
+  const id = String(req.body?.id || '');
+  const body = String(req.body?.body || '').replace(/\u0000/g, '').trim().slice(0, 5000);
+  if (!UUID.test(id) || !body) return res.status(400).json({ error: 'Please write a message' });
+  const { data: t } = await supabase.from('tickets').select('id, user_id').eq('id', id).maybeSingle();
+  if (!t) return res.status(404).json({ error: 'Ticket not found' });
+  const note = !!req.body?.note;
+  await supabase.from('ticket_messages').insert({ ticket_id: id, author: note ? 'note' : 'staff', staff_id: staff.id, body });
+  const now = new Date().toISOString();
+  if (!note) await supabase.from('tickets').update({ status: 'waiting', last_from: 'staff', last_message_at: now, updated_at: now, closed_at: null }).eq('id', id);
+  await audit(staff.id, note ? 'ticket_note' : 'ticket_reply', t.user_id, { ticket_id: id });
+  return res.status(200).json({ ok: true });
+}
+
+async function ticketStatus(req, res, staff) {
+  const id = String(req.body?.id || '');
+  const status = String(req.body?.status || '');
+  if (!UUID.test(id) || !STATUSES.includes(status)) return res.status(400).json({ error: 'Unknown status' });
+  const { data: t } = await supabase.from('tickets').select('user_id').eq('id', id).maybeSingle();
+  if (!t) return res.status(404).json({ error: 'Ticket not found' });
+  const now = new Date().toISOString();
+  await supabase.from('tickets').update({ status, updated_at: now, closed_at: status === 'done' ? now : null }).eq('id', id);
+  await audit(staff.id, `ticket_status:${status}`, t.user_id, { ticket_id: id });
+  return res.status(200).json({ ok: true });
 }
 
 async function act(req, res, staff) {
@@ -163,6 +225,10 @@ export default async function handler(req, res) {
     }
     if (op === 'search' && req.method === 'GET') return await search(req, res, staff);
     if (op === 'company' && req.method === 'GET') return await company(req, res, staff);
+    if (op === 'dashboard' && req.method === 'GET') return await dashboard(req, res);
+    if (op === 'ticket' && req.method === 'GET') return await ticketDetail(req, res, staff);
+    if (op === 'ticket_reply' && req.method === 'POST') return await ticketReply(req, res, staff);
+    if (op === 'ticket_status' && req.method === 'POST') return await ticketStatus(req, res, staff);
     if (op === 'action' && req.method === 'POST') return await act(req, res, staff);
     return res.status(404).json({ error: 'Unknown request' });
   } catch (err) {

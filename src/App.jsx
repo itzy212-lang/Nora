@@ -13,6 +13,7 @@ import TopBar from './components/layout/TopBar';
 import Dashboard from './components/layout/Dashboard';
 import Settings from './components/layout/Settings';
 import AdminUsers from './components/layout/AdminUsers';
+import HelpTickets from './components/layout/HelpTickets';
 import UpgradePrompt from './components/layout/UpgradePrompt';
 import LoginScreen, { markHasAccount } from './components/layout/LoginScreen';
 import LandingPage from './components/layout/LandingPage';
@@ -689,6 +690,8 @@ export default function App() {
         return <Settings onNavigate={handleNavigate} />;
       case 'admin':
         return <AdminUsers />;
+      case 'help':
+        return <HelpTickets fromView={previousView || ''} />;
       case 'calendar':
         return <Calendar onOpenProject={handleOpenProject} />;
       case 'accounting':
