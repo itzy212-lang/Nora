@@ -15,7 +15,6 @@ import Settings from './components/layout/Settings';
 import AdminUsers from './components/layout/AdminUsers';
 import HelpTickets from './components/layout/HelpTickets';
 import SupportAccessPrompt from './components/layout/SupportAccessPrompt';
-import SupportBanner from './components/layout/SupportBanner';
 import { isSupportMode } from './utils/supportMode';
 import UpgradePrompt from './components/layout/UpgradePrompt';
 import LoginScreen, { markHasAccount } from './components/layout/LoginScreen';
@@ -827,7 +826,7 @@ export default function App() {
     <>
       {appBody}
       <UpgradePrompt />
-      {isSupportMode ? <SupportBanner /> : <SupportAccessPrompt />}
+      {isSupportMode ? null : <SupportAccessPrompt />}
       {showNotepad && (
         <NotepadOverlay
           onClose={() => setShowNotepad(false)}

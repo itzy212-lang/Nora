@@ -1,4 +1,5 @@
-import { startSupportSession, supportToken } from './utils/supportMode';
+import SupportBanner from './components/layout/SupportBanner';
+import { isSupportMode, startSupportSession, supportToken } from './utils/supportMode';
 import sb from './supabaseClient';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
@@ -22,6 +23,7 @@ async function boot() {
   ReactDOM.createRoot(document.getElementById('root')).render(
     <React.StrictMode>
       <AppProvider>
+        {isSupportMode && <SupportBanner />}
         {window.location.pathname.startsWith('/loa/sign/') ? <PublicLOASigning /> : window.location.pathname.startsWith('/respond/') ? <PublicNoticeRoute /> : window.location.pathname === '/notice-response-preview' ? <PublicNoticeResponse /> : <App />}
       </AppProvider>
     </React.StrictMode>

@@ -235,14 +235,20 @@ function AccessPanel({ userId }) {
   const state = acc?.state === 'granted' && Date.parse(acc.access_expires_at) < now ? 'expired' : acc?.state === 'pending' && Date.parse(acc.code_expires_at) < now ? 'expired' : acc?.state;
 
   // The code is the only step: once it is right, this tab goes straight into the customer's real Nora.
-  const goIn = async () => { const r = await staffCall('support_session', { method: 'POST', body: { user_id: userId } }); window.location.href = r.url; };
+  // The new tab is opened inside the click (so pop-up blockers allow it) and pointed at the customer's account once ready.
+  const goIn = async tab => {
+    try { const r = await staffCall('support_session', { method: 'POST', body: { user_id: userId } }); if (tab) tab.location.href = r.url; else window.location.href = r.url; }
+    catch (e) { if (tab) tab.close(); throw e; }
+  };
   const request = async () => { setBusy(true); setError(''); try { setAcc(await staffCall('access_request', { method: 'POST', body: { user_id: userId } })); } catch (e) { setError(e.message); } setBusy(false); };
   const enter = async () => {
+    const tab = window.open('', '_blank');
     setBusy(true); setError('');
-    try { await staffCall('access_verify', { method: 'POST', body: { user_id: userId, code } }); await goIn(); }
-    catch (e) { setError(e.message); setBusy(false); }
+    try { await staffCall('access_verify', { method: 'POST', body: { user_id: userId, code } }); await goIn(tab); setCode(''); await loadStatus(); }
+    catch (e) { if (tab) tab.close(); setError(e.message); }
+    setBusy(false);
   };
-  const again = async () => { setBusy(true); setError(''); try { await goIn(); } catch (e) { setError(e.message); setBusy(false); loadStatus(); } };
+  const again = async () => { const tab = window.open('', '_blank'); setBusy(true); setError(''); try { await goIn(tab); } catch (e) { setError(e.message); loadStatus(); } setBusy(false); };
 
   return (
     <Section title="Customer account">
@@ -256,7 +262,7 @@ function AccessPanel({ userId }) {
       )}
       {state === 'pending' && (
         <div>
-          <div style={{ color: C.dim, fontSize: 14, marginBottom: 12 }}>Ask the customer to open Nora and read you the 6-digit code on their screen. Type it here and you're straight in.</div>
+          <div style={{ color: C.dim, fontSize: 14, marginBottom: 12 }}>Ask the customer to open Nora and read you the 6-digit code on their screen. Type it here and their account opens in a new tab.</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input autoFocus style={{ ...input, width: 160, letterSpacing: '0.2em', textAlign: 'center' }} inputMode="numeric" maxLength={6} placeholder="000000" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={e => e.key === 'Enter' && code.length === 6 && enter()} />
             <button style={btn('primary', busy || code.length !== 6)} disabled={busy || code.length !== 6} onClick={enter}>{busy ? 'Opening…' : 'Go in'}</button>
@@ -270,6 +276,59 @@ function AccessPanel({ userId }) {
         </div>
       )}
       {error && <p style={{ color: C.bad, fontSize: 14, marginBottom: 0 }}>{error}</p>}
+    </Section>
+  );
+}
+
+function BillingPanel({ userId }) {
+  const [b, setB] = useState(null);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(0);
+  useEffect(() => { staffCall('billing', { query: { user_id: userId } }).then(setB).catch(e => setError(e.message)); }, [userId]);
+  if (error) return <Section title="Billing"><p style={{ color: C.bad, margin: 0 }}>{error}</p></Section>;
+  if (!b) return <Section title="Billing"><p style={{ color: C.dim, margin: 0 }}>Loading…</p></Section>;
+  const sub = b.subscription;
+  const monthName = m => new Date(`${m}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const row = { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '6px 0', fontSize: 14 };
+  const sub2 = { ...label, marginTop: 22, marginBottom: 6 };
+  return (
+    <Section title="Billing">
+      <div style={{ ...label, marginTop: 0 }}>Subscription</div>
+      <div style={row}><span>{sub.plan}</span><span>{sub.monthly_net_pence ? `${gbp(sub.monthly_net_pence)} + VAT a month` : 'Nothing to pay'}</span></div>
+      {sub.not_charged_now && <div style={{ color: C.dim, fontSize: 13 }}>Not being charged at the moment{sub.note ? ` (${sub.note})` : ''}.</div>}
+      <div style={sub2}>Invoices</div>
+      {sub.invoices.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>No invoices yet. They will appear here, marked paid or not paid, once billing is switched on.</div> : sub.invoices.map(i => (
+        <div key={i.id} style={{ ...row, borderTop: `1px solid ${C.line}` }}>
+          <span>{i.number || 'Invoice'} · {fmtDate(i.issued_at)}</span>
+          <span>{gbp(i.gross_pence)} <b style={{ color: i.status === 'paid' ? C.good : i.status === 'void' ? C.dim : C.warn, marginLeft: 10 }}>{i.status === 'paid' ? 'Paid' : i.status === 'void' ? 'Cancelled' : 'Not paid'}</b></span>
+        </div>
+      ))}
+      <div style={sub2}>Top-ups</div>
+      {b.wallet.topups.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>No top-ups yet.</div> : b.wallet.topups.map((t, i) => (
+        <div key={i} style={{ ...row, borderTop: i ? `1px solid ${C.line}` : 0 }}><span>{fmtDate(t.created_at)}</span><span>{gbp(t.amount_pence)}</span></div>
+      ))}
+      <div style={sub2}>Monthly statements</div>
+      {b.statements.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>Nothing yet.</div> : b.statements.map((m, idx) => (
+        <div key={m.month} style={{ borderTop: `1px solid ${C.line}`, padding: '8px 0' }}>
+          <div onClick={() => setOpen(open === idx + 1 ? 0 : idx + 1)} style={{ ...row, cursor: 'pointer', fontWeight: 600 }}>
+            <span>{monthName(m.month)}{m.current ? ' (so far)' : ''}</span><span>{open === idx + 1 ? '−' : '+'}</span>
+          </div>
+          {open === idx + 1 && (
+            <div style={{ fontSize: 14 }}>
+              <div style={row}><span style={{ color: C.dim }}>Starting balance</span><span>{gbp(m.opening_pence)}</span></div>
+              {m.topups.map((t, i) => <div key={i} style={row}><span style={{ color: C.dim }}>Top-up · {fmtDate(t.at)}</span><span>+{gbp(t.amount_pence)}</span></div>)}
+              {m.lines.length === 0 && <div style={{ color: C.dim, padding: '4px 0' }}>No usage this month.</div>}
+              {m.lines.map((l, i) => <div key={i} style={row}><span>{l.description} · {fmtDate(l.at)}</span><span>-{gbp(l.net_pence)}</span></div>)}
+              {m.lines.length > 0 && (<>
+                <div style={{ ...row, borderTop: `1px solid ${C.line}` }}><span style={{ color: C.dim }}>Usage</span><span>{gbp(m.net_pence)}</span></div>
+                <div style={row}><span style={{ color: C.dim }}>VAT</span><span>{gbp(m.vat_pence)}</span></div>
+                <div style={row}><span>Total used</span><span>-{gbp(m.gross_pence)}</span></div>
+              </>)}
+              <div style={{ ...row, borderTop: `1px solid ${C.line}`, fontWeight: 700 }}><span>Wallet balance</span><span>{gbp(m.closing_pence)}</span></div>
+            </div>
+          )}
+        </div>
+      ))}
     </Section>
   );
 }
@@ -328,6 +387,8 @@ function Company({ userId, onBack, onOpenTicket }) {
         </div>
         <div style={{ color: C.dim, fontSize: 12, marginTop: 8 }}>Use a minus to take money away.</div>
       </Section>
+
+      <BillingPanel userId={userId} />
 
       <Section title="Usage">
         <div style={{ display: 'flex', gap: 40 }}>

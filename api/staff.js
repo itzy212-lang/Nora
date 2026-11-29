@@ -18,12 +18,14 @@
 //   GET  data           ?user_id=                 read-only account diagnostics; ONLY while a granted window is open
 //   POST support_session { user_id }              ONLY while a granted window is open: a one-time link that opens the customer's real Nora
 //                                                 in its own tab as them (see src/utils/supportMode.js)
+//   GET  billing        ?user_id=                 subscription + invoices (paid / not paid), wallet top-ups, monthly usage statements
 //   POST action         { user_id, action, ... }  plan / trial / free access / lock / wallet (api/lib/admin-actions.js)
 // Every company opened and every change is written to staff_audit. Personal data is not available here at all.
 import { createClient } from '@supabase/supabase-js';
 import { describeAccess } from './lib/entitlements.js';
 import { extrasBalance } from './lib/extras.js';
 import { applyAdminAction } from './lib/admin-actions.js';
+import { buildStatements, subscriptionNetPence } from './lib/billing-view.js';
 import { ACCESS_MINUTES, CODE_MINUTES, MAX_ATTEMPTS, activeGrant, effectiveStatus, newCode, sameCode } from './lib/staff-access.js';
 import { SESSION_HOURS, clearCookie, newSecret, newToken, otpauthUri, readCookie, sessionCookie, sha256, staffFromRequest, verifyTotp } from './lib/staff-auth.js';
 
@@ -206,6 +208,26 @@ async function ticketStatus(req, res, staff) {
   return res.status(200).json({ ok: true });
 }
 
+async function billing(req, res, staff) {
+  const userId = String(req.query?.user_id || '');
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
+  const [plan, credits, letters, invoices] = await Promise.all([
+    supabase.from('user_plans').select('*').eq('user_id', userId).maybeSingle(),
+    supabase.from('extras_credits').select('created_at, amount_pence, note').eq('user_id', userId).order('created_at'),
+    supabase.from('posted_letters').select('created_at, price_net_pence, vat_pence, testmode, sheets, notice_id').eq('user_id', userId).order('created_at'),
+    supabase.from('nora_invoices').select('id, kind, number, period_start, period_end, net_pence, vat_pence, gross_pence, status, issued_at, paid_at').eq('user_id', userId).order('issued_at', { ascending: false }).limit(24),
+  ]);
+  const access = describeAccess(plan.data || null);
+  const net = subscriptionNetPence(plan.data?.addons || []);
+  const wallet = await extrasBalance(supabase, userId);
+  await audit(staff.id, 'view_billing', userId);
+  return res.status(200).json({
+    subscription: { monthly_net_pence: net, monthly_vat_pence: Math.round(net * 0.2), plan: access.label, note: access.note || '', not_charged_now: ['trial', 'complimentary'].includes(access.reason) || plan.data?.status === 'trial', invoices: invoices.data || [] },
+    wallet: { balance_pence: wallet.balance_pence, topups: [...(credits.data || [])].reverse().slice(0, 20) },
+    statements: buildStatements(credits.data || [], letters.data || []),
+  });
+}
+
 async function latestRequest(staffId, userId) {
   const { data } = await supabase.from('staff_access_requests').select('*').eq('staff_id', staffId).eq('user_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle();
   return data || null;
@@ -326,6 +348,7 @@ export default async function handler(req, res) {
     }
     if (op === 'search' && req.method === 'GET') return await search(req, res, staff);
     if (op === 'company' && req.method === 'GET') return await company(req, res, staff);
+    if (op === 'billing' && req.method === 'GET') return await billing(req, res, staff);
     if (op === 'access_status' && req.method === 'GET') return await accessStatus(req, res, staff);
     if (op === 'access_request' && req.method === 'POST') return await accessRequest(req, res, staff);
     if (op === 'access_verify' && req.method === 'POST') return await accessVerify(req, res, staff);

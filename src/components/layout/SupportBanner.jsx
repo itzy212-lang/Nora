@@ -14,6 +14,7 @@ export default function SupportBanner() {
     try { await sb.auth.signOut({ scope: 'local' }); } catch { /* the tab is closing anyway */ }
     try { sessionStorage.clear(); } catch { /* ignore */ }
     setEnded(true);
+    try { window.close(); } catch { /* the message below is shown if the browser refuses */ }
   }, []);
 
   const check = useCallback(async () => {
