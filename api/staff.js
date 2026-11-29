@@ -11,12 +11,18 @@
 //   GET  ticket         ?id=                      one ticket with its whole thread (including private notes)
 //   POST ticket_reply   { id, body, note }        reply to the customer (sets Waiting) or leave a private note
 //   POST ticket_status  { id, status }
+//   GET  access_status  ?user_id=                 where a request for this customer's consent stands
+//   POST access_request { user_id }               the customer sees a 6-digit code in their own Nora
+//   POST access_verify  { user_id, code }         the customer told staff the code -> a time-limited window opens
+//   POST access_end     { user_id }
+//   GET  data           ?user_id=                 read-only account diagnostics; ONLY while a granted window is open
 //   POST action         { user_id, action, ... }  plan / trial / free access / lock / wallet (api/lib/admin-actions.js)
 // Every company opened and every change is written to staff_audit. Personal data is not available here at all.
 import { createClient } from '@supabase/supabase-js';
 import { describeAccess } from './lib/entitlements.js';
 import { extrasBalance } from './lib/extras.js';
 import { applyAdminAction } from './lib/admin-actions.js';
+import { ACCESS_MINUTES, CODE_MINUTES, MAX_ATTEMPTS, activeGrant, effectiveStatus, newCode, sameCode } from './lib/staff-access.js';
 import { SESSION_HOURS, clearCookie, newSecret, newToken, otpauthUri, readCookie, sessionCookie, sha256, staffFromRequest, verifyTotp } from './lib/staff-auth.js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -198,6 +204,84 @@ async function ticketStatus(req, res, staff) {
   return res.status(200).json({ ok: true });
 }
 
+async function latestRequest(staffId, userId) {
+  const { data } = await supabase.from('staff_access_requests').select('*').eq('staff_id', staffId).eq('user_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  return data || null;
+}
+const accessView = r => r ? ({ state: effectiveStatus(r), code_expires_at: r.code_expires_at, access_expires_at: r.access_expires_at }) : { state: 'none' };
+
+async function accessStatus(req, res, staff) {
+  const userId = String(req.query?.user_id || '');
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
+  return res.status(200).json(accessView(await latestRequest(staff.id, userId)));
+}
+
+async function accessRequest(req, res, staff) {
+  const userId = String(req.body?.user_id || '');
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
+  const { count } = await supabase.from('staff_access_requests').select('id', { count: 'exact', head: true }).eq('staff_id', staff.id).eq('user_id', userId).gte('created_at', new Date(Date.now() - 3600000).toISOString());
+  if ((count || 0) >= 5) return res.status(429).json({ error: 'Too many requests for this company in the last hour' });
+  await supabase.from('staff_access_requests').update({ status: 'expired' }).eq('staff_id', staff.id).eq('user_id', userId).eq('status', 'pending');
+  const { data } = await supabase.from('staff_access_requests').insert({ staff_id: staff.id, user_id: userId, code: newCode(), code_expires_at: new Date(Date.now() + CODE_MINUTES * 60000).toISOString() }).select('*').single();
+  await audit(staff.id, 'access_requested', userId);
+  return res.status(200).json(accessView(data));
+}
+
+async function accessVerify(req, res, staff) {
+  const userId = String(req.body?.user_id || '');
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
+  const r = await latestRequest(staff.id, userId);
+  if (!r || effectiveStatus(r) !== 'pending') return res.status(400).json({ error: 'There is no open request. Ask for access again.' });
+  if (r.attempts >= MAX_ATTEMPTS) { await supabase.from('staff_access_requests').update({ status: 'expired' }).eq('id', r.id); return res.status(400).json({ error: 'Too many wrong codes. Ask for access again.' }); }
+  if (!sameCode(r.code, String(req.body?.code || '').trim())) {
+    await supabase.from('staff_access_requests').update({ attempts: r.attempts + 1 }).eq('id', r.id);
+    await audit(staff.id, 'access_wrong_code', userId);
+    return res.status(400).json({ error: 'That code is not right.' });
+  }
+  const now = Date.now();
+  const { data } = await supabase.from('staff_access_requests').update({ status: 'granted', granted_at: new Date(now).toISOString(), access_expires_at: new Date(now + ACCESS_MINUTES * 60000).toISOString() }).eq('id', r.id).select('*').single();
+  await audit(staff.id, 'access_granted', userId);
+  return res.status(200).json(accessView(data));
+}
+
+async function accessEnd(req, res, staff) {
+  const userId = String(req.body?.user_id || '');
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
+  await supabase.from('staff_access_requests').update({ status: 'ended', ended_at: new Date().toISOString() }).eq('staff_id', staff.id).eq('user_id', userId).in('status', ['pending', 'granted']);
+  await audit(staff.id, 'access_ended_by_staff', userId);
+  return res.status(200).json({ state: 'ended' });
+}
+
+// Read-only diagnostics for finding faults. Client contact details, fees and email contents are deliberately not included.
+async function accountData(req, res, staff) {
+  const userId = String(req.query?.user_id || '');
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
+  const grant = await activeGrant(supabase, staff.id, userId);
+  if (!grant) return res.status(403).json({ error: 'Access has not been granted, or it has ended.' });
+  const [integ, emailCount, latestEmail, projects, notices, letters, blocked] = await Promise.all([
+    supabase.from('user_integrations').select('email_provider, storage_provider, gmail_refresh_token, outlook_refresh_token, google_drive_refresh_token, gmail_last_synced_at, updated_at').eq('user_id', userId).maybeSingle(),
+    supabase.from('emails').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+    supabase.from('emails').select('received_at').eq('user_id', userId).order('received_at', { ascending: false }).limit(1).maybeSingle(),
+    supabase.from('projects').select('id, ref, name, type, status, stage, created_at, aos').eq('user_id', userId).order('created_at', { ascending: false }).limit(100),
+    supabase.from('notices').select('id, project_id, status, delivery_method, notice_date, created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
+    supabase.from('posted_letters').select('id, status, testmode, created_at, returned_reason').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
+    supabase.from('entitlement_would_block').select('feature, reason, created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
+  ]);
+  const i = integ.data || {};
+  const emailConnected = i.email_provider === 'gmail' ? !!i.gmail_refresh_token : i.email_provider === 'outlook' ? !!i.outlook_refresh_token : false;
+  const storageConnected = i.storage_provider === 'google_drive' ? !!i.google_drive_refresh_token : i.storage_provider === 'onedrive' ? !!i.outlook_refresh_token : false;
+  await audit(staff.id, 'view_account_data', userId);
+  return res.status(200).json({
+    access_expires_at: grant.access_expires_at,
+    connections: { email_provider: i.email_provider || null, email_connected: emailConnected, storage_provider: i.storage_provider || null, storage_connected: storageConnected, gmail_last_synced_at: i.gmail_last_synced_at || null },
+    emails: { count: emailCount.count ?? 0, latest_received_at: latestEmail.data?.received_at || null },
+    projects: (projects.data || []).map(p => ({ id: p.id, ref: p.ref, name: p.name, type: p.type, status: p.status, stage: p.stage, created_at: p.created_at, ao_count: Array.isArray(p.aos) ? p.aos.length : 0 })),
+    notices: notices.data || [],
+    letters: letters.data || [],
+    blocked: blocked.data || [],
+  });
+}
+
 async function act(req, res, staff) {
   const { user_id: userId, action } = req.body || {};
   if (!UUID.test(String(userId || ''))) return res.status(400).json({ error: 'No company given' });
@@ -225,6 +309,11 @@ export default async function handler(req, res) {
     }
     if (op === 'search' && req.method === 'GET') return await search(req, res, staff);
     if (op === 'company' && req.method === 'GET') return await company(req, res, staff);
+    if (op === 'access_status' && req.method === 'GET') return await accessStatus(req, res, staff);
+    if (op === 'access_request' && req.method === 'POST') return await accessRequest(req, res, staff);
+    if (op === 'access_verify' && req.method === 'POST') return await accessVerify(req, res, staff);
+    if (op === 'access_end' && req.method === 'POST') return await accessEnd(req, res, staff);
+    if (op === 'data' && req.method === 'GET') return await accountData(req, res, staff);
     if (op === 'dashboard' && req.method === 'GET') return await dashboard(req, res);
     if (op === 'ticket' && req.method === 'GET') return await ticketDetail(req, res, staff);
     if (op === 'ticket_reply' && req.method === 'POST') return await ticketReply(req, res, staff);
