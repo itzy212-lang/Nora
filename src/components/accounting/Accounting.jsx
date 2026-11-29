@@ -94,11 +94,11 @@ export default function Accounting({ projects = [], settings = {}, onOpenCompose
       {/* Header */}
       <div style={styles.pageHeader}>
         <h1 style={styles.pageTitle}>Accounting</h1>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button onClick={() => setShowReconcile(true)} style={{ ...styles.primaryBtn, background: 'transparent', color: 'var(--text, #111)', border: '1px solid var(--border, #d1d5db)' }}>
+        <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+          <button onClick={() => setShowReconcile(true)} style={{ ...styles.primaryBtn, flex: 1, background: 'transparent', color: 'var(--text, #111)', border: '1px solid var(--border, #d1d5db)' }}>
             Reconcile bank statement
           </button>
-          <button onClick={() => { setEditingInvoice(null); setShowModal(true); }} style={styles.primaryBtn}>
+          <button onClick={() => { setEditingInvoice(null); setShowModal(true); }} style={{ ...styles.primaryBtn, flex: 1 }}>
             + Invoice
           </button>
         </div>
@@ -339,7 +339,7 @@ function InvoiceTable({ invoices, onEdit, onMarkPaid, onDelete, onDownload, isPa
 
 const styles = {
   container: { padding: '0 16px 24px', maxWidth: 1200 },
-  pageHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 0 12px' },
+  pageHeader: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10, padding: '16px 0 12px' },
   pageTitle: { margin: 0, fontSize: 20, fontWeight: 700, color: '#1a1a2e' },
   primaryBtn: {
     background: '#3d5a99', color: '#fff', border: 'none', borderRadius: 8,
