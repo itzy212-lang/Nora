@@ -3,6 +3,7 @@ import { useApp } from '../../state/appStore';
 import sb from '../../supabaseClient';
 import { saveAdjoiningOwners, syncSocToAO } from '../../utils/adjoiningOwners';
 import { saveTaskFromForm } from '../../utils/diaryTask';
+import { pickableProjects } from '../../utils/finishedProjects';
 
 const EVENT_TYPES = {
   consent_deadline:  { label: 'Consent deadline', colour: '#ef4444', bg: '#fee2e2' },
@@ -330,7 +331,7 @@ export function TaskModal({ task, defaultDate, projects, onSave, onDelete, onCom
           <Field label="Project">
             <select value={form.project_id} onChange={e => set('project_id', e.target.value)} style={inputStyle}>
               <option value="">No project</option>
-              {sortProjectsByAddress(projects).map(p => (
+              {sortProjectsByAddress(pickableProjects(projects, form.project_id)).map(p => (
                 <option key={p.id} value={p.id}>{projectDisplay(p)}</option>
               ))}
             </select>

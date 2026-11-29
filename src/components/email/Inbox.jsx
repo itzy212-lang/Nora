@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import PulseDots from '../shared/PulseDots';
+import { pickableProjects } from '../../utils/finishedProjects';
 import sb from '../../supabaseClient';
 import { getCurrentUserEmail, getCurrentUserUuid, getUserStorageInfo } from '../../utils/getCurrentUserEmail';
 import { toHtml, cleanSignOff, stripEmbeddedImagesFromQuote, logDiag } from '../../utils/draftUtils';
@@ -1600,7 +1601,7 @@ function ProjectLinkBanner({ email, onLinked }) {
       <select value={selected} onChange={e => setSelected(e.target.value)}
         style={{ flex: 1, minWidth: 160, padding: '4px 8px', fontSize: 12.5, borderRadius: 8, border: '1px solid var(--blue)', background: '#fff', color: 'var(--text)', cursor: 'pointer' }}>
         <option value="">Select project…</option>
-        {projects.map(p => (
+        {pickableProjects(projects, selected).map(p => (
           <option key={p.id} value={p.id}>
             {p.bo_premise_address || p.bo || 'Unknown'}
           </option>

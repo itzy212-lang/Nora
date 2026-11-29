@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import NoraTyping from '../shared/NoraTyping';
+import { pickableProjects } from '../../utils/finishedProjects';
 import { useEly } from '../../hooks/useEly';
 import { useApp } from '../../state/appStore';
 import ChatMessage, { normaliseDraftText } from './ChatMessage';
@@ -1245,7 +1246,7 @@ export default function MainChat({ onOpenComposer, onClose }) {
           style={{ display: 'none' }}
         >
           <option value="">No project linked</option>
-          {[...(state.projects || [])].sort((a,b) => { const na=parseInt((a.ref||'').replace(/\D/g,''),10)||0; const nb=parseInt((b.ref||'').replace(/\D/g,''),10)||0; return na-nb; }).map(project => (
+          {[...pickableProjects(state.projects || [], selectedProjectId)].sort((a,b) => { const na=parseInt((a.ref||'').replace(/\D/g,''),10)||0; const nb=parseInt((b.ref||'').replace(/\D/g,''),10)||0; return na-nb; }).map(project => (
             <option key={project.id} value={project.id}>
               {projectLabel(project)}
             </option>

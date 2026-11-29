@@ -1,4 +1,5 @@
 import { aoNoNoticeDays } from '../../utils/aoAttention';
+import { isFinishedProject } from '../../utils/finishedProjects';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../state/appStore';
 import { useProjects } from '../../hooks/useProjects';
@@ -372,7 +373,7 @@ export default function ProjectList({ onOpenProject }) {
     // Status dropdown only meaningfully applies to real active
     // projects — leads aren't differentiated by the same status
     // values, so it's bypassed entirely on the Quotes tab.
-    const matchesFilter = projectTab !== 'active' || filter === 'all' || p.status === filter;
+    const matchesFilter = projectTab !== 'active' || filter === 'all' || (filter === 'award_served' ? isFinishedProject(p) : p.status === filter);
     const q = search.toLowerCase();
 
     const appointmentAddress = getAppointmentAddress(p);
@@ -553,7 +554,6 @@ export default function ProjectList({ onOpenProject }) {
               </option>
               <option value="all">All</option>
               <option value="award_served">Award Served</option>
-              <option value="complete">Complete</option>
               <option value="on_hold">On hold</option>
               <option value="dispute">Dispute</option>
             </select>
