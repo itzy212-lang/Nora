@@ -319,8 +319,10 @@ function AttachModal({ currentPageIdx, totalPages, onConfirm, onClose }) {
 
 function SaveModal({ project, ao, saving, pageCount, copyMode = false, onConfirm, onClose }) {
   const [saveTarget, setSaveTarget] = useState('ao_folder');
-  // Posting is admins only for now (the server enforces it too, api/send-tracked-letter.js).
-  const canUsePost = !!useMyPlan()?.is_admin;
+  // Anyone can post a tracked letter if their wallet covers it (the server checks too, api/send-tracked-letter.js).
+  // The owner is never held back. Until the plan has loaded nothing is blocked here; the server decides.
+  const myPlan = useMyPlan();
+  const canUsePost = true;
   // Posting a tracked letter: address starts from the AO's service address; the price is shown on the button.
   const initialAddress = useMemo(() => splitUkPostcode(ao?.service_address || ao?.serviceAddress || ao?.reg_addr || ao?.premise || ao?.address || ''), [ao]);
   // Joint owners go on one envelope ("A Smith & B Smith"). A single stored word (e.g. just a first name) is not
@@ -332,7 +334,9 @@ function SaveModal({ project, ao, saving, pageCount, copyMode = false, onConfirm
   const [editAddress, setEditAddress] = useState(!initialAddress.postcode || postName.trim().split(/\s+/).filter(Boolean).length < 2);
   const tooManyPages = pageCount > MAX_SHEETS;
   const price = !tooManyPages && pageCount >= 1 ? letterPriceBreakdown(pageCount) : null;
-  const canPost = !!price && !nameIsShort && postLine.trim() && postcode.trim();
+  const grossPence = price ? price.net + price.vat : 0;
+  const walletShort = !!price && !!myPlan && !myPlan.is_admin && (myPlan.wallet_pence ?? 0) < grossPence;
+  const canPost = !!price && !nameIsShort && postLine.trim() && postcode.trim() && !walletShort;
   const options = [
     { value: 'ao_folder', label: `AO folder — ${ao?.premise || ao?.address || ao?.name || 'Adjoining Owner'}` },
     { value: 'project_folder', label: `Project folder — ${project?.bo_premise_address || project?.ref || 'Project'}` },
@@ -368,6 +372,7 @@ function SaveModal({ project, ao, saving, pageCount, copyMode = false, onConfirm
             </div>
           )}
           <div style={{ color: '#94a3b8', marginTop: 6 }}>Posted the same working day if ordered before 3pm Monday to Friday, otherwise the next working day. Royal Mail Tracked 48 then usually delivers within 2 working days.</div>
+          {walletShort && <div style={{ color: '#fbbf24', marginTop: 6 }}>Not enough in your wallet. This letter costs {formatPounds(grossPence)} including VAT and you have {formatPounds(myPlan.wallet_pence ?? 0)}. Add to your wallet from the dashboard to post it.</div>}
           {tooManyPages && <div style={{ color: '#fca5a5', marginTop: 6 }}>This pack has {pageCount} pages; a letter can have at most {MAX_SHEETS}.</div>}
         </div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>

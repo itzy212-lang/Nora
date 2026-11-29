@@ -34,7 +34,7 @@ export default async function handler(req, res) {
   // 27 Nov 2026. Admins only for now: every posted letter spends the owner's Intelliprint credit, and letters are
   // not billed to customers yet. Remove this check (and the matching one in NoticeReviewModal) when billing exists.
   const { data: planRow } = await supabase.from('user_plans').select('is_admin').eq('user_id', userId).maybeSingle();
-  if (!planRow?.is_admin) return res.status(403).json({ error: 'Posting tracked letters is not available on your account yet' });
+  // Anyone can post a tracked letter as long as their wallet covers it (checked below). The owner is never refused.
 
   const apiKey = process.env.INTELLIPRINT_API_KEY;
   if (!apiKey) return res.status(500).json({ error: 'Letter posting is not set up yet' });
@@ -67,7 +67,7 @@ export default async function handler(req, res) {
   // Letters are prepaid: a real letter is paid for from the person's wallet (price + VAT). The owner's own
   // letters are recorded the same way but never refused, as the owner pays Intelliprint directly.
   const grossPence = price.net + price.vat;
-  if (!planRow.is_admin && process.env.INTELLIPRINT_LIVE === '1') {
+  if (!planRow?.is_admin && process.env.INTELLIPRINT_LIVE === '1') {
     const { balance_pence: balance } = await extrasBalance(supabase, userId);
     if (balance < grossPence) {
       return res.status(402).json({ error: `Not enough in your wallet. This letter costs ${poundsText(grossPence)} including VAT and your balance is ${poundsText(Math.max(balance, 0))}.`, needs_credit: true });
