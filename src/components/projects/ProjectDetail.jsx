@@ -5244,6 +5244,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
               cursor: 'pointer',
               flex: 1,
               color: 'var(--red)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center',
               borderRadius: 99,
               padding: '4px 10px',
               fontSize: 12,
@@ -5265,6 +5266,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
             color: 'var(--amber)',
             border: '1px solid var(--amber)',
             minHeight: 30,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center',
           }}>
             🔒 Close project
           </button>
