@@ -7,6 +7,7 @@ import { uploadDocument } from '../../utils/providers';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { postTrackedLetter } from '../../utils/postTrackedLetter';
 import useMyPlan from '../../utils/useMyPlan';
+import WalletTopUpModal from '../layout/WalletTopUpModal';
 import { MAX_SHEETS, letterPriceBreakdown, formatPounds, splitUkPostcode } from '../../../api/lib/letter-post.js';
 
 // Fixed 2026-09-17, real, confirmed bug reported live with a
@@ -336,7 +337,8 @@ function SaveModal({ project, ao, saving, pageCount, copyMode = false, onConfirm
   const price = !tooManyPages && pageCount >= 1 ? letterPriceBreakdown(pageCount) : null;
   const grossPence = price ? price.net + price.vat : 0;
   const walletShort = !!price && !!myPlan && !myPlan.is_admin && (myPlan.wallet_pence ?? 0) < grossPence;
-  const canPost = !!price && !nameIsShort && postLine.trim() && postcode.trim() && !walletShort;
+  const canPost = !!price && !nameIsShort && postLine.trim() && postcode.trim();
+  const [topUpOpen, setTopUpOpen] = useState(false);
   const options = [
     { value: 'ao_folder', label: `AO folder — ${ao?.premise || ao?.address || ao?.name || 'Adjoining Owner'}` },
     { value: 'project_folder', label: `Project folder — ${project?.bo_premise_address || project?.ref || 'Project'}` },
@@ -372,7 +374,7 @@ function SaveModal({ project, ao, saving, pageCount, copyMode = false, onConfirm
             </div>
           )}
           <div style={{ color: '#94a3b8', marginTop: 6 }}>Posted the same working day if ordered before 3pm Monday to Friday, otherwise the next working day. Royal Mail Tracked 48 then usually delivers within 2 working days.</div>
-          {walletShort && <div style={{ color: '#fbbf24', marginTop: 6 }}>Not enough in your wallet. This letter costs {formatPounds(grossPence)} including VAT and you have {formatPounds(myPlan.wallet_pence ?? 0)}. Add to your wallet from the dashboard to post it.</div>}
+          {walletShort && <div style={{ color: '#fbbf24', marginTop: 6 }}>This letter costs {formatPounds(grossPence)} including VAT and your wallet has {formatPounds(myPlan.wallet_pence ?? 0)}. Tap Post to add to your wallet.</div>}
           {tooManyPages && <div style={{ color: '#fca5a5', marginTop: 6 }}>This pack has {pageCount} pages; a letter can have at most {MAX_SHEETS}.</div>}
         </div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -380,12 +382,13 @@ function SaveModal({ project, ao, saving, pageCount, copyMode = false, onConfirm
           {!copyMode && <button onClick={() => onConfirm(saveTarget, 'save')} disabled={saving} style={btn('ghost', saving)}>{saving ? 'Saving…' : 'Save'}</button>}
           <button onClick={() => onConfirm(saveTarget, 'save_email')} disabled={saving} style={btn('success', saving)}>{saving ? 'Saving…' : copyMode ? 'Email again' : 'Save & Email'}</button>
           {canUsePost && <button
-            onClick={() => onConfirm(saveTarget, 'save_post', { name: postName, line: postLine, postcode, expectedPricePence: price?.net })}
+            onClick={() => { if (walletShort) { setTopUpOpen(true); return; } onConfirm(saveTarget, 'save_post', { name: postName, line: postLine, postcode, expectedPricePence: price?.net }); }}
             disabled={saving || !canPost}
             style={btn('primary', saving || !canPost)}
           >{saving ? 'Saving…' : price ? `${copyMode ? 'Post tracked' : 'Save & Post tracked'} · ${formatPounds(price.net)} + VAT` : (copyMode ? 'Post tracked' : 'Save & Post tracked')}</button>}
         </div>
       </div>
+      {topUpOpen && <WalletTopUpModal balance={myPlan?.wallet_pence ?? 0} message={`This letter costs ${formatPounds(grossPence)} including VAT. Add to your wallet to post it.`} onClose={() => setTopUpOpen(false)} />}
     </div>
   );
 }
