@@ -1,3 +1,5 @@
+import { startSupportSession, supportToken } from './utils/supportMode';
+import sb from './supabaseClient';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { AppProvider } from './state/appStore';
@@ -14,10 +16,15 @@ installApiAuth();
 initCrashBreadcrumbs();
 initUpdateNotice();
 
-ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <AppProvider>
-      {window.location.pathname.startsWith('/loa/sign/') ? <PublicLOASigning /> : window.location.pathname.startsWith('/respond/') ? <PublicNoticeRoute /> : window.location.pathname === '/notice-response-preview' ? <PublicNoticeResponse /> : <App />}
-    </AppProvider>
-  </React.StrictMode>
-);
+async function boot() {
+  const supportError = supportToken ? await startSupportSession(sb) : null;
+  if (supportError) { document.getElementById('root').innerHTML = `<div style="font-family:system-ui;padding:40px;text-align:center;color:#334155">${supportError}</div>`; return; }
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    <React.StrictMode>
+      <AppProvider>
+        {window.location.pathname.startsWith('/loa/sign/') ? <PublicLOASigning /> : window.location.pathname.startsWith('/respond/') ? <PublicNoticeRoute /> : window.location.pathname === '/notice-response-preview' ? <PublicNoticeResponse /> : <App />}
+      </AppProvider>
+    </React.StrictMode>
+  );
+}
+boot();

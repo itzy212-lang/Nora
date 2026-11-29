@@ -14,6 +14,8 @@
 // limit; IndexedDB has no such practical ceiling and handles this
 // amount of data correctly.
 
+import { isSupportMode } from './supportMode';
+
 const DB_NAME = 'nora_email_cache';
 const DB_VERSION = 1;
 const STORE_NAME = 'emails';
@@ -21,6 +23,8 @@ const MAX_CACHED_EMAILS = 1500;
 
 function openDB() {
   return new Promise((resolve, reject) => {
+    // Never keep a customer's emails on a support computer.
+    if (isSupportMode) { reject(new Error('Disabled in a support session')); return; }
     if (!('indexedDB' in window)) {
       reject(new Error('IndexedDB not available'));
       return;

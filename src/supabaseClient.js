@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { isSupportMode } from './utils/supportMode';
 
 const SUPABASE_URL = 'https://uttrmbmbmjszzfiftvco.supabase.co';
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -11,10 +12,10 @@ export function getSupabaseClient(url, key) {
   if (!u || !k) return null;
   if (_client) return _client;
   _client = createClient(u, k, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-    },
+    // A support session lives only in its own tab and is not refreshed, so it ends within the token's life (about an hour).
+    auth: isSupportMode
+      ? { persistSession: true, autoRefreshToken: false, storage: window.sessionStorage, storageKey: 'nora-support-auth' }
+      : { persistSession: true, autoRefreshToken: true },
   });
   return _client;
 }

@@ -227,85 +227,50 @@ function Section({ title, children, right }) {
 function AccessPanel({ userId }) {
   const [acc, setAcc] = useState(null);
   const [code, setCode] = useState('');
-  const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const loadStatus = useCallback(() => staffCall('access_status', { query: { user_id: userId } }).then(setAcc).catch(e => setError(e.message)), [userId]);
   useEffect(() => { loadStatus(); const t = setInterval(() => setNow(Date.now()), 15000); return () => clearInterval(t); }, [loadStatus]);
   const state = acc?.state === 'granted' && Date.parse(acc.access_expires_at) < now ? 'expired' : acc?.state === 'pending' && Date.parse(acc.code_expires_at) < now ? 'expired' : acc?.state;
-  useEffect(() => {
-    if (state !== 'granted') { setData(null); return undefined; }
-    let alive = true;
-    const pull = () => staffCall('data', { query: { user_id: userId } }).then(d => alive && setData(d)).catch(e => { if (alive) { setError(e.message); setData(null); loadStatus(); } });
-    pull();
-    const t = setInterval(loadStatus, 30000); // notices when the customer ends access
-    return () => { alive = false; clearInterval(t); };
-  }, [state, userId, loadStatus]);
-  const call = async (op, body) => { setBusy(true); setError(''); try { setAcc(await staffCall(op, { method: 'POST', body: { user_id: userId, ...body } })); } catch (e) { setError(e.message); } setBusy(false); };
+
+  // The code is the only step: once it is right, this tab goes straight into the customer's real Nora.
+  const goIn = async () => { const r = await staffCall('support_session', { method: 'POST', body: { user_id: userId } }); window.location.href = r.url; };
+  const request = async () => { setBusy(true); setError(''); try { setAcc(await staffCall('access_request', { method: 'POST', body: { user_id: userId } })); } catch (e) { setError(e.message); } setBusy(false); };
+  const enter = async () => {
+    setBusy(true); setError('');
+    try { await staffCall('access_verify', { method: 'POST', body: { user_id: userId, code } }); await goIn(); }
+    catch (e) { setError(e.message); setBusy(false); }
+  };
+  const again = async () => { setBusy(true); setError(''); try { await goIn(); } catch (e) { setError(e.message); setBusy(false); loadStatus(); } };
 
   return (
-    <Section title="Customer data">
+    <Section title="Customer account">
       {(!state || state === 'none' || state === 'ended' || state === 'expired' || state === 'declined') && (
         <div>
           <div style={{ color: C.dim, fontSize: 14, marginBottom: 12 }}>
-            {state === 'ended' ? 'Access was ended.' : state === 'expired' ? 'Access has expired.' : state === 'declined' ? 'The customer declined.' : 'Personal information is hidden.'} To look at this account, ask for access. The customer sees a 6-digit code in their own Nora and tells it to you.
+            {state === 'ended' ? 'Access was ended. ' : state === 'expired' ? 'Access has expired. ' : state === 'declined' ? 'The customer declined. ' : ''}To go into this account, request access. The customer sees a 6-digit code in their Nora and reads it to you.
           </div>
-          <button style={btn('primary', busy)} disabled={busy} onClick={() => call('access_request', {})}>Request access</button>
+          <button style={btn('primary', busy)} disabled={busy} onClick={request}>Request access</button>
         </div>
       )}
       {state === 'pending' && (
         <div>
-          <div style={{ color: C.dim, fontSize: 14, marginBottom: 12 }}>Waiting for the customer. Ask them to open Nora, read you the 6-digit code on their screen, and enter it here. It works for 15 minutes.</div>
+          <div style={{ color: C.dim, fontSize: 14, marginBottom: 12 }}>Ask the customer to open Nora and read you the 6-digit code on their screen. Type it here and you're straight in.</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <input style={{ ...input, width: 160, letterSpacing: '0.2em', textAlign: 'center' }} inputMode="numeric" maxLength={6} placeholder="000000" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={e => e.key === 'Enter' && code.length === 6 && call('access_verify', { code })} />
-            <button style={btn('primary', busy || code.length !== 6)} disabled={busy || code.length !== 6} onClick={() => call('access_verify', { code })}>Open account</button>
-            <button style={btn('ghost')} onClick={() => call('access_end', {})}>Cancel</button>
+            <input autoFocus style={{ ...input, width: 160, letterSpacing: '0.2em', textAlign: 'center' }} inputMode="numeric" maxLength={6} placeholder="000000" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={e => e.key === 'Enter' && code.length === 6 && enter()} />
+            <button style={btn('primary', busy || code.length !== 6)} disabled={busy || code.length !== 6} onClick={enter}>{busy ? 'Opening…' : 'Go in'}</button>
           </div>
         </div>
       )}
       {state === 'granted' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ color: C.good, fontSize: 14 }}>Access open until {new Date(acc.access_expires_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. Every look is logged.</span>
-            <button style={btn('danger')} onClick={() => call('access_end', {})}>End access</button>
-          </div>
-          {!data ? <div style={{ color: C.dim }}>Loading…</div> : <AccountData d={data} />}
+          <div style={{ color: C.good, fontSize: 14, marginBottom: 12 }}>Access is open until {new Date(acc.access_expires_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.</div>
+          <button style={btn('primary', busy)} disabled={busy} onClick={again}>{busy ? 'Opening…' : 'Go into their account'}</button>
         </div>
       )}
       {error && <p style={{ color: C.bad, fontSize: 14, marginBottom: 0 }}>{error}</p>}
     </Section>
-  );
-}
-
-function AccountData({ d }) {
-  const ok = v => <span style={{ color: v ? C.good : C.bad, fontWeight: 600 }}>{v ? 'Connected' : 'Not connected'}</span>;
-  const row = { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '6px 0', borderTop: `1px solid ${C.line}`, fontSize: 14 };
-  const sub = { ...label, margin: '18px 0 6px' };
-  return (
-    <div>
-      <div style={sub}>Connections</div>
-      <div style={row}><span>Email ({d.connections.email_provider || 'none'})</span>{ok(d.connections.email_connected)}</div>
-      <div style={row}><span>File storage ({d.connections.storage_provider || 'none'})</span>{ok(d.connections.storage_connected)}</div>
-      <div style={row}><span>Emails stored</span><span>{d.emails.count} · latest {d.emails.latest_received_at ? new Date(d.emails.latest_received_at).toLocaleString('en-GB') : 'none'}</span></div>
-      {d.connections.gmail_last_synced_at && <div style={row}><span>Gmail last synced</span><span>{new Date(d.connections.gmail_last_synced_at).toLocaleString('en-GB')}</span></div>}
-
-      <div style={sub}>Projects ({d.projects.length})</div>
-      {d.projects.map(p => <div key={p.id} style={row}><span>{p.ref ? `${p.ref} · ` : ''}{p.name || 'Untitled'}</span><span style={{ color: C.dim }}>{[p.type, p.status || p.stage, `${p.ao_count} AO`].filter(Boolean).join(' · ')}</span></div>)}
-
-      <div style={sub}>Recent notices</div>
-      {d.notices.length === 0 && <div style={{ color: C.dim, fontSize: 14 }}>None.</div>}
-      {d.notices.map(n => <div key={n.id} style={row}><span>{fmtDate(n.notice_date || n.created_at)}</span><span style={{ color: C.dim }}>{n.status}{n.delivery_method ? ` · ${n.delivery_method}` : ''}</span></div>)}
-
-      <div style={sub}>Recent posted letters</div>
-      {d.letters.length === 0 && <div style={{ color: C.dim, fontSize: 14 }}>None.</div>}
-      {d.letters.map(l => <div key={l.id} style={row}><span>{fmtDate(l.created_at)}{l.testmode ? ' (test)' : ''}</span><span style={{ color: l.returned_reason ? C.bad : C.dim }}>{l.returned_reason ? `returned: ${l.returned_reason}` : l.status}</span></div>)}
-
-      <div style={sub}>Features their plan blocked (recent)</div>
-      {d.blocked.length === 0 && <div style={{ color: C.dim, fontSize: 14 }}>Nothing blocked.</div>}
-      {d.blocked.map((b, i) => <div key={i} style={row}><span>{b.feature}</span><span style={{ color: C.dim }}>{b.reason} · {fmtDate(b.created_at)}</span></div>)}
-      <div style={{ color: C.dim, fontSize: 12, marginTop: 16 }}>Client names, contact details, fees and email contents are not shown here.</div>
-    </div>
   );
 }
 

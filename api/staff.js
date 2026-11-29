@@ -16,6 +16,8 @@
 //   POST access_verify  { user_id, code }         the customer told staff the code -> a time-limited window opens
 //   POST access_end     { user_id }
 //   GET  data           ?user_id=                 read-only account diagnostics; ONLY while a granted window is open
+//   POST support_session { user_id }              ONLY while a granted window is open: a one-time link that opens the customer's real Nora
+//                                                 in its own tab as them (see src/utils/supportMode.js)
 //   POST action         { user_id, action, ... }  plan / trial / free access / lock / wallet (api/lib/admin-actions.js)
 // Every company opened and every change is written to staff_audit. Personal data is not available here at all.
 import { createClient } from '@supabase/supabase-js';
@@ -252,6 +254,21 @@ async function accessEnd(req, res, staff) {
   return res.status(200).json({ state: 'ended' });
 }
 
+async function supportSession(req, res, staff) {
+  const userId = String(req.body?.user_id || '');
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
+  const grant = await activeGrant(supabase, staff.id, userId);
+  if (!grant) return res.status(403).json({ error: 'Access has not been granted, or it has ended.' });
+  const { data: au } = await supabase.auth.admin.getUserById(userId);
+  if (!au?.user?.email) return res.status(404).json({ error: 'That account has no email to sign in with' });
+  const { data, error } = await supabase.auth.admin.generateLink({ type: 'magiclink', email: au.user.email });
+  const hashed = data?.properties?.hashed_token;
+  if (error || !hashed) return res.status(500).json({ error: 'Could not open the account' });
+  await audit(staff.id, 'open_support_session', userId, { grant_id: grant.id, until: grant.access_expires_at });
+  // In the fragment (#), so the token is never sent to a server or kept in server logs.
+  return res.status(200).json({ url: `https://www.noraworks.co.uk/#support=${encodeURIComponent(hashed)}` });
+}
+
 // Read-only diagnostics for finding faults. Client contact details, fees and email contents are deliberately not included.
 async function accountData(req, res, staff) {
   const userId = String(req.query?.user_id || '');
@@ -313,6 +330,7 @@ export default async function handler(req, res) {
     if (op === 'access_request' && req.method === 'POST') return await accessRequest(req, res, staff);
     if (op === 'access_verify' && req.method === 'POST') return await accessVerify(req, res, staff);
     if (op === 'access_end' && req.method === 'POST') return await accessEnd(req, res, staff);
+    if (op === 'support_session' && req.method === 'POST') return await supportSession(req, res, staff);
     if (op === 'data' && req.method === 'GET') return await accountData(req, res, staff);
     if (op === 'dashboard' && req.method === 'GET') return await dashboard(req, res);
     if (op === 'ticket' && req.method === 'GET') return await ticketDetail(req, res, staff);
