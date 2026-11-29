@@ -25,6 +25,7 @@ export async function getGoogleToken(sb, integ, kind /* 'gmail' | 'drive' */) {
         token = data.access_token;
         if (sb) await sb.from('user_integrations').update({ [accessCol]: token }).eq('user_id', integ.user_id);
       }
+      else console.warn(`[google-auth] ${kind} token refresh refused for ${integ.user_id} (HTTP ${res.status}): ${data.error || 'no error code'}${data.error_description ? ` - ${data.error_description}` : ''}`);
     } catch { /* use the stored token */ }
   }
   return token;

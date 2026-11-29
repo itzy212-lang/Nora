@@ -21,8 +21,9 @@ async function refreshGoogleToken(refreshToken, userId) {
     }),
   });
 
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error_description || data.error || 'Token refresh failed');
+  const data = await res.json().catch(() => ({}));
+  // Say what Google actually answered (never the tokens), so a revoked or expired grant is obvious in the logs.
+  if (!res.ok) throw new Error(`Google refused the token refresh (HTTP ${res.status}): ${data.error || 'no error code'}${data.error_description ? ` - ${data.error_description}` : ''}`);
 
   await supabase
     .from('user_integrations')
