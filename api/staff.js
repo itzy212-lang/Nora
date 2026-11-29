@@ -1,0 +1,172 @@
+// api/staff.js  (one function for the whole Nora staff area, to keep the function count down)
+//
+// Staff are separate from Nora users: own table (nora_staff), own sessions, own audit trail. Operations (?op=):
+//   POST login          { email, code }          authenticator code -> session cookie
+//   GET  setup_info     ?token=                   first-time enrolment: shows the QR secret
+//   POST setup_confirm  { token, code }           proves the authenticator works, then enrolment is done
+//   GET  me | POST logout
+//   GET  search         ?q=                       a company name or an email; short list to verify the right one
+//   GET  company        ?user_id=                 control panel numbers - never names, emails of clients, projects or documents
+//   POST action         { user_id, action, ... }  plan / trial / free access / lock / wallet (api/lib/admin-actions.js)
+// Every company opened and every change is written to staff_audit. Personal data is not available here at all.
+import { createClient } from '@supabase/supabase-js';
+import { describeAccess } from './lib/entitlements.js';
+import { extrasBalance } from './lib/extras.js';
+import { applyAdminAction } from './lib/admin-actions.js';
+import { SESSION_HOURS, clearCookie, newSecret, newToken, otpauthUri, readCookie, sessionCookie, sha256, staffFromRequest, verifyTotp } from './lib/staff-auth.js';
+
+const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+const MAX_FAILS = 5;
+const LOCK_MINUTES = 15;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const audit = (staffId, action, targetUserId = null, detail = null) =>
+  supabase.from('staff_audit').insert({ staff_id: staffId, action, target_user_id: targetUserId, detail }).then(() => {}, () => {});
+
+async function findAuthUsers(needle) {
+  const out = [];
+  for (let page = 1; page <= 10; page++) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw error;
+    const users = data?.users || [];
+    out.push(...users.filter(u => String(u.email || '').toLowerCase().includes(needle)));
+    if (users.length < 200) break;
+  }
+  return out;
+}
+
+async function login(req, res) {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const code = String(req.body?.code || '').trim();
+  const fail = () => res.status(401).json({ error: 'That email and code did not work' });
+  if (!email || !code) return fail();
+  const { data: staff } = await supabase.from('nora_staff').select('*').eq('email', email).maybeSingle();
+  if (!staff || !staff.active || !staff.totp_confirmed || !staff.totp_secret) return fail();
+  if (staff.locked_until && Date.parse(staff.locked_until) > Date.now()) return res.status(429).json({ error: `Too many attempts. Try again in ${LOCK_MINUTES} minutes.` });
+  const step = verifyTotp(staff.totp_secret, code);
+  if (step === null || step <= Number(staff.last_used_step || 0)) {
+    const fails = (staff.failed_attempts || 0) + 1;
+    await supabase.from('nora_staff').update(fails >= MAX_FAILS
+      ? { failed_attempts: 0, locked_until: new Date(Date.now() + LOCK_MINUTES * 60000).toISOString() }
+      : { failed_attempts: fails }).eq('id', staff.id);
+    await audit(staff.id, 'login_failed');
+    return fail();
+  }
+  await supabase.from('nora_staff').update({ failed_attempts: 0, locked_until: null, last_used_step: step }).eq('id', staff.id);
+  const token = newToken();
+  await supabase.from('staff_sessions').insert({ staff_id: staff.id, token_hash: sha256(token), expires_at: new Date(Date.now() + SESSION_HOURS * 3600000).toISOString() });
+  await audit(staff.id, 'login');
+  res.setHeader('Set-Cookie', sessionCookie(token));
+  return res.status(200).json({ ok: true, staff: { email: staff.email, name: staff.name } });
+}
+
+async function setupStaff(token) {
+  if (!token) return null;
+  const { data: staff } = await supabase.from('nora_staff').select('*').eq('setup_token_hash', sha256(String(token))).maybeSingle();
+  if (!staff || !staff.active || !staff.setup_expires_at || Date.parse(staff.setup_expires_at) < Date.now()) return null;
+  return staff;
+}
+
+async function setupInfo(req, res) {
+  const staff = await setupStaff(req.query?.token);
+  if (!staff) return res.status(404).json({ error: 'This set-up link has expired or was already used' });
+  let secret = staff.totp_secret;
+  if (!secret || staff.totp_confirmed) { secret = newSecret(); await supabase.from('nora_staff').update({ totp_secret: secret, totp_confirmed: false }).eq('id', staff.id); }
+  return res.status(200).json({ email: staff.email, secret, uri: otpauthUri(staff.email, secret) });
+}
+
+async function setupConfirm(req, res) {
+  const staff = await setupStaff(req.body?.token);
+  if (!staff || !staff.totp_secret) return res.status(404).json({ error: 'This set-up link has expired or was already used' });
+  const step = verifyTotp(staff.totp_secret, String(req.body?.code || '').trim());
+  if (step === null) return res.status(400).json({ error: 'That code did not match. Check the code in your authenticator app and try again.' });
+  await supabase.from('nora_staff').update({ totp_confirmed: true, last_used_step: step, setup_token_hash: null, setup_expires_at: null }).eq('id', staff.id);
+  await audit(staff.id, 'enrolled');
+  return res.status(200).json({ ok: true });
+}
+
+async function search(req, res, staff) {
+  const q = String(req.query?.q || '').trim().toLowerCase();
+  if (q.length < 2) return res.status(200).json({ results: [] });
+  const ids = new Map(); // user_id -> { email, company }
+  if (UUID.test(q)) { const { data } = await supabase.auth.admin.getUserById(q); if (data?.user) ids.set(q, { email: data.user.email, company: '' }); }
+  for (const u of await findAuthUsers(q)) ids.set(u.id, { email: u.email, company: '' });
+  const safe = q.replace(/[%_,()]/g, ' ');
+  const { data: firms } = await supabase.from('firm_settings').select('user_id, firm_name').ilike('firm_name', `%${safe}%`).limit(20);
+  for (const f of firms || []) if (f.user_id && !ids.has(f.user_id)) { const { data } = await supabase.auth.admin.getUserById(f.user_id); ids.set(f.user_id, { email: data?.user?.email || '', company: f.firm_name }); }
+  const list = [...ids.keys()].slice(0, 20);
+  const [{ data: firmRows }, { data: plans }] = await Promise.all([
+    supabase.from('firm_settings').select('user_id, firm_name').in('user_id', list),
+    supabase.from('user_plans').select('*').in('user_id', list),
+  ]);
+  const firmBy = new Map((firmRows || []).map(f => [f.user_id, f.firm_name]));
+  const planBy = new Map((plans || []).map(p => [p.user_id, p]));
+  const results = list.map(id => ({ user_id: id, email: ids.get(id).email, company: firmBy.get(id) || ids.get(id).company || '', plan: describeAccess(planBy.get(id) || null).label }));
+  await audit(staff.id, 'search', null, { q_length: q.length, results: results.length });
+  return res.status(200).json({ results });
+}
+
+async function company(req, res, staff) {
+  const userId = String(req.query?.user_id || '');
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'No company given' });
+  const { data: au } = await supabase.auth.admin.getUserById(userId);
+  if (!au?.user) return res.status(404).json({ error: 'Not found' });
+  const [plan, firm, wallet, asked, topup, projects, letters, recent] = await Promise.all([
+    supabase.from('user_plans').select('*').eq('user_id', userId).maybeSingle(),
+    supabase.from('firm_settings').select('firm_name').eq('user_id', userId).maybeSingle(),
+    extrasBalance(supabase, userId),
+    supabase.from('upgrade_requests').select('addon').eq('user_id', userId).is('handled_at', null),
+    supabase.from('wallet_topup_requests').select('amount_pence').eq('user_id', userId).is('handled_at', null).maybeSingle(),
+    supabase.from('projects').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+    supabase.from('posted_letters').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('testmode', false),
+    supabase.from('staff_audit').select('created_at, action, detail, staff_id').eq('target_user_id', userId).order('created_at', { ascending: false }).limit(8),
+  ]);
+  const row = plan.data || null;
+  await audit(staff.id, 'open_company', userId);
+  return res.status(200).json({
+    user_id: userId, email: au.user.email, company: firm.data?.firm_name || '',
+    created_at: au.user.created_at, last_sign_in_at: au.user.last_sign_in_at,
+    access: describeAccess(row), status: row?.status || null, addons: row?.addons || [],
+    complimentary_addons: row?.complimentary_addons ?? null, complimentary_until: row?.complimentary_until || null, complimentary_note: row?.complimentary_note || '',
+    trial_ends_at: row?.trial_ends_at || null, locked_reason: row?.locked_reason || '',
+    wallet: { balance_pence: wallet.balance_pence, spent_pence: wallet.spent_pence, added_pence: wallet.added_pence, asked_pence: topup.data?.amount_pence ?? null },
+    upgrade_requests: (asked.data || []).map(r => r.addon),
+    counts: { projects: projects.count ?? 0, letters_posted: letters.count ?? 0 },
+    recent_staff_activity: (recent.data || []).map(r => ({ at: r.created_at, action: r.action, detail: r.detail })),
+  });
+}
+
+async function act(req, res, staff) {
+  const { user_id: userId, action } = req.body || {};
+  if (!UUID.test(String(userId || ''))) return res.status(400).json({ error: 'No company given' });
+  const result = await applyAdminAction(supabase, { actorId: staff.id, userId, action, body: req.body || {} });
+  if (result.status === 200) await audit(staff.id, `action:${action}`, userId, { addons: req.body?.addons, days: req.body?.days, amount_pence: req.body?.amount_pence, until: req.body?.until });
+  return res.status(result.status).json(result.body);
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const op = String(req.query?.op || '');
+  try {
+    if (req.method === 'POST' && !String(req.headers['content-type'] || '').includes('application/json')) return res.status(415).json({ error: 'JSON only' });
+    if (op === 'login' && req.method === 'POST') return await login(req, res);
+    if (op === 'setup_info' && req.method === 'GET') return await setupInfo(req, res);
+    if (op === 'setup_confirm' && req.method === 'POST') return await setupConfirm(req, res);
+
+    const staff = await staffFromRequest(supabase, req);
+    if (!staff) return res.status(401).json({ error: 'Not signed in' });
+    if (op === 'me') return res.status(200).json({ staff: { email: staff.email, name: staff.name } });
+    if (op === 'logout' && req.method === 'POST') {
+      await supabase.from('staff_sessions').update({ revoked_at: new Date().toISOString() }).eq('token_hash', sha256(readCookie(req)));
+      res.setHeader('Set-Cookie', clearCookie);
+      return res.status(200).json({ ok: true });
+    }
+    if (op === 'search' && req.method === 'GET') return await search(req, res, staff);
+    if (op === 'company' && req.method === 'GET') return await company(req, res, staff);
+    if (op === 'action' && req.method === 'POST') return await act(req, res, staff);
+    return res.status(404).json({ error: 'Unknown request' });
+  } catch (err) {
+    console.error('[staff]', op, err.message);
+    return res.status(500).json({ error: 'Something went wrong' });
+  }
+}

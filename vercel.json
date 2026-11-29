@@ -17,6 +17,11 @@
       "destination": "https://uttrmbmbmjszzfiftvco.supabase.co/functions/v1/get_config"
     },
     {
+      "source": "/:path((?!api/).*)",
+      "has": [{ "type": "host", "value": "admin.noraworks.co.uk" }],
+      "destination": "/staff.html"
+    },
+    {
       "source": "/portal",
       "destination": "/portal.html"
     },

@@ -25,6 +25,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         portal: resolve(__dirname, 'portal.html'),
+        staff: resolve(__dirname, 'staff.html'),
       },
     },
   },
