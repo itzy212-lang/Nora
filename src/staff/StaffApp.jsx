@@ -283,31 +283,30 @@ function AccessPanel({ userId }) {
 function BillingPanel({ userId }) {
   const [b, setB] = useState(null);
   const [error, setError] = useState('');
-  const [open, setOpen] = useState(0);
+  const [open, setOpen] = useState(1);
+  const [allInv, setAllInv] = useState(false);
   useEffect(() => { staffCall('billing', { query: { user_id: userId } }).then(setB).catch(e => setError(e.message)); }, [userId]);
-  if (error) return <Section title="Billing"><p style={{ color: C.bad, margin: 0 }}>{error}</p></Section>;
-  if (!b) return <Section title="Billing"><p style={{ color: C.dim, margin: 0 }}>Loading…</p></Section>;
+  if (error) return <p style={{ color: C.bad }}>{error}</p>;
+  if (!b) return <p style={{ color: C.dim }}>Loading…</p>;
   const sub = b.subscription;
   const monthName = m => new Date(`${m}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const row = { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '6px 0', fontSize: 14 };
   const sub2 = { ...label, marginTop: 22, marginBottom: 6 };
   return (
-    <Section title="Billing">
-      <div style={{ ...label, marginTop: 0 }}>Subscription</div>
+    <>
+     <Section title="Subscription" right={<span style={{ fontWeight: 700 }}>Wallet {gbp(b.wallet.balance_pence)}</span>}>
       <div style={row}><span>{sub.plan}</span><span>{sub.monthly_net_pence ? `${gbp(sub.monthly_net_pence)} + VAT a month` : 'Nothing to pay'}</span></div>
       {sub.not_charged_now && <div style={{ color: C.dim, fontSize: 13 }}>Not being charged at the moment{sub.note ? ` (${sub.note})` : ''}.</div>}
       <div style={sub2}>Invoices</div>
-      {sub.invoices.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>No invoices yet. They will appear here, marked paid or not paid, once billing is switched on.</div> : sub.invoices.map(i => (
+      {sub.invoices.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>No invoices yet. They will appear here, marked paid or not paid, once billing is switched on.</div> : (allInv ? sub.invoices : sub.invoices.slice(0, 3)).map(i => (
         <div key={i.id} style={{ ...row, borderTop: `1px solid ${C.line}` }}>
           <span>{i.number || 'Invoice'} · {fmtDate(i.issued_at)}</span>
           <span>{gbp(i.gross_pence)} <b style={{ color: i.status === 'paid' ? C.good : i.status === 'void' ? C.dim : C.warn, marginLeft: 10 }}>{i.status === 'paid' ? 'Paid' : i.status === 'void' ? 'Cancelled' : 'Not paid'}</b></span>
         </div>
       ))}
-      <div style={sub2}>Top-ups</div>
-      {b.wallet.topups.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>No top-ups yet.</div> : b.wallet.topups.map((t, i) => (
-        <div key={i} style={{ ...row, borderTop: i ? `1px solid ${C.line}` : 0 }}><span>{fmtDate(t.created_at)}</span><span>{gbp(t.amount_pence)}</span></div>
-      ))}
-      <div style={sub2}>Monthly statements</div>
+      {sub.invoices.length > 3 && <button style={{ ...btn('ghost'), marginTop: 8 }} onClick={() => setAllInv(!allInv)}>{allInv ? 'Show fewer' : `Show all ${sub.invoices.length}`}</button>}
+     </Section>
+     <Section title="Month by month">
       {b.statements.length === 0 ? <div style={{ color: C.dim, fontSize: 14 }}>Nothing yet.</div> : b.statements.map((m, idx) => (
         <div key={m.month} style={{ borderTop: `1px solid ${C.line}`, padding: '8px 0' }}>
           <div onClick={() => setOpen(open === idx + 1 ? 0 : idx + 1)} style={{ ...row, cursor: 'pointer', fontWeight: 600 }}>
@@ -329,7 +328,8 @@ function BillingPanel({ userId }) {
           )}
         </div>
       ))}
-    </Section>
+     </Section>
+    </>
   );
 }
 
@@ -340,6 +340,7 @@ function Company({ userId, onBack, onOpenTicket }) {
   const [credit, setCredit] = useState('');
   const [trialDays, setTrialDays] = useState('14');
   const [lockReason, setLockReason] = useState('');
+  const [tab, setTab] = useState('main');
   const load = useCallback(() => staffCall('company', { query: { user_id: userId } }).then(setC).catch(e => setError(e.message)), [userId]);
   useEffect(() => { load(); }, [load]);
   if (error) return <div style={{ paddingTop: 40 }}><p style={{ color: C.bad }}>{error}</p><button style={btn('ghost')} onClick={onBack}>Back</button></div>;
@@ -361,7 +362,13 @@ function Company({ userId, onBack, onOpenTicket }) {
         <div style={{ color: C.dim, marginTop: 4 }}>{c.email} · joined {fmtDate(c.created_at)} · last signed in {fmtDate(c.last_sign_in_at)}</div>
       </div>
       {error && <p style={{ color: C.bad }}>{error}</p>}
-
+      <div style={{ display: 'flex', gap: 6, borderBottom: `1px solid ${C.line}`, marginBottom: 22 }}>
+        {[['main', 'Main'], ['billing', 'Billing']].map(([id, name]) => (
+          <div key={id} onClick={() => setTab(id)} style={{ padding: '10px 18px', cursor: 'pointer', fontWeight: 600, color: tab === id ? C.text : C.dim, borderBottom: `2px solid ${tab === id ? C.accent : 'transparent'}`, marginBottom: -1 }}>{name}</div>
+        ))}
+      </div>
+      {tab === 'billing' && <BillingPanel userId={userId} />}
+      {tab === 'main' && <>
       <Section title="Plan" right={<span style={{ color: locked ? C.bad : C.good, fontSize: 13, fontWeight: 600 }}>{c.access.label}{c.access.note ? ` · ${c.access.note}` : ''}</span>}>
         <div style={{ display: 'grid', gap: 10 }}>
           {ADDONS.map(a => (
@@ -387,8 +394,6 @@ function Company({ userId, onBack, onOpenTicket }) {
         </div>
         <div style={{ color: C.dim, fontSize: 12, marginTop: 8 }}>Use a minus to take money away.</div>
       </Section>
-
-      <BillingPanel userId={userId} />
 
       <Section title="Usage">
         <div style={{ display: 'flex', gap: 40 }}>
@@ -423,6 +428,7 @@ function Company({ userId, onBack, onOpenTicket }) {
           {c.recent_staff_activity.map((a, i) => <div key={i} style={{ color: C.dim, fontSize: 13, padding: '3px 0' }}>{new Date(a.at).toLocaleString('en-GB')} · {a.action.replace('action:', '').replace(/_/g, ' ')}</div>)}
         </Section>
       )}
+      </>}
     </div>
   );
 }
