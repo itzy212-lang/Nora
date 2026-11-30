@@ -12,7 +12,8 @@ import { sendersOf, blockRowsFor } from '../../utils/senderBlock';
 import { loadCachedEmails, saveCachedEmails, clearEmailCache, updateCachedEmail, deleteCachedEmails, isCacheReconciledFor, markCacheReconciled } from '../../utils/emailCache';
 import { syncEmails, getUserIntegrations } from '../../utils/providers';
 import { getContactsForRequest, createAiSession, saveAiMessage } from '../../hooks/useEly';
-import { createLongPressCopyHandlers, longPressBubbleStyle } from '../../hooks/useLongPressCopy';
+import { copyToClipboard } from '../chat/ChatMessage';
+import { showToast } from '../../utils/toast';
 import QuickRefOverlay from '../shared/QuickRefOverlay';
 import ProjectFilePicker from './ProjectFilePicker';
 import { saveTaskFromForm, guessAoId } from '../../utils/diaryTask';
@@ -717,32 +718,13 @@ ${threadText}`;
               <div key={msg.id}>
                 {msg.role === 'user' && (
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-                    {(() => {
-                      // Fixed 2026-09-03, on request: this bubble
-                      // never had the shared long-press-to-copy
-                      // behaviour at all — reported directly as
-                      // exactly the kind of drift the shared-
-                      // component work months ago was meant to
-                      // prevent. Now genuinely calls the same, one
-                      // shared implementation Main Chat uses.
-                      const lp = createLongPressCopyHandlers(() => msg.content || '');
-                      return (
-                        <div
-                          style={{ maxWidth: '88%', background: 'var(--blue)', color: '#fff', padding: '9px 13px', borderRadius: '12px 12px 4px 12px', fontSize: 13, lineHeight: 1.6, whiteSpace: 'pre-wrap', ...longPressBubbleStyle }}
-                          onMouseDown={lp.onPressStart}
-                          onMouseUp={lp.onPressEnd}
-                          onMouseLeave={lp.onPressEnd}
-                          onTouchStart={lp.onPressStart}
-                          onTouchEnd={lp.onPressEnd}
-                        >
-                          {msg.content}
-                        </div>
-                      );
-                    })()}
-                    <span style={{ fontSize: 10, color: 'var(--text3)', marginTop: 2, cursor: 'pointer', padding: '1px 6px' }}
-                      onClick={() => { logDiag('copy_tapped', { contentLen: (msg.content || '').length }); navigator.clipboard.writeText(msg.content || ''); }}>
+                    <div style={{ maxWidth: '88%', background: 'var(--blue)', color: '#fff', padding: '9px 13px', borderRadius: '12px 12px 4px 12px', fontSize: 13, lineHeight: 1.6, whiteSpace: 'pre-wrap', userSelect: 'text', WebkitUserSelect: 'text' }}>
+                      {msg.content}
+                    </div>
+                    <button type="button" onClick={async () => { showToast((await copyToClipboard(msg.content || '')) ? 'Copied' : 'Could not copy'); }}
+                      style={{ border: '1px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', borderRadius: 99, padding: '4px 12px', fontSize: 11.5, cursor: 'pointer', fontWeight: 500, marginTop: 7 }}>
                       Copy
-                    </span>
+                    </button>
                   </div>
                 )}
                 {msg.role === 'system' && (
