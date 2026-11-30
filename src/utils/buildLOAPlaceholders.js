@@ -33,6 +33,9 @@ export function buildBOLOAPlaceholders(project = {}) {
     BO_2_DATE_HERE: hasBO2 ? 'BO_2_DATE_HERE' : '',
     'SIGN HERE': 'BO_1_SIGN_HERE',
     BO_2_SIGN_HERE: hasBO2 ? 'BO_2_SIGN_HERE' : '',
+    // Visible words for the printed copy; the second owner's only appear when there is a second owner
+    BO_2_SIGN_LABEL: hasBO2 ? 'Signature:' : '',
+    BO_2_DATE_LABEL: hasBO2 ? 'Date:' : '',
   };
 }
 
@@ -59,6 +62,9 @@ export function buildAOLOAPlaceholders(project = {}, ao = {}) {
     AO_2_DATE_HERE: hasAO2 ? 'AO_2_DATE_HERE' : '',
     'SIGN HERE': 'AO_1_SIGN_HERE',
     AO_2_SIGN_HERE: hasAO2 ? 'AO_2_SIGN_HERE' : '',
+    // Visible words for the printed copy; the second owner's only appear when there is a second owner
+    AO_2_SIGN_LABEL: hasAO2 ? 'Signature:' : '',
+    AO_2_DATE_LABEL: hasAO2 ? 'Date:' : '',
   };
 }
 
