@@ -4,7 +4,6 @@ import useChatName from '../shared/useChatName';
 import { renderMarkdown } from '../../utils/formatters';
 import DraftCard from './DraftCard';
 import { useSpeech } from '../../hooks/useSpeech';
-import { useLongPressCopy } from '../../hooks/useLongPressCopy';
 import { showToast } from '../../utils/toast';
 
 function stripHtml(html = '') {
@@ -164,12 +163,6 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
   const isDraft = msg.messageType === 'draft';
   const [copied, setCopied] = useState(false);
   const [btnCopied, setBtnCopied] = useState(false);
-  // Fixed 2026-09-03, on request: replaced this component's own,
-  // separate long-press-to-copy implementation with the shared hook
-  // now used by every chat surface's own bubble — this was exactly
-  // the kind of drift the shared-component work was meant to
-  // prevent in the first place.
-  const { handlers: userLongPressHandlers, copied: userCopied, needsTap, copyFromTap, dismissTap } = useLongPressCopy(() => msg.content || '');
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const { speak, stop, speaking } = useSpeech();
@@ -319,22 +312,8 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
       <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.8px', textTransform: 'uppercase', color: 'var(--text3)', margin: '0 4px 3px' }}>{isUser ? chatName : 'Nora'}</span>
       <div className={`chat-msg ${isUser ? 'user' : 'ely'} ${isDraft ? 'draft-only' : ''}`}>
         {isUser ? (
-          <span
-            {...userLongPressHandlers}
-            style={{ display: 'block', ...userLongPressHandlers.style }}
-          >
+          <span style={{ display: 'block', userSelect: 'text', WebkitUserSelect: 'text' }}>
             {msg.content}
-            {userCopied && <span style={{ marginLeft: 8, fontSize: 10, opacity: 0.7 }}>✓ Copied</span>}
-            {needsTap && (
-              <button
-                type="button"
-                onClick={copyFromTap}
-                onBlur={dismissTap}
-                style={{ display: 'block', marginTop: 8, padding: '8px 16px', borderRadius: 99, border: 'none', background: '#fff', color: '#111827', fontSize: 13, fontWeight: 700, cursor: 'pointer', boxShadow: '0 2px 8px rgba(0,0,0,0.25)' }}
-              >
-                📋 Tap to copy
-              </button>
-            )}
           </span>
         ) : isDraft ? (
           <div
@@ -368,16 +347,18 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
         )}
       </div>
 
-      {/* Copy button for user messages */}
+      {/* Copy button for the user's own messages: same look as Nora's, so a message that failed can be copied and resent */}
       {isUser && msg.content && (
         <button type="button" onClick={async () => {
           const ok = await copyToClipboard(msg.content || '');
           if (ok) { setBtnCopied(true); showToast('Copied'); setTimeout(() => setBtnCopied(false), 1800); }
+          else showToast('Could not copy');
         }} style={{
-          border: 'none', background: 'none', color: 'var(--text3)',
-          fontSize: 11, cursor: 'pointer', padding: '2px 4px', marginTop: 2, alignSelf: 'flex-end',
+          border: '1px solid var(--border)', background: btnCopied ? 'var(--green-bg)' : 'var(--bg2)',
+          color: btnCopied ? 'var(--green)' : 'var(--text2)', borderRadius: 99, padding: '4px 12px',
+          fontSize: 11.5, cursor: 'pointer', fontWeight: 500, marginTop: 7, alignSelf: 'flex-end',
         }}>
-          {(userCopied || btnCopied) ? '✓ Copied' : 'Copy'}
+          {btnCopied ? '✓ Copied' : 'Copy'}
         </button>
       )}
 
