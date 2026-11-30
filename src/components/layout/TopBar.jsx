@@ -1,5 +1,6 @@
 import { useApp } from '../../state/appStore';
 import PulseDots from '../shared/PulseDots';
+import NotificationBell from './NotificationBell';
 import { useState, useEffect } from 'react';
 import { getAutoPlay, setAutoPlayGlobal } from '../../hooks/useSpeech';
 
@@ -88,6 +89,7 @@ export default function TopBar({ currentView, onMenuToggle, onNavigate, onOpenNo
         >
           2
         </button>
+        <NotificationBell />
         <button
           onClick={onOpenNotepad}
           title="Notes"

@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { createHash } from 'node:crypto';
 import { sendNoticeEmail } from './notice-response-mail.js';
+import { notifyUser } from '../lib/notify.js';
 import { uploadToOneDrive, saveDocumentRecord } from '../onedrive-helper.js';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -233,6 +234,7 @@ export async function emailFinalisedResponse(sb,result){
    text:paragraphs.join('\n'),html,inlineImages:signature.images,attachments:pdfAttachments});
   if(delivery.sent)boSent++;
  }
+ await notifyUser(sb,link.user_id,{kind:'notice_response',title:'Notice response received',body:adjoiningAddress+': '+outcome(record.choice),url:'/?project='+encodeURIComponent(projectId)});
  const {data:user}=await sb.auth.admin.getUserById(link.user_id);
  let surveyorDelivery={sent:false};
  if(user?.user?.email&&user.user.email.toLowerCase()!==record.signer_email.toLowerCase()){
