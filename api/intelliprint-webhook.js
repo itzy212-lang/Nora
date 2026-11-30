@@ -5,6 +5,7 @@
 // print it is about, ask Intelliprint for that print's current state, and save that to posted_letters. That way
 // the card is right whatever the event is called, and a forged or replayed event can change nothing.
 // Always answers 200 once the signature is good, so Svix does not keep retrying events we cannot match.
+import { notifyTrackingIfNew } from './lib/notify.js';
 import { createClient } from '@supabase/supabase-js';
 import { verifySvixSignature, findPrintId, findLetterId } from './lib/svix-verify.js';
 import { retrievePrint } from './lib/intelliprint.js';
@@ -47,6 +48,7 @@ export default async function handler(req, res) {
     const letter = print?.letters?.[0] || {};
     const tracking = letter.tracking_number || row.tracking_number;
     const status = letter.status || row.status;
+    await notifyTrackingIfNew(supabase, row, letter.tracking_number);
     await supabase.from('posted_letters').update({ tracking_number: tracking, status, shipped_at: unixToIso(letter.shipped_date), returned_reason: letter.returned?.reason || null, last_status_at: new Date().toISOString() }).eq('id', row.id);
     console.log('[intelliprint-webhook] status seen:', status);
     console.log('[intelliprint-webhook] updated', JSON.stringify({ id: row.id, status, hasTracking: !!tracking, shipped: letter.shipped_date ?? null }));

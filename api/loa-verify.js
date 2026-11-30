@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { loaHash, loaSignerToken, loaTokenHash, locateLOAAnchors, stampLOASignatures, appendLOAAuditPage } from './_lib/loa-signing.js';
 import { sendLOAEmail } from './_lib/loa-email.js';
 import { notifyUser } from './lib/notify.js';
+import { loaNotification, findAoBySigners } from './lib/notify-context.js';
 import { fileCompletedLOA } from './_lib/loa-filing.js';
 const db=()=>createClient(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const host=process.env.LOA_SIGNING_BASE_URL || (process.env.VERCEL_ENV==='production'?'https://loa.sq1consulting.co.uk':'https://'+process.env.VERCEL_URL);
@@ -59,7 +60,7 @@ export default async function handler(req,res){
     text:signedNames+' '+(signers.length===1?'has':'have')+' signed the '+appointmentLabel+'.\n\n'+(filing?'The completed document has been saved to the '+filingDescription+'.':'The completed document is attached, but automatic OneDrive filing failed.')+'\n\nPlease see the attached signed Letter of Appointment.',
     attachments:attachment
    })]):[];
-   await notifyUser(sb,request.user_id,{kind:'loa_signed',title:appointmentLabel+' signed',body:signedNames+' '+(signers.length===1?'has':'have')+' signed.',url:'/?project='+encodeURIComponent(request.project_id)});
+   {const {data:np}=await sb.from('projects').select('id,bo_premise_address,address,ref,aos').eq('id',request.project_id).maybeSingle();const n=loaNotification({project:np,ao:findAoBySigners(np,signers),appointmentType:request.appointment_type,signed:signers.map(x=>x.name)});await notifyUser(sb,request.user_id,{kind:'loa_signed',...n,url:'/?project='+encodeURIComponent(request.project_id)});}
    const deliveries=[...signerDeliveries,...ownerDelivery];
    return res.status(200).json({success:true,completed:true,delivery:deliveries.map(x=>x.status==='fulfilled'?x.value:{sent:false})});
   }
@@ -74,7 +75,7 @@ export default async function handler(req,res){
   if(ae||!activated)throw Error('Could not activate next signatory');
   const appointmentLabel=request.appointment_type.startsWith('bo_')?'Building Owner Letter of Appointment':'Adjoining Owners Letter of Appointment';
   const previous=signers.find(x=>x.position===next.position-1);
-  if(previous)await notifyUser(sb,request.user_id,{kind:'loa_part_signed',title:previous.name+' signed the '+appointmentLabel,body:'Waiting for '+next.name+' to sign.',url:'/?project='+encodeURIComponent(request.project_id)});
+  if(previous){const {data:np}=await sb.from('projects').select('id,bo_premise_address,address,ref,aos').eq('id',request.project_id).maybeSingle();const n=loaNotification({project:np,ao:findAoBySigners(np,signers),appointmentType:request.appointment_type,signed:signers.filter(x=>x.status==='verified').map(x=>x.name),waitingFor:next.name});await notifyUser(sb,request.user_id,{kind:'loa_part_signed',...n,url:'/?project='+encodeURIComponent(request.project_id)});}
   const nextName=next.name;
   const nextMessage='Hi '+nextName.split(' ')[0]+',\n\nPlease click the link below to review and sign the '+appointmentLabel+':\n'+host+'/loa/sign/'+nextToken;
   const messages=await Promise.allSettled([

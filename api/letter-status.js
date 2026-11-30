@@ -4,6 +4,7 @@
 // Refreshes one posted letter from Intelliprint (status, tracking number) and returns it with the
 // Royal Mail tracking link. The tracking number only exists once the letter is tracked and shipped,
 // so this is how the AO card's link appears after posting. Only the owner of the letter can refresh it.
+import { notifyTrackingIfNew } from './lib/notify.js';
 import { createClient } from '@supabase/supabase-js';
 import { royalMailTrackingUrl, unixToIso } from './lib/letter-post.js';
 import { retrievePrint } from './lib/intelliprint.js';
@@ -35,6 +36,7 @@ export default async function handler(req, res) {
       const letter = print?.letters?.[0] || {};
       // Logged (no secrets, no addresses) so we can see exactly what Intelliprint reports for test and live letters.
       console.log('[letter-status] intelliprint', JSON.stringify({ print_keys: Object.keys(print || {}), print_status: print?.status ?? null, confirmed: print?.confirmed ?? null, testmode: print?.testmode ?? null, letter_keys: Object.keys(letter), letter_status: letter.status ?? null, pages: letter.pages ?? null, sheets: letter.sheets ?? null, print_pages: print?.pages ?? null, print_sheets: print?.sheets ?? null, add_address_sheet: letter.add_address_sheet ?? null, address_window: letter.address_window ?? null, envelope: letter.envelope ?? null, pdf_status: letter.pdf_status ?? null, cost: letter.cost ?? null, print_cost: print?.cost ?? null }));
+      await notifyTrackingIfNew(supabase, row, letter.tracking_number);
       tracking = letter.tracking_number || tracking;
       status = letter.status || status;
       shippedAt = unixToIso(letter.shipped_date) || shippedAt;

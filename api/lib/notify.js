@@ -38,3 +38,19 @@ export async function notifyUser(sb, userId, { kind, title, body = '', url = '/'
   } catch (e) { console.warn('[notify] push step failed:', e?.message); }
   return { saved, pushed };
 }
+
+/**
+ * Called whenever a letter's tracking number may have appeared. The guarded update means only the first caller
+ * (webhook or status check, whichever sees it first) saves it and sends the notification, so it is never sent twice.
+ */
+export async function notifyTrackingIfNew(sb, letterRow, tracking) {
+  try {
+    if (!tracking || letterRow?.tracking_number) return;
+    const { data: won } = await sb.from('posted_letters').update({ tracking_number: tracking }).eq('id', letterRow.id).is('tracking_number', null).select('id, user_id, project_id, ao_id, recipient_address, testmode').maybeSingle();
+    if (!won || won.testmode) return;
+    const { data: project } = await sb.from('projects').select('id, bo_premise_address, address, ref, aos').eq('id', won.project_id).maybeSingle();
+    const { findAoById, trackingNotification } = await import('./notify-context.js');
+    const n = trackingNotification({ project, ao: findAoById(project, won.ao_id), letter: { tracking_number: tracking, recipient_address: won.recipient_address } });
+    await notifyUser(sb, won.user_id, { kind: 'letter_tracking', ...n, url: won.project_id ? `/?project=${encodeURIComponent(won.project_id)}` : '/' });
+  } catch (e) { console.warn('[notify] tracking notification failed:', e?.message); }
+}
