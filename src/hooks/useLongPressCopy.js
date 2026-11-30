@@ -25,12 +25,17 @@ async function performCopy(text) {
       await navigator.clipboard.writeText(text);
       return true;
     }
+  } catch { /* refused (no recent tap): try the older way below */ }
+  try {
     const ta = document.createElement('textarea');
     ta.value = text;
+    ta.setAttribute('readonly', '');
     ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
+    ta.setSelectionRange(0, text.length);
     const ok = document.execCommand('copy');
     document.body.removeChild(ta);
     return ok;
@@ -76,17 +81,27 @@ export function useLongPressCopy(getText) {
   const lastTouch = useRef(0);
   const startPos = useRef(null);
   const [copied, setCopied] = useState(false);
+  const [needsTap, setNeedsTap] = useState(false);
 
   const doCopy = async () => {
     const text = typeof getText === 'function' ? getText() : getText;
     const ok = await performCopy(text);
     if (ok) {
       done.current = true;
+      setNeedsTap(false);
       setCopied(true);
       showToast('Copied');
       setTimeout(() => setCopied(false), 1800);
     }
     return ok;
+  };
+
+  // Phones only allow copying from a real tap, and a long press is not one. If the automatic copy is refused,
+  // show a "Copy" button right on the message; tapping it always works.
+  const copyFromTap = async () => {
+    const ok = await doCopy();
+    if (!ok) showToast('Could not copy');
+    setNeedsTap(false);
   };
 
   const clear = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
@@ -102,12 +117,12 @@ export function useLongPressCopy(getText) {
     clear();
     armed.current = false;
     done.current = false;
-    timer.current = setTimeout(() => { timer.current = null; armed.current = true; doCopy(); }, COPY_HOLD_MS);
+    timer.current = setTimeout(async () => { timer.current = null; armed.current = true; const ok = await doCopy(); if (!ok) setNeedsTap(true); }, COPY_HOLD_MS);
   };
 
   const end = async () => {
     clear();
-    if (armed.current && !done.current) await doCopy(); // the early attempt was refused; the release is a real gesture
+    if (armed.current && !done.current) { const ok = await doCopy(); if (!ok) setNeedsTap(true); } // the early attempt was refused; the release is a real gesture
     armed.current = false;
   };
 
@@ -131,7 +146,7 @@ export function useLongPressCopy(getText) {
     style: longPressBubbleStyle,
   };
 
-  return { handlers, copied };
+  return { handlers, copied, needsTap, copyFromTap, dismissTap: () => setNeedsTap(false) };
 }
 
 export { createLongPressCopyHandlers, performCopy, longPressBubbleStyle, HOLD_MS };

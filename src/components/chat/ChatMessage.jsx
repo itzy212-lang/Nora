@@ -169,7 +169,7 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
   // now used by every chat surface's own bubble — this was exactly
   // the kind of drift the shared-component work was meant to
   // prevent in the first place.
-  const { handlers: userLongPressHandlers, copied: userCopied } = useLongPressCopy(() => msg.content || '');
+  const { handlers: userLongPressHandlers, copied: userCopied, needsTap, copyFromTap, dismissTap } = useLongPressCopy(() => msg.content || '');
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const { speak, stop, speaking } = useSpeech();
@@ -325,6 +325,16 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
           >
             {msg.content}
             {userCopied && <span style={{ marginLeft: 8, fontSize: 10, opacity: 0.7 }}>✓ Copied</span>}
+            {needsTap && (
+              <button
+                type="button"
+                onClick={copyFromTap}
+                onBlur={dismissTap}
+                style={{ display: 'block', marginTop: 8, padding: '8px 16px', borderRadius: 99, border: 'none', background: '#fff', color: '#111827', fontSize: 13, fontWeight: 700, cursor: 'pointer', boxShadow: '0 2px 8px rgba(0,0,0,0.25)' }}
+              >
+                📋 Tap to copy
+              </button>
+            )}
           </span>
         ) : isDraft ? (
           <div
