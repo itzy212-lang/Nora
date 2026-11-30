@@ -50,11 +50,11 @@ export default function PublicLOASigning(){
  {error&&<div role="alert" style={{background:'#fff1f0',padding:15,marginBottom:16,borderRadius:8,color:'#a11'}}>{error}</div>}
  {!data&&!error&&<p>Loading your appointment…</p>}
  {data&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,440px),1fr))',gap:16}}>
- <section style={{background:'white',padding:12,borderRadius:10,minHeight:570,overflow:'hidden'}}><h3 style={{margin:'8px 10px'}}>Review your appointment</h3><InlineLOAPdf token={token} revision={revision}/></section>
+ <section style={{background:'white',padding:12,borderRadius:10,minHeight:570,overflow:'hidden'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap',margin:'8px 10px'}}><h3 style={{margin:0}}>Review your appointment</h3><a href={'/api/loa-public?pdf=1&download=1&token='+encodeURIComponent(token)} download="Letter-of-Appointment.pdf" style={{padding:'8px 16px',border:'1px solid #173b68',borderRadius:8,color:'#173b68',fontWeight:600,fontSize:14,textDecoration:'none'}}>Download PDF</a></div><InlineLOAPdf token={token} revision={revision}/></section>
  <section style={{background:'white',padding:24,borderRadius:10,alignSelf:'start'}}>
  <h2>{step==='done'?'Signature confirmed':step==='verify'?'Verify your email':'Sign your Letter of Appointment'}</h2>
  <p><strong>{data.name}</strong></p>
- {step==='sign'&&<><p>Please read the Letter of Appointment before signing. Your electronic signature will be placed in your designated signature area.</p>
+ {step==='sign'&&<><p style={{background:'#f4f7fb',padding:12,borderRadius:8,fontSize:14}}>Prefer not to sign online? Use <strong>Download PDF</strong>, print it, sign it by hand and send it back to us.</p><p>Please read the Letter of Appointment before signing. Your electronic signature will be placed in your designated signature area.</p>
  <label style={{display:'block',marginBottom:16}}>Your signature (type your full name)<input value={signature} onChange={e=>setSignature(e.target.value)} maxLength={180} style={{display:'block',width:'100%',boxSizing:'border-box',padding:12,marginTop:8,fontFamily:'cursive',fontSize:24}} placeholder={data.name}/></label>
  <label style={{display:'block',marginBottom:16}}>Date of signature<input type="date" value={date} onChange={e=>setDate(e.target.value)} style={{display:'block',padding:12,marginTop:8,width:'100%',boxSizing:'border-box'}}/></label>
  <label style={{display:'flex',gap:10,alignItems:'start',marginBottom:20}}><input type="checkbox" checked={authorised} onChange={e=>setAuthorised(e.target.checked)}/><span>I have reviewed the appointment, agree to sign it electronically and confirm I am authorised to sign.</span></label>

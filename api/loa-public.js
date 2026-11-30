@@ -18,7 +18,7 @@ export default async function handler(req,res){
    if(error||!data)return res.status(404).json({error:'PDF unavailable'});
    const bytes=Buffer.from(await data.arrayBuffer());
    res.setHeader('Content-Type','application/pdf');
-   res.setHeader('Content-Disposition','inline; filename="Letter-of-Appointment.pdf"');
+   res.setHeader('Content-Disposition',(req.query.download==='1'?'attachment':'inline')+'; filename="Letter-of-Appointment.pdf"');
    return res.status(200).send(bytes);
   }
   const {data:firm}=await sb.from('firm_settings').select('firm_name,logo_base64,logo_url').eq('user_id',request.user_id).maybeSingle();
