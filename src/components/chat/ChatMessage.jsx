@@ -130,7 +130,7 @@ export function parseAoSubjectRef(text = '') {
   return match[1].split(',').map(s => s.trim()).filter(Boolean);
 }
 
-async function copyToClipboard(text) {
+export async function copyToClipboard(text) {
   if (!text) return false;
 
   try {

@@ -1,4 +1,6 @@
 import sb from '../../supabaseClient';
+import { copyToClipboard } from '../chat/ChatMessage';
+import { showToast } from '../../utils/toast';
 import { useState, useEffect, useCallback, useRef } from 'react';
 
 // ── Styles ────────────────────────────────────────────────────────────────────
@@ -440,8 +442,12 @@ export default function BriefingChat({ onBack, onOpenProject, onOpenComposer }) 
               />
             </div>
           ) : (
-            <div key={msg.id} style={c.userRow}>
+            <div key={msg.id} style={{ ...c.userRow, flexDirection:'column', alignItems:'flex-end' }}>
               <div style={c.userBubble}>{msg.content}</div>
+              {msg.content && (
+                <button type="button" onClick={async () => { showToast((await copyToClipboard(msg.content)) ? 'Copied' : 'Could not copy'); }}
+                  style={{ border:'1px solid var(--border)', background:'var(--bg2)', color:'var(--text2)', borderRadius:99, padding:'4px 12px', fontSize:11.5, cursor:'pointer', fontWeight:500, marginTop:6 }}>Copy</button>
+              )}
             </div>
           )
         ))}
