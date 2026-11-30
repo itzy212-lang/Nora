@@ -596,3 +596,21 @@ describe('chatHistory per-category cap keeps the most recent turns, not the olde
     expect(includedIds).toEqual(['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']); // first 8, unchanged behaviour
   });
 });
+
+describe('filterByMatchedAnchor — shared town/postcode must not discard correspondence (30 Nov 2026)', () => {
+  const project = {
+    bo_premise_address: '18 Harcourt Road, London, N22 7XW',
+    aos: [
+      { id: 'a16', address: '16 Harcourt Road, London, N22 4XW', premise: '16 Harcourt Road, London, N22 4XW' },
+      { id: 'a20', address: '20 Harcourt Road, London N22 7XW', premise: '20 Harcourt Road, London N22 7XW' },
+    ],
+  };
+  const items = [
+    { id: 'reply', content: 'In addition to Alex Frame I would nominate Stephen Cornish. Kind regards, Itzik, Square One, London N22 7XW' },
+    { id: 'other', content: 'Schedule of Condition at 16 Harcourt Road' },
+  ];
+  it('keeps an email that only shares London / the postcode, drops one about the other owner', () => {
+    const out = filterByMatchedAnchor(items, { project, requestText: 'Is this project, 20 Harcourt Road, agreed on a third surveyor?' });
+    expect(out.map(i => i.id)).toEqual(['reply']);
+  });
+});

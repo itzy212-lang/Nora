@@ -446,10 +446,21 @@ function filterByMatchedAnchor(items, { project, requestText }) {
   // Same fragment-based matching as extractConfirmedProjectAnchors, for
   // consistency: a full "9 Temple Close, London N3 3SB" address is
   // unlikely to appear verbatim in retrieved content either.
+  const splitFragments = (full) => String(full || '').toLowerCase().split(',').map((p) => p.trim()).filter((p) => p.length > 2);
+  // 30 Nov 2026 (real bug): fragments the matched party SHARES with the other parties (the town, "london", often
+  // the postcode) are not distinguishing. They used to be treated as "another owner's address", so nearly every
+  // email on the project was thrown out and Nora said it could not find correspondence that was stored.
+  // Only a fragment that belongs to another owner and NOT to the matched owner or the building owner counts.
+  const matchedAo = aos.find((ao) => `anchor_${ao.id || ao.address}` === matchedId);
+  const sharedFragments = new Set([
+    ...[matchedAo?.address, matchedAo?.premise].flatMap(splitFragments),
+    ...[project?.bo_premise_address, project?.boPremiseAddress, project?.address].flatMap(splitFragments),
+  ]);
   const otherFragments = aos
     .filter((ao) => `anchor_${ao.id || ao.address}` !== matchedId)
     .flatMap((ao) => [ao.address, ao.premise].filter(Boolean))
-    .flatMap((full) => full.toLowerCase().split(',').map((p) => p.trim()).filter((p) => p.length > 2));
+    .flatMap(splitFragments)
+    .filter((frag) => !sharedFragments.has(frag));
   if (!otherFragments.length) return items;
   return (items || []).filter((it) => {
     const content = (it.content || '').toLowerCase();
