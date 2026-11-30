@@ -552,9 +552,9 @@ Give Itzik a concise briefing in 2-3 sentences. Start with "${greeting}, Itzik."
           <div style={{ ...cardStyle, padding: isMobile ? '16px' : '16px 20px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.6px' }}>⚠️ Adjoining Owners — Action Needed</div>
-                {redAOs.length > 0 && <span style={{ fontSize: 10.5, fontWeight: 600, background: 'rgba(239,68,68,0.1)', color: 'var(--red)', padding: '2px 7px', borderRadius: 99 }}>{redAOs.length} urgent</span>}
-                {amberAOs.length > 0 && <span style={{ fontSize: 10.5, fontWeight: 600, background: 'rgba(245,158,11,0.1)', color: 'var(--amber)', padding: '2px 7px', borderRadius: 99 }}>{amberAOs.length} soon</span>}
+                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.6px', whiteSpace: 'nowrap' }}>⚠️ Action Needed</div>
+                {redAOs.length > 0 && <span style={{ fontSize: 10.5, fontWeight: 600, background: 'rgba(239,68,68,0.1)', color: 'var(--red)', padding: '2px 8px', borderRadius: 99, whiteSpace: 'nowrap', flexShrink: 0 }}>{redAOs.length} urgent</span>}
+                {amberAOs.length > 0 && <span style={{ fontSize: 10.5, fontWeight: 600, background: 'rgba(245,158,11,0.1)', color: 'var(--amber)', padding: '2px 8px', borderRadius: 99, whiteSpace: 'nowrap', flexShrink: 0 }}>{amberAOs.length} soon</span>}
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
