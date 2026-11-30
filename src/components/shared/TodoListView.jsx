@@ -137,6 +137,20 @@ export default function TodoListView({ onBack, onCloseAll, onOpenEmail, onOpenPr
     setTasks(prev => prev.map(t => t.id === task.id ? { ...t, ...updates } : t));
   };
 
+  // Tick (or untick) every task under one date heading at once.
+  const toggleGroup = async (list) => {
+    const allDone = list.every(t => (t.status || '').toLowerCase() === 'complete');
+    const targets = list.filter(t => ((t.status || '').toLowerCase() === 'complete') === allDone);
+    if (!targets.length) return;
+    const updates = allDone
+      ? { status: 'open', completed_at: null }
+      : { status: 'complete', completed_at: new Date().toISOString() };
+    const ids = targets.map(t => t.id);
+    await sb.from('tasks').update(updates).in('id', ids).eq('user_id', userId);
+    window.dispatchEvent(new Event('nora:task-added'));
+    setTasks(prev => prev.map(t => ids.includes(t.id) ? { ...t, ...updates } : t));
+  };
+
   const openTask = (task) => {
     if (task.linked_email_message_id && onOpenEmail) {
       onOpenEmail(task.linked_email_message_id);
@@ -182,9 +196,25 @@ export default function TodoListView({ onBack, onCloseAll, onOpenEmail, onOpenPr
         ) : (
           sortedKeys.map(dateKey => (
             <div key={dateKey} style={{ marginBottom: 20 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>
-                {fmtDayHeading(dateKey)}
-              </div>
+              {(() => {
+                const list = groups[dateKey];
+                const doneCount = list.filter(t => (t.status || '').toLowerCase() === 'complete').length;
+                // Heading lines up with the note text; the extra tick sits above the notes' ticks
+                // and only shows once at least one note in this group has been ticked.
+                return (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 13px', marginBottom: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={doneCount === list.length}
+                      onChange={() => toggleGroup(list)}
+                      style={{ width: 17, height: 17, flexShrink: 0, cursor: 'pointer', visibility: doneCount > 0 ? 'visible' : 'hidden' }}
+                    />
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      {fmtDayHeading(dateKey)}
+                    </div>
+                  </div>
+                );
+              })()}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {groups[dateKey].map(task => {
                   const complete = (task.status || '').toLowerCase() === 'complete';
