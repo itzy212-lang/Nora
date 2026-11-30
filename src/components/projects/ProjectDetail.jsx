@@ -1,4 +1,5 @@
 import { aoNoNoticeDays } from '../../utils/aoAttention';
+import { triggerAoResponseEmail } from '../../utils/autoEmail';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import NoraTyping from '../shared/NoraTyping';
 import { useApp } from '../../state/appStore';
@@ -4668,6 +4669,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
     }
 
     await updateAORecord(ao, patch);
+    if (['consent', 'dissent'].includes(status) && project?.id) triggerAoResponseEmail(project.id, ao, status);
 
     // Delete deadline tasks when consent or dissent is received — no need to trigger these anymore
     if (['consent', 'dissent'].includes(status) && sb && project?.id) {
@@ -4693,7 +4695,8 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
       agreed_surveyor_updated_at: todayISODate(),
       last_status_change: new Date().toISOString(),
     });
-  }, [updateAORecord]);
+    if (next && project?.id) triggerAoResponseEmail(project.id, ao, 'dissent_agreed');
+  }, [updateAORecord, project?.id]);
 
   const handleNoteIntention = useCallback(async (ao) => {
     await updateAORecord(ao, {

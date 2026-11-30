@@ -3,10 +3,11 @@ import { useApp } from '../../state/appStore';
 import sb from '../../supabaseClient';
 import InvoiceSettings from '../accounting/InvoiceSettings';
 import IntegrationsSettings from '../settings/IntegrationsSettings';
+import AutomationsSettings from '../settings/AutomationsSettings';
 import { clearEmailCache, clearReconciledCacheMarker } from '../../utils/emailCache';
 import { unregisterPushNotifications } from '../../hooks/usePushNotifications';
 
-const TABS = ['Firm', 'Templates', 'Placeholders', 'Email', 'Invoice', 'Account', 'Integrations', 'AI', 'Nora'];
+const TABS = ['Firm', 'Templates', 'Placeholders', 'Email', 'Automations', 'Invoice', 'Account', 'Integrations', 'AI', 'Nora'];
 
 const TEMPLATE_LABELS = {
   loa_bo: 'LoA - Building Owner',
@@ -2030,6 +2031,7 @@ export default function Settings() {
       {activeTab === 'Email' && <EmailTab />}
       {activeTab === 'Invoice' && <InvoiceSettings />}
       {activeTab === 'Integrations' && <IntegrationsSettings />}
+      {activeTab === 'Automations' && <AutomationsSettings />}
       {activeTab === 'Account' && <AccountTab />}
       {activeTab === 'AI' && <><AIUsageCard /><AITab /></>}
       {activeTab === 'Nora' && <NoraTab />}
