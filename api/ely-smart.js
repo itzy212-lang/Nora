@@ -19,7 +19,7 @@ import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal } f
 import { findNamedCorrespondentAddresses, formatRecipients, dedupeNearDuplicateEmails, emailEvidenceHeader } from './lib/named-correspondent.js';
 import { loadStatutoryReference } from './lib/statutory-reference.js';
 import { withUserKnowledge } from './lib/user-knowledge.js';
-import { buildConversationSearchQuery, excludeCurrentSessionChat, extractLiteralTerms, snippetsAroundTerms } from './lib/retrieval-queries.js';
+import { buildConversationSearchQuery, excludeCurrentSessionChat, extractLiteralTerms, snippetsAroundTerms, extractCalendarDays, dayEmailItems } from './lib/retrieval-queries.js';
 import { buildStage1Context } from './lib/stage1-context.js';
 import { validateBriefShape } from './lib/stage1-schema.js';
 import { applyDependencyValidation } from './lib/stage1-dependency-graph.js';
@@ -1178,6 +1178,28 @@ async function runV2Pipeline({
     }
   } catch (kwCatch) {
     console.warn('[nora-v2] keyword email match failed (non-fatal):', kwCatch.message);
+  }
+  // 30 Nov 2026: "the email I sent on the third" names a day, not words in the email. The day becomes a real
+  // date and that day's project emails are loaded (both directions), so a sent reply is seen even when it is
+  // outside the newest-40 window and the semantic search ranked other emails higher. Mechanical.
+  try {
+    const sbDay = getSupabase();
+    const dayText = [prompt, ...(chatHistory || []).filter((m) => m?.role === 'user').slice(-2).map((m) => m?.content || '')].join(' ');
+    const days = extractCalendarDays(dayText);
+    if (sbDay && effectiveProjectId && days.length) {
+      const stamps = days.map((d) => new Date(`${d}T00:00:00Z`).getTime());
+      const from = new Date(Math.min(...stamps) - 2 * 3600000).toISOString();
+      const to = new Date(Math.max(...stamps) + 26 * 3600000).toISOString();
+      const { data: dayRows, error: dayErr } = await sbDay
+        .from('emails')
+        .select('id, subject, sender_name, sender_email, to_email, cc_emails, direction, received_at, sent_at, body, body_preview')
+        .eq('project_id', effectiveProjectId)
+        .or(`and(sent_at.gte.${from},sent_at.lte.${to}),and(sent_at.is.null,received_at.gte.${from},received_at.lte.${to})`)
+        .limit(80);
+      if (!dayErr && dayRows?.length) keywordMatches = [...dayEmailItems(dayRows, days), ...keywordMatches];
+    }
+  } catch (dayCatch) {
+    console.warn('[nora-v2] day email lookup failed (non-fatal):', dayCatch.message);
   }
   const alreadyIncludedIds = new Set([
     ...orderedEmailContext.map((e) => e.id).filter(Boolean),

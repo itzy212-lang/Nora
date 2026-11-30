@@ -44,6 +44,7 @@ const DEFAULT_MAX_ITEMS_PER_CATEGORY = 8;
 // produces few items regardless of this ceiling; this only matters once
 // a conversation is long enough to hit it.
 const CATEGORY_MAX_ITEMS = Object.freeze({
+  keywordMatches: 24, // 30 Nov 2026: up to 16 emails of a named day plus the 6 literal-match quotations
   chatHistory: 40, // raised 2026-08-08: temporary diagnostic increase, to
   // isolate whether a real content-quality problem is a context-window
   // issue or a Universal Brain issue, by removing the window as a
@@ -72,7 +73,7 @@ const CATEGORY_BUDGETS = Object.freeze({
   projectFacts: 14000,      // matches V1's compactJson(bundleWithoutNotes, 14000)
   projectMemory: 10000,     // deliberately capped, unlike V1's uncapped section
   projectChatHistory: 8000, // matches V1's ALL PROJECT NOTES & CHAT cap
-  keywordMatches: 6000,     // 26 Nov 2026: short quotations around literal times/dates found in email bodies
+  keywordMatches: 12000,    // 26 Nov 2026: quotations around literal times/dates in email bodies; 30 Nov 2026: plus emails of a day the user names ("on the third")
 });
 
 // Fixed priority order. Updated per the project-context correction

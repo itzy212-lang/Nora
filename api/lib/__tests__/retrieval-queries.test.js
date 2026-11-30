@@ -65,3 +65,37 @@ describe('snippetsAroundTerms', () => {
   });
   it('returns nothing with no terms', () => expect(snippetsAroundTerms(rows, [])).toEqual([]));
 });
+
+import { extractCalendarDays, dayEmailItems } from '../retrieval-queries.js';
+describe('extractCalendarDays — "the email I sent on the third" (30 Nov 2026)', () => {
+  const now = new Date('2026-11-30T13:30:00Z');
+  it('turns "on the third" and "on the 3rd" into 3 November', () => {
+    expect(extractCalendarDays('the email that I sent to Sarah on the third with my suggestions', { now })).toEqual(['2026-11-03']);
+    expect(extractCalendarDays('my email on the 3rd', { now })).toEqual(['2026-11-03']);
+  });
+  it('a day later in the month than today means last month', () => {
+    expect(extractCalendarDays('the email on the twenty-eighth', { now })).toEqual(['2026-11-28']);
+    expect(extractCalendarDays('sent on the 31st', { now })).toEqual(['2026-10-31']);
+  });
+  it('does not read "the third surveyor" as a day', () => {
+    expect(extractCalendarDays('who is the third surveyor, and on the third surveyor nominations', { now })).toEqual([]);
+    expect(extractCalendarDays('the third party', { now })).toEqual([]);
+  });
+  it('reads written dates and yesterday', () => {
+    expect(extractCalendarDays('on 3 November and November 9th', { now })).toEqual(['2026-11-03', '2026-11-09']);
+    expect(extractCalendarDays('yesterday', { now })).toEqual(['2026-11-29']);
+  });
+});
+describe('dayEmailItems', () => {
+  it('keeps only that UK day, oldest first, without the quoted chain', () => {
+    const rows = [
+      { id: 'b', direction: 'outgoing', sender_name: 'Itzik', sent_at: '2026-11-03T15:48:19Z', subject: 'Re: x', body: '<p>In addition to Alex Frame, I nominate Stephen Cornish and Andrew Schofield.</p><div>From: Sarah<br>old chain</div>' },
+      { id: 'a', direction: 'incoming', sender_name: 'Sarah', received_at: '2026-11-03T14:35:00Z', subject: 'Re: x', body: 'Please advise a further 2 nominations' },
+      { id: 'c', direction: 'incoming', received_at: '2026-11-04T09:00:00Z', subject: 'other day', body: 'x' },
+    ];
+    const out = dayEmailItems(rows, ['2026-11-03']);
+    expect(out.map(o => o.id)).toEqual(['day_a', 'day_b']);
+    expect(out[1].content).toContain('Stephen Cornish');
+    expect(out[1].content).not.toContain('old chain');
+  });
+});
