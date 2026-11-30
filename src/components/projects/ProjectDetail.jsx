@@ -10,7 +10,8 @@ import { saveAdjoiningOwners } from '../../utils/adjoiningOwners';
 import { sortAOsNumerically } from '../../utils/aoUtils';
 import ClausePanel from './ClausePanel';
 import { useSpeech } from '../../hooks/useSpeech';
-import { createLongPressCopyHandlers, longPressBubbleStyle } from '../../hooks/useLongPressCopy';
+import { copyToClipboard } from '../chat/ChatMessage';
+import { showToast } from '../../utils/toast';
 import useDocumentGenerator from '../../hooks/useDocumentGenerator';
 import NoticeServingModal from './NoticeServingModal';
 import NoticeReviewModal from './NoticeReviewModal';
@@ -2764,7 +2765,6 @@ function ProjectChat({ project, onOpenComposer }) {
         // meant to prevent. Now genuinely calls the same, one shared
         // implementation the other two chat surfaces use, only for
         // the user's own message (matching them).
-        const lp = msg.role === 'user' ? createLongPressCopyHandlers(() => split.intro) : null;
         return (
           <div style={{
             width: 'fit-content',
@@ -2777,20 +2777,23 @@ function ProjectChat({ project, onOpenComposer }) {
             fontSize: 13,
             lineHeight: 1.6,
             whiteSpace: 'pre-wrap',
-            ...(lp ? longPressBubbleStyle : {}),
+            ...(msg.role === 'user' ? { userSelect: 'text', WebkitUserSelect: 'text' } : {}),
           }}
-            {...(lp ? {
-              onMouseDown: lp.onPressStart,
-              onMouseUp: lp.onPressEnd,
-              onMouseLeave: lp.onPressEnd,
-              onTouchStart: lp.onPressStart,
-              onTouchEnd: lp.onPressEnd,
-            } : {})}
           >
             {split.intro}
           </div>
         );
       })()}
+
+      {split.intro && msg.role === 'user' && (
+        <button
+          type="button"
+          onClick={async () => { showToast((await copyToClipboard(split.intro)) ? 'Copied' : 'Could not copy'); }}
+          style={{ alignSelf: 'flex-end', border: '1px solid var(--border)', background: 'var(--bg2)', color: 'var(--text2)', borderRadius: 99, padding: '4px 12px', fontSize: 11.5, cursor: 'pointer', fontWeight: 500 }}
+        >
+          Copy
+        </button>
+      )}
 
       {split.intro && msg.role !== 'user' && (
         <button
