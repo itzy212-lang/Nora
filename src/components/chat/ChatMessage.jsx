@@ -5,6 +5,7 @@ import { renderMarkdown } from '../../utils/formatters';
 import DraftCard from './DraftCard';
 import { useSpeech } from '../../hooks/useSpeech';
 import { useLongPressCopy } from '../../hooks/useLongPressCopy';
+import { showToast } from '../../utils/toast';
 
 function stripHtml(html = '') {
   const div = document.createElement('div');
@@ -162,6 +163,7 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
   const chatName = useChatName();
   const isDraft = msg.messageType === 'draft';
   const [copied, setCopied] = useState(false);
+  const [btnCopied, setBtnCopied] = useState(false);
   // Fixed 2026-09-03, on request: replaced this component's own,
   // separate long-press-to-copy implementation with the shared hook
   // now used by every chat surface's own bubble — this was exactly
@@ -360,12 +362,12 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
       {isUser && msg.content && (
         <button type="button" onClick={async () => {
           const ok = await copyToClipboard(msg.content || '');
-          if (ok) { setUserCopied(true); setTimeout(() => setUserCopied(false), 1800); }
+          if (ok) { setBtnCopied(true); showToast('Copied'); setTimeout(() => setBtnCopied(false), 1800); }
         }} style={{
           border: 'none', background: 'none', color: 'var(--text3)',
           fontSize: 11, cursor: 'pointer', padding: '2px 4px', marginTop: 2, alignSelf: 'flex-end',
         }}>
-          {userCopied ? '✓ Copied' : 'Copy'}
+          {(userCopied || btnCopied) ? '✓ Copied' : 'Copy'}
         </button>
       )}
 

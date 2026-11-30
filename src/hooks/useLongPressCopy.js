@@ -8,6 +8,7 @@
 // place this behaviour is now defined; every chat surface's own
 // bubble calls this instead of implementing its own copy of it.
 import { useRef, useState } from 'react';
+import { showToast } from '../utils/toast';
 
 const HOLD_MS = 2000;
 
@@ -62,37 +63,71 @@ function createLongPressCopyHandlers(getText, onCopied) {
   };
 }
 
+// Rewritten 30 Nov 2026: it had stopped working. The copy only happened when the finger/mouse was RELEASED after a 2 second
+// hold, but on phones the browser takes over a long press (selection / context menu) and cancels the touch, so the release
+// never arrived and nothing was copied. Now: hold for about half a second and it copies straight away, shows "Copied", and
+// works the same with a finger or a mouse. Moving the finger (scrolling) cancels it.
+const COPY_HOLD_MS = 550;
+
 export function useLongPressCopy(getText) {
-  const startTime = useRef(null);
+  const timer = useRef(null);
+  const armed = useRef(false);
+  const done = useRef(false);
+  const lastTouch = useRef(0);
+  const startPos = useRef(null);
   const [copied, setCopied] = useState(false);
 
-  const onPressStart = () => {
-    startTime.current = Date.now();
-  };
-
-  const onPressEnd = async () => {
-    const start = startTime.current;
-    startTime.current = null;
-    if (!start || Date.now() - start < HOLD_MS) return;
+  const doCopy = async () => {
     const text = typeof getText === 'function' ? getText() : getText;
     const ok = await performCopy(text);
     if (ok) {
+      done.current = true;
       setCopied(true);
+      showToast('Copied');
       setTimeout(() => setCopied(false), 1800);
     }
+    return ok;
   };
 
-  // Spread directly onto the bubble element. userSelect: 'none' (and
-  // the Webkit equivalents) intentionally disables native text
-  // selection on the bubble — the whole point of this gesture is
-  // "hold to copy the whole message", not selecting individual words,
-  // which is the specific regression reported.
+  const clear = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
+
+  const start = e => {
+    if (e?.type === 'mousedown' && (e.button ?? 0) !== 0) return;
+    if (e?.type === 'mousedown' && Date.now() - lastTouch.current < 800) return; // emulated mouse event after a touch
+    if (e?.type === 'touchstart') {
+      lastTouch.current = Date.now();
+      const t = e.touches?.[0];
+      startPos.current = t ? { x: t.clientX, y: t.clientY } : null;
+    }
+    clear();
+    armed.current = false;
+    done.current = false;
+    timer.current = setTimeout(() => { timer.current = null; armed.current = true; doCopy(); }, COPY_HOLD_MS);
+  };
+
+  const end = async () => {
+    clear();
+    if (armed.current && !done.current) await doCopy(); // the early attempt was refused; the release is a real gesture
+    armed.current = false;
+  };
+
+  const cancel = () => { clear(); armed.current = false; };
+
+  const move = e => {
+    const t = e.touches?.[0];
+    if (t && startPos.current && Math.hypot(t.clientX - startPos.current.x, t.clientY - startPos.current.y) > 10) cancel();
+  };
+
+  // Spread directly onto the bubble. userSelect none: the gesture is "hold to copy the whole message".
   const handlers = {
-    onMouseDown: onPressStart,
-    onMouseUp: onPressEnd,
-    onMouseLeave: onPressEnd,
-    onTouchStart: onPressStart,
-    onTouchEnd: onPressEnd,
+    onMouseDown: start,
+    onMouseUp: end,
+    onMouseLeave: cancel,
+    onTouchStart: start,
+    onTouchEnd: end,
+    onTouchMove: move,
+    onTouchCancel: end,
+    onContextMenu: e => { if (Date.now() - lastTouch.current < 2000) e.preventDefault(); },
     style: longPressBubbleStyle,
   };
 
