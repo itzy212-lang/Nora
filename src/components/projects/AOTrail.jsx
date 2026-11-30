@@ -197,7 +197,7 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
   const isSide = placement === 'side';
   return (
     <div style={{
-      ...(isSide ? { float: 'right', width: 300, maxWidth: '46%', margin: '2px 0 10px 16px' } : { margin: '12px 0 0' }),
+      ...(isSide ? { width: '100%', maxWidth: 360, margin: '8px 0 12px auto', clear: 'both' } : { margin: '12px 0 0' }),
       background: 'var(--bg2, #f6f7f9)', border: '1px solid var(--border, #e5e7eb)', borderRadius: 12, padding: '10px 12px 8px',
       fontSize: 12.5, lineHeight: 1.45, textAlign: 'left', boxSizing: 'border-box',
     }}>
