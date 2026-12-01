@@ -4,6 +4,7 @@ import { sendNoticeEmail } from './notice-response-mail.js';
 import { notifyUser } from '../lib/notify.js';
 import { noticeResponseNotification } from '../lib/notify-context.js';
 import { uploadToOneDrive, saveDocumentRecord } from '../onedrive-helper.js';
+import { stampNoticeAcknowledgement } from './notice-signing.js';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const choices = {
@@ -76,16 +77,25 @@ export async function finaliseNoticeResponse(sb, submissionId) {
  if(record.surveyor)common.push([record.choice==='dissent_agreed'?'Proposed agreed surveyor':'Appointed surveyor',surveyorDetails(record.surveyor)]);
  const acknowledgement=await makePdf('Party Wall Notice - Response Acknowledgement',common);
  const acknowledgementHash=hash(acknowledgement);
+ // 1 Dec 2026: the served notice itself, signed. Only when its acknowledgement page carries the NOTICE_SIGN_HERE /
+ // NOTICE_DATE_HERE markers; otherwise (older notices) nothing changes and the summary PDF is all there is.
+ let signedNotice=null;
+ try{
+  const {data:noticeFile}=await sb.storage.from(link.pdf_bucket).download(link.pdf_path);
+  if(noticeFile)signedNotice=await stampNoticeAcknowledgement({pdfBytes:Buffer.from(await noticeFile.arrayBuffer()),signerName:record.signer_name,signedAt:record.signed_at});
+ }catch(e){console.error('[notice-response] could not sign the notice acknowledgement page:',e?.message||e);signedNotice=null;}
+ const signedNoticeHash=signedNotice?hash(signedNotice):null;
  const certificate=await makePdf('Electronic Signature Audit Certificate',[
   ['Certificate type','NORA self-generated event record, not a qualified independent timestamp'],
   ['Submission ID',record.id],...common,
   ['Acknowledgement SHA-256',acknowledgementHash],
+  ...(signedNoticeHash?[['Signed notice SHA-256',signedNoticeHash]]:[]),
   ['Verification method','Six-digit email one-time code'],
   ['Evidence statement','The email verification event was recorded by NORA at the timestamp above.']
  ]);
  const bucket=link.pdf_bucket;
- const aPath=base+'/acknowledgement.pdf',cPath=base+'/audit-certificate.pdf';
- for(const [path,bytes] of [[aPath,acknowledgement],[cPath,certificate]]) {
+ const aPath=base+'/acknowledgement.pdf',cPath=base+'/audit-certificate.pdf',nPath=base+'/signed-notice.pdf';
+ for(const [path,bytes] of [[aPath,acknowledgement],[cPath,certificate],...(signedNotice?[[nPath,signedNotice]]:[])]) {
   const {error:uploadError}=await sb.storage.from(bucket).upload(path,bytes,{
    contentType:'application/pdf',upsert:false
   });
@@ -102,7 +112,8 @@ export async function finaliseNoticeResponse(sb, submissionId) {
  const saved=[];
  for(const [name,bytes,category] of [
   ['Notice Response - '+record.id+'.pdf',acknowledgement,'notice_response'],
-  ['Notice Response Audit - '+record.id+'.pdf',certificate,'notice_response_audit']
+  ['Notice Response Audit - '+record.id+'.pdf',certificate,'notice_response_audit'],
+  ...(signedNotice?[['Signed Notice Acknowledgement - '+record.id+'.pdf',signedNotice,'notice_response']]:[])
  ]){
   const upload=await uploadToOneDrive({userId:accountUser.user.email,folderId,fileName:name,buffer:bytes});
   if(!upload?.item_id)throw Error('Failed to save '+name+' to the adjoining owner OneDrive folder');
@@ -117,10 +128,10 @@ export async function finaliseNoticeResponse(sb, submissionId) {
   finalised_at:new Date().toISOString(),delivery_status:'pending',
   audit:{...record.audit,original_notice_sha256:link.original_pdf_sha256,
    acknowledgement_sha256:acknowledgementHash,certificate_sha256:hash(certificate),
-   acknowledgement_path:aPath,certificate_path:cPath,onedrive_documents:saved}
+   acknowledgement_path:aPath,certificate_path:cPath,...(signedNotice?{signed_notice_path:nPath,signed_notice_sha256:signedNoticeHash}:{}),onedrive_documents:saved}
  }).eq('id',record.id).eq('status','verified');
  if(updateError)throw updateError;
- return {record,link,acknowledgement,certificate,acknowledgementPath:aPath,certificatePath:cPath,oneDriveDocuments:saved};
+ return {record,link,acknowledgement,certificate,signedNotice,acknowledgementPath:aPath,certificatePath:cPath,oneDriveDocuments:saved};
 }
 
 const htmlEscape=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -178,7 +189,7 @@ function signatureFromFirm(firm){
  return {html:html+'</div>',images};
 }
 export async function emailFinalisedResponse(sb,result){
- const {record,link,acknowledgement,certificate}=result;
+ const {record,link,acknowledgement,certificate,signedNotice}=result;
  const projectId=link.notices.project_id;
  const {data:project,error:projectError}=await sb.from('projects')
   .select('bo_1_name,bo_1_email,bo_2_name,bo_2_email,bo_premise_address,aos')
@@ -191,6 +202,7 @@ export async function emailFinalisedResponse(sb,result){
  const servingName=firm?.surveyor_name||'Your surveyor';
  const signature=signatureFromFirm(firm);
  const pdfAttachments=[
+  ...(signedNotice?[{filename:'signed-notice-acknowledgement.pdf',content:signedNotice.toString('base64')}]:[]),
   {filename:'signed-notice-response.pdf',content:acknowledgement.toString('base64')},
   {filename:'notice-response-confirmation.pdf',content:certificate.toString('base64')}
  ];
