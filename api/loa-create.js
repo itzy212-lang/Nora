@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { loaSignerToken, loaTokenHash, loaHash, validateLOASigners, locateLOAAnchors } from './_lib/loa-signing.js';
+import { loaSignerToken, loaTokenHash, loaHash, validateLOASigners, locateLOAAnchors, trimTrailingBlankPages } from './_lib/loa-signing.js';
 import { sendLOAEmail } from './_lib/loa-email.js';
 
 const db=()=>createClient(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -19,8 +19,9 @@ export default async function handler(req,res){
   const {data:project,error:pe}=await sb.from('projects').select('id,user_id').eq('id',project_id).maybeSingle();
   if(pe||!project||project.user_id!==user.id)return reply(res,403,{error:'Project not accessible'});
   const people=validateLOASigners(signers);
-  const bytes=Buffer.from(String(pdf_b64||'').replace(/^data:application\/pdf;base64,/,'').trim(),'base64');
-  if(bytes.length<100||bytes.length>12_000_000||bytes.subarray(0,5).toString()!=='%PDF-')return reply(res,400,{error:'A valid PDF is required'});
+  const rawBytes=Buffer.from(String(pdf_b64||'').replace(/^data:application\/pdf;base64,/,'').trim(),'base64');
+  if(rawBytes.length<100||rawBytes.length>12_000_000||rawBytes.subarray(0,5).toString()!=='%PDF-')return reply(res,400,{error:'A valid PDF is required'});
+  const bytes=await trimTrailingBlankPages(rawBytes); // a blank last page left by the template is removed before anything is stored or signed
   // Reject unsupported templates before sending any signing invitation.
   await locateLOAAnchors(bytes,appointment_type,people.length);
   const id=crypto.randomUUID(),path=project_id+'/loa/in-house/'+id+'/original.pdf';

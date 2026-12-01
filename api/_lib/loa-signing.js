@@ -127,3 +127,26 @@ export async function locateLOAAnchors(pdfBytes, appointmentType, signerCount){
  for(let i=1;i<=signerCount;i++)if(!placements[i]?.signature||!placements[i]?.date)throw Error('The LOA template is missing signature or date anchors for signatory '+i);
  return placements;
 }
+
+
+/**
+ * 1 Dec 2026: Word always keeps an empty paragraph after a table, and when the table ends at the bottom of a page
+ * that paragraph becomes a blank last page. Drop trailing pages that carry no text (never the first page).
+ */
+export async function trimTrailingBlankPages(pdfBytes){
+ const pdfjs=await import('pdfjs-dist/legacy/build/pdf.mjs');
+ const task=pdfjs.getDocument({data:new Uint8Array(pdfBytes),useSystemFonts:true,disableFontFace:true});
+ const doc=await task.promise;
+ let keep=doc.numPages;
+ try{
+  while(keep>1){
+   const content=await (await doc.getPage(keep)).getTextContent();
+   if(content.items.some(i=>typeof i.str==='string'&&i.str.trim()))break;
+   keep--;
+  }
+ }finally{await task.destroy();}
+ if(keep===doc.numPages)return Buffer.from(pdfBytes);
+ const pdf=await PDFDocument.load(pdfBytes);
+ for(let n=pdf.getPageCount();n>keep;n--)pdf.removePage(n-1);
+ return Buffer.from(await pdf.save());
+}
