@@ -79,9 +79,15 @@ export async function finaliseNoticeResponse(sb, submissionId) {
  const acknowledgementHash=hash(acknowledgement);
  // 1 Dec 2026: the served notice itself, signed. Only when its acknowledgement page carries the NOTICE_SIGN_HERE /
  // NOTICE_DATE_HERE markers; otherwise (older notices) nothing changes and the summary PDF is all there is.
- let signedNotice=null;
+ let signedNotice=null,activeNoticeId=link.notice_id,activeNoticeSha=link.original_pdf_sha256;
  try{
-  const {data:noticeFile}=await sb.storage.from(link.pdf_bucket).download(link.pdf_path);
+  // Stamp the notice that is actually in force for this owner (latest served archive), not the link's first notice.
+  const {data:archives}=await sb.from('notice_response_archives')
+   .select('notice_id,pdf_bucket,pdf_path,pdf_sha256,archived_at,notices(status)')
+   .eq('link_id',record.link_id).order('archived_at',{ascending:false});
+  const current=(archives||[]).find(a=>a.notices?.status==='served'&&a.pdf_path);
+  if(current){activeNoticeId=current.notice_id;activeNoticeSha=current.pdf_sha256;}
+  const {data:noticeFile}=await sb.storage.from(current?.pdf_bucket||link.pdf_bucket).download(current?.pdf_path||link.pdf_path);
   if(noticeFile)signedNotice=await stampNoticeAcknowledgement({pdfBytes:Buffer.from(await noticeFile.arrayBuffer()),signerName:record.signer_name,signedAt:record.signed_at});
  }catch(e){console.error('[notice-response] could not sign the notice acknowledgement page:',e?.message||e);signedNotice=null;}
  const signedNoticeHash=signedNotice?hash(signedNotice):null;
@@ -89,7 +95,7 @@ export async function finaliseNoticeResponse(sb, submissionId) {
   ['Certificate type','NORA self-generated event record, not a qualified independent timestamp'],
   ['Submission ID',record.id],...common,
   ['Acknowledgement SHA-256',acknowledgementHash],
-  ...(signedNoticeHash?[['Signed notice SHA-256',signedNoticeHash]]:[]),
+  ...(signedNoticeHash?[['Signed notice SHA-256',signedNoticeHash],['Signed notice ID',activeNoticeId]]:[]),
   ['Verification method','Six-digit email one-time code'],
   ['Evidence statement','The email verification event was recorded by NORA at the timestamp above.']
  ]);
@@ -126,7 +132,7 @@ export async function finaliseNoticeResponse(sb, submissionId) {
  const {error:updateError}=await sb.from('notice_response_submissions').update({
   status:'finalised',acknowledgement_path:aPath,certificate_path:cPath,
   finalised_at:new Date().toISOString(),delivery_status:'pending',
-  audit:{...record.audit,original_notice_sha256:link.original_pdf_sha256,
+  audit:{...record.audit,original_notice_sha256:link.original_pdf_sha256,signed_against_notice_id:activeNoticeId,signed_against_notice_sha256:activeNoticeSha,
    acknowledgement_sha256:acknowledgementHash,certificate_sha256:hash(certificate),
    acknowledgement_path:aPath,certificate_path:cPath,...(signedNotice?{signed_notice_path:nPath,signed_notice_sha256:signedNoticeHash}:{}),onedrive_documents:saved}
  }).eq('id',record.id).eq('status','verified');
