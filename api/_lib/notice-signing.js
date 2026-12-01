@@ -1,3 +1,4 @@
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { stampLOASignatures } from './loa-signing.js';
 
 /** Plain white text in the notice template's acknowledgement section. No braces: it is not merged, only found. */
@@ -58,14 +59,109 @@ export async function locateNoticeMarkers(pdfBytes, debug = null) {
   } finally { try { await task.destroy(); } catch {} }
 }
 
+
+/**
+ * White markers in the notice template, placed at the END of the last line of each option (so nothing is pushed along):
+ * the options the responder did NOT choose get a red line through them.
+ */
+export const NOTICE_OPTION_MARKERS = {
+  NOTICE_OPT_CONSENT_ONLY: 'consent',
+  NOTICE_OPT_CONSENT_SOC: 'consent_soc',
+  NOTICE_OPT_DISSENT_AGREED: 'dissent_agreed',
+  NOTICE_OPT_DISSENT_OWN: 'dissent_own',
+};
+/** White markers where the surveyor the owner appointed is typed in (only when they chose to appoint their own). */
+export const NOTICE_SURVEYOR_MARKERS = ['NOTICE_AO_SURV_NAME', 'NOTICE_AO_SURV_DETAILS', 'NOTICE_AO_SURV_PHONE', 'NOTICE_AO_SURV_EMAIL'];
+
+const winAnsi = (v) => String(v ?? '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
+
+async function readLines(page) {
+  const content = await page.getTextContent();
+  const items = content.items.filter((i) => typeof i.str === 'string' && i.str.length && i.transform);
+  const lines = [];
+  for (const item of items) {
+    const y = item.transform[5];
+    let line = lines.find((l) => Math.abs(l.y - y) < 3);
+    if (!line) { line = { y, items: [] }; lines.push(line); }
+    line.items.push(item);
+  }
+  for (const line of lines) {
+    line.items.sort((p, q) => p.transform[4] - q.transform[4]);
+    line.owner = []; line.offs = []; line.joined = '';
+    for (const it of line.items) { for (let k = 0; k < it.str.length; k++) { line.owner.push(it); line.offs.push(k); } line.joined += it.str; }
+    line.size = Math.max(...line.items.map((i) => Math.hypot(i.transform[2], i.transform[3]) || 10));
+  }
+  return lines.sort((a, b) => b.y - a.y); // top of page first
+}
+const markerX = (line, at) => { const it = line.owner[at]; return it.transform[4] + (it.str.length ? it.width * (line.offs[at] / it.str.length) : 0); };
+const findMarker = (line, marker) => { const at = line.joined.indexOf(marker); return at < 0 ? null : { at, x: markerX(line, at) }; };
+const hasAnyMarker = (text) => /NOTICE_(OPT|AO_SURV|SIGN|DATE)_/.test(text);
+
+/** Red strike-through of the options not chosen, and the appointed surveyor's details written in. Returns null if the notice has neither kind of marker. */
+export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, debug = null } = {}) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = pdfjs.getDocument({ data: new Uint8Array(pdfBytes), useSystemFonts: true, disableFontFace: true });
+  const strikes = []; // {page, x1, x2, y, size}
+  const texts = [];   // {page, x, y, size, text}
+  try {
+    const doc = await task.promise;
+    for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
+      const page = await doc.getPage(pageNumber);
+      const lines = await readLines(page);
+      if (choice) {
+        for (const [marker, optionChoice] of Object.entries(NOTICE_OPTION_MARKERS)) {
+          if (optionChoice === choice) continue;
+          const mi = lines.findIndex((l) => findMarker(l, marker));
+          if (mi < 0) continue;
+          // The option is the run of lines around its marker, stopping at an "Or" line, another marker, or a paragraph gap.
+          const gapLimit = lines[mi].size * 1.6;
+          const stops = (l) => /^\s*or\s*$/i.test(l.joined.replace(/NOTICE_\w+/g, '')) || (l !== lines[mi] && hasAnyMarker(l.joined));
+          let top = mi, bottom = mi;
+          while (top > 0 && !stops(lines[top - 1]) && lines[top - 1].y - lines[top].y <= gapLimit) top--;
+          while (bottom < lines.length - 1 && !stops(lines[bottom + 1]) && lines[bottom].y - lines[bottom + 1].y <= gapLimit) bottom++;
+          for (let i = top; i <= bottom; i++) {
+            const l = lines[i];
+            const mk = hasAnyMarker(l.joined) ? l.joined.search(/NOTICE_/) : -1;
+            const visible = mk >= 0 ? l.joined.slice(0, mk) : l.joined;
+            if (!visible.trim()) continue;
+            const x1 = l.items[0].transform[4];
+            const x2 = mk >= 0 ? markerX(l, mk) : Math.max(...l.items.map((it) => it.transform[4] + it.width));
+            if (x2 - x1 > 4) strikes.push({ page: pageNumber - 1, x1, x2, y: l.y + l.size * 0.32, size: l.size });
+          }
+          if (debug) (debug.struck = debug.struck || []).push(optionChoice);
+        }
+      }
+      if (choice === 'dissent_own' && surveyor?.name) {
+        const details = [surveyor.firm, surveyor.address].map((v) => String(v || '').trim()).filter(Boolean).join(', ');
+        const values = { NOTICE_AO_SURV_NAME: surveyor.name, NOTICE_AO_SURV_DETAILS: details, NOTICE_AO_SURV_PHONE: surveyor.phone, NOTICE_AO_SURV_EMAIL: surveyor.email };
+        for (const l of lines) for (const marker of NOTICE_SURVEYOR_MARKERS) {
+          const m = findMarker(l, marker);
+          const value = String(values[marker] || '').trim();
+          if (m && value) texts.push({ page: pageNumber - 1, x: m.x, y: l.y + 1, size: Math.min(l.size, 11), text: winAnsi(value) });
+        }
+      }
+    }
+  } finally { try { await task.destroy(); } catch {} }
+  if (!strikes.length && !texts.length) return null;
+  const pdf = await PDFDocument.load(pdfBytes);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  for (const t of texts) pdf.getPage(t.page).drawText(t.text, { x: t.x, y: t.y, size: t.size, font, color: rgb(0, 0, 0) });
+  for (const k of strikes) pdf.getPage(k.page).drawLine({ start: { x: k.x1, y: k.y }, end: { x: k.x2, y: k.y }, thickness: 1.3, color: rgb(0.82, 0.05, 0.05) });
+  return Buffer.from(await pdf.save());
+}
+
 const ukDate = (value) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(value));
 
 /**
  * The served notice with the responder's signature and date placed on its acknowledgement page, in the same script
  * font as the letter of appointment. Returns null (and the caller carries on as before) when the notice has no markers.
  */
-export async function stampNoticeAcknowledgement({ pdfBytes, signerName, signedAt, debug = null }) {
+export async function stampNoticeAcknowledgement({ pdfBytes, signerName, signedAt, debug = null, choice = null, surveyor = null }) {
   const placement = await locateNoticeMarkers(pdfBytes, debug);
   if (!placement) return null;
-  return stampLOASignatures(pdfBytes, [{ position: 1, signature: signerName, signedDate: ukDate(signedAt), verifiedAt: signedAt }], { 1: placement });
+  const stamped = await stampLOASignatures(pdfBytes, [{ position: 1, signature: signerName, signedDate: ukDate(signedAt), verifiedAt: signedAt }], { 1: placement });
+  try {
+    const annotated = await annotateNoticeChoice(stamped, { choice, surveyor, debug });
+    return annotated || stamped;
+  } catch (e) { if (debug) debug.annotateError = String(e?.message || e).slice(0, 200); return stamped; }
 }

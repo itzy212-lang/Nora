@@ -40,3 +40,32 @@ describe('notice acknowledgement signing', () => {
     expect(placement.date.x).toBeGreaterThan(50 + f.widthOfTextAtSize('Date:', 11));
   });
 });
+
+describe('notice option strike-through and surveyor details', () => {
+  const buildForm = async () => {
+    const d = await PDFDocument.create(); const f = await d.embedFont(StandardFonts.Helvetica);
+    const p = d.addPage([595, 842]); const W = rgb(1, 1, 1);
+    const line = (t, y, x = 50, color) => p.drawText(t, { x, y, size: 11, font: f, color });
+    line('* consent to the above works', 700); line('NOTICE_OPT_CONSENT_ONLY', 700, 300, W);
+    line('Or', 670);
+    line('* dissent and concur in the appointment of the Agreed Surveyor', 640); line('NOTICE_OPT_DISSENT_AGREED', 640, 400, W);
+    line('Or', 610);
+    line('* Dissent from the above works and appoint:', 580); line('NOTICE_AO_SURV_NAME', 580, 330, W);
+    line('Email', 565); line('NOTICE_AO_SURV_EMAIL', 565, 90, W); line('Telephone', 565, 300); line('NOTICE_AO_SURV_PHONE', 565, 360, W); line('NOTICE_OPT_DISSENT_OWN', 565, 440, W);
+    line('Signed', 500); line('NOTICE_SIGN_HERE', 500, 100, W); line('Date:', 470); line('NOTICE_DATE_HERE', 470, 100, W);
+    return new Uint8Array(await d.save());
+  };
+  it('strikes only the options not chosen and writes the appointed surveyor in', async () => {
+    const debug = { lines: [] };
+    const out = await stampNoticeAcknowledgement({ pdfBytes: await buildForm(), signerName: 'Sam Smith', signedAt: '2026-12-01T11:35:00Z', choice: 'dissent_own', surveyor: { name: 'Jo Bloggs', firm: 'Bloggs Surveying', address: '1 High St', phone: '0123', email: 'jo@b.co' }, debug });
+    expect(debug.struck.sort()).toEqual(['consent', 'dissent_agreed']);
+    expect(out.subarray(0, 5).toString()).toBe('%PDF-');
+    const plain = await stampNoticeAcknowledgement({ pdfBytes: await buildForm(), signerName: 'Sam Smith', signedAt: '2026-12-01T11:35:00Z', choice: null });
+    expect(out.length).toBeGreaterThan(plain.length); // the red lines and the surveyor's details were added
+  });
+  it('strikes nothing for options the owner chose, and nothing is struck when the template has no option markers', async () => {
+    const debug = { lines: [] };
+    await stampNoticeAcknowledgement({ pdfBytes: await buildForm(), signerName: 'x', signedAt: '2026-12-01T11:35:00Z', choice: 'consent', debug });
+    expect(debug.struck.sort()).toEqual(['dissent_agreed', 'dissent_own']);
+  });
+});

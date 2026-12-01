@@ -89,7 +89,7 @@ export async function finaliseNoticeResponse(sb, submissionId) {
   if(current){activeNoticeId=current.notice_id;activeNoticeSha=current.pdf_sha256;}
   const {data:noticeFile}=await sb.storage.from(current?.pdf_bucket||link.pdf_bucket).download(current?.pdf_path||link.pdf_path);
   if(noticeFile){const noticeBytes=Buffer.from(await noticeFile.arrayBuffer());noticeCheck={bytes:noticeBytes.length,lines:[]};
-   signedNotice=await stampNoticeAcknowledgement({pdfBytes:noticeBytes,signerName:record.signer_name,signedAt:record.signed_at,debug:noticeCheck});}else noticeCheck={error:'notice file not found'};
+   signedNotice=await stampNoticeAcknowledgement({pdfBytes:noticeBytes,signerName:record.signer_name,signedAt:record.signed_at,debug:noticeCheck,choice:record.choice,surveyor:record.surveyor});}else noticeCheck={error:'notice file not found'};
  }catch(e){console.error('[notice-response] could not sign the notice acknowledgement page:',e?.message||e);signedNotice=null;noticeCheck={...noticeCheck,error:String(e?.message||e).slice(0,300)};}
  const signedNoticeHash=signedNotice?hash(signedNotice):null;
  const certificate=await makePdf('Electronic Signature Audit Certificate',[
