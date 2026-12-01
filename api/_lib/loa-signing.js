@@ -63,7 +63,8 @@ export async function stampLOASignatures(pdfBytes, signatures, placements) {
     const signature = String(s.signature || '').trim();
     if (!signature || signature.length>180) throw Error('Signature is missing or too long');
     const size = Math.min(29, place.signature.height*0.85, place.signature.width / Math.max(1,font.widthOfTextAtSize(signature,1)));
-    page.drawText(signature,{x:place.signature.x,y:place.signature.y+4,size,font,color:rgb(.05,.13,.29)});
+    // 1 Dec 2026: sits on the SIGN line (same height as the date) instead of ~18pt above it, where it ran into the name row
+    page.drawText(signature,{x:place.signature.x,y:place.signature.y+7,size,font,color:rgb(.05,.13,.29)});
     page.drawText(String(s.signedDate),{x:place.date.x,y:place.date.y+3,size:Math.min(11,place.date.height*.7),font:dateFont,color:rgb(.1,.1,.1)});
   }
   return Buffer.from(await pdf.save());
@@ -117,7 +118,7 @@ export async function locateLOAAnchors(pdfBytes, appointmentType, signerCount){
     const x=item.transform[4],y=item.transform[5];
     const target=placements[i]||(placements[i]={page:pageNumber-1});
     if(target.page!==pageNumber-1)throw Error('LOA anchors for a signatory must be on the same page');
-    target[key]=key==='signature'?{x,y:y+14,width:Math.min(210,page.view[2]-x-12),height:34}:{x,y:y-2,width:Math.min(210,page.view[2]-x-12),height:18};
+    target[key]=key==='signature'?{x,y:y-2,width:Math.min(210,page.view[2]-x-12),height:34}:{x,y:y-2,width:Math.min(210,page.view[2]-x-12),height:18};
     target[key+'Anchor']={x,y,width:Math.max(item.width,100),height:14};
    }
   }
