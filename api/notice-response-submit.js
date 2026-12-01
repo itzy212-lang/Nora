@@ -62,9 +62,15 @@ export default async function handler(req,res){
    audit:{consent_to_electronic_signature:true,notice_id:link.notice_id,appoint_serving_surveyor:choice==='dissent_agreed',section1_astride_consent:link.notices.section_1&&['consent','consent_soc'].includes(choice)?astrideConsent:null}
   }).select('id').single();
   if(insertError){if(insertError.code==='23505')return reply(res,409,{error:'A verification code is already pending for this email address'});throw insertError;}
+  // Company name = the account holder's firm (never "NORA"); falls back to a neutral label.
+  const {data:firmRow}=await sb.from('firm_settings').select('firm_name').eq('user_id',link.user_id).maybeSingle();
+  const company=String(firmRow?.firm_name||'').trim();
+  const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const lead='Your '+(company?company+' ':'')+'verification code is:';
   const result=await sendNoticeEmail({userId:link.user_id,to:[email.trim()],
-   subject:'NORA notice response verification code',
-   text:'Your NORA verification code is '+code+'. It expires in 10 minutes. If you did not request this, ignore this email.'});
+   subject:(company?company+' ':'')+'verification code',
+   text:lead+'\n\n'+code+'\n\nIt expires in 10 minutes. If you did not request this, ignore this email.',
+   html:'<div style="font-family:Arial,sans-serif;font-size:15px;color:#222"><p style="margin:0 0 12px">'+esc(lead)+'</p><p style="margin:0 0 12px;font-size:24px;font-weight:bold;letter-spacing:3px">'+esc(code)+'</p><p style="margin:0">It expires in 10 minutes. If you did not request this, ignore this email.</p></div>'});
   if(!result.sent){await sb.from('notice_response_submissions').delete().eq('id',submission.id);
    return reply(res,503,{error:'Could not send verification email. Connect your Outlook account in NORA.'});}
   return reply(res,202,{submissionId:submission.id,message:'Verification code sent'});
