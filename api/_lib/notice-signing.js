@@ -33,7 +33,7 @@ export async function locateNoticeMarkers(pdfBytes, debug = null) {
         const owner = [], offs = []; // owner[i] = item holding character i, offs[i] = that character's index inside the item
         for (const it of line.items) { for (let k = 0; k < it.str.length; k++) { owner.push(it); offs.push(k); } joined += it.str; }
         const squashed = joined.replace(/\s+/g, '');
-        if (debug && /sign|date/i.test(joined) && debug.lines.length < 12) debug.lines.push(`p${pageNumber}: ${joined.slice(0, 120)}`);
+        if (debug && /sign|date|notice_|opt_|surv_/i.test(joined) && debug.lines.length < 30) debug.lines.push(`p${pageNumber}: ${joined.slice(0, 120)}`);
         for (const [marker, key] of [[NOTICE_SIGN_MARKER, 'signature'], [NOTICE_DATE_MARKER, 'date']]) {
           let at = joined.indexOf(marker);
           if (at < 0) {
@@ -108,6 +108,7 @@ export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, debug =
     for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
       const page = await doc.getPage(pageNumber);
       const lines = await readLines(page);
+      if (debug) for (const l of lines) if (/NOTICE_|OPT_|SURV_/i.test(l.joined) && !/NOTICE_(SIGN|DATE)_HERE/.test(l.joined)) (debug.markerLines = debug.markerLines || []).push(`p${pageNumber}: ${l.joined.slice(0, 140)}`);
       if (choice) {
         for (const [marker, optionChoice] of Object.entries(NOTICE_OPTION_MARKERS)) {
           if (optionChoice === choice) continue;
