@@ -22,7 +22,7 @@ describe('notice acknowledgement signing', () => {
     expect(placement.page).toBe(1);
     const out = await stampNoticeAcknowledgement({ pdfBytes: bytes, signerName: 'Sam Smith', signedAt: '2026-12-01T11:35:00Z' });
     expect(out.subarray(0, 5).toString()).toBe('%PDF-');
-    expect((await PDFDocument.load(out)).getPageCount()).toBe(2);
+    expect((await PDFDocument.load(out)).getPageCount()).toBe(1); // only the acknowledgement page is returned
   });
   it('returns null for a notice without the markers, so the old behaviour carries on', async () => {
     expect(await stampNoticeAcknowledgement({ pdfBytes: await build(false), signerName: 'x', signedAt: '2026-12-01T11:35:00Z' })).toBeNull();
@@ -67,5 +67,22 @@ describe('notice option strike-through and surveyor details', () => {
     const debug = { lines: [] };
     await stampNoticeAcknowledgement({ pdfBytes: await buildForm(), signerName: 'x', signedAt: '2026-12-01T11:35:00Z', choice: 'consent', debug });
     expect(debug.struck.sort()).toEqual(['dissent_agreed', 'dissent_own']);
+  });
+});
+
+describe('notice packs with several acknowledgement pages', () => {
+  it('stamps every acknowledgement page and returns only those pages, not the notice pages', async () => {
+    const d = await PDFDocument.create(); const f = await d.embedFont(StandardFonts.Helvetica); const W = rgb(1, 1, 1);
+    const page = (title, ack) => { const p = d.addPage([595, 842]); p.drawText(title, { x: 50, y: 780, size: 12, font: f });
+      if (ack) { p.drawText('Signed ', { x: 50, y: 600, size: 11, font: f }); p.drawText('NOTICE_SIGN_HERE', { x: 100, y: 600, size: 11, font: f, color: W });
+        p.drawText('Date: ', { x: 50, y: 570, size: 11, font: f }); p.drawText('NOTICE_DATE_HERE', { x: 100, y: 570, size: 11, font: f, color: W });
+        p.drawText('Contact number: ', { x: 50, y: 540, size: 11, font: f }); p.drawText('AO_PHONE', { x: 150, y: 540, size: 5, font: f, color: W }); } };
+    page('Section 6 notice', false); page('Section 6 acknowledgement', true);
+    page('Section 1 notice', false); page('Section 1 acknowledgement', true);
+    page('Section 2 notice', false); page('Section 2 acknowledgement', true);
+    const debug = { lines: [] };
+    const out = await stampNoticeAcknowledgement({ pdfBytes: new Uint8Array(await d.save()), signerName: 'Sam Smith', signedAt: '2026-12-01T11:35:00Z', choice: 'consent', signer: { phone: '07700 900123', email: 'a@b.co' }, debug });
+    expect(debug.acknowledgementPages).toEqual([2, 4, 6]);
+    expect((await PDFDocument.load(out)).getPageCount()).toBe(3);
   });
 });

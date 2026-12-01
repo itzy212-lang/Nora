@@ -118,7 +118,8 @@ export async function finaliseNoticeResponse(sb, submissionId) {
  if(!accountUser?.user?.email)throw Error('Notice owner account email missing');
  const saved=[];
  for(const [name,bytes,category] of [
-  ['Notice Response - '+record.id+'.pdf',acknowledgement,'notice_response'],
+  // The summary printout is only filed/sent when there is no signed notice acknowledgement to send instead.
+  ...(signedNotice?[]:[['Notice Response - '+record.id+'.pdf',acknowledgement,'notice_response']]),
   ['Notice Response Audit - '+record.id+'.pdf',certificate,'notice_response_audit'],
   ...(signedNotice?[['Signed Notice Acknowledgement - '+record.id+'.pdf',signedNotice,'notice_response']]:[])
  ]){
@@ -210,7 +211,7 @@ export async function emailFinalisedResponse(sb,result){
  const signature=signatureFromFirm(firm);
  const pdfAttachments=[
   ...(signedNotice?[{filename:'signed-notice-acknowledgement.pdf',content:signedNotice.toString('base64')}]:[]),
-  {filename:'signed-notice-response.pdf',content:acknowledgement.toString('base64')},
+  ...(signedNotice?[]:[{filename:'signed-notice-response.pdf',content:acknowledgement.toString('base64')}]),
   {filename:'notice-response-confirmation.pdf',content:certificate.toString('base64')}
  ];
  const ownerText=[

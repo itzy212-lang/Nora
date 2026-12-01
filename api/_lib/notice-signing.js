@@ -6,16 +6,17 @@ export const NOTICE_SIGN_MARKER = 'NOTICE_SIGN_HERE';
 export const NOTICE_DATE_MARKER = 'NOTICE_DATE_HERE';
 
 /**
- * Finds the two markers in the served notice PDF. Returns null when the template does not carry them.
+ * Finds the signature and date markers on every page of the served notice that has both: the acknowledgement pages
+ * (a notice pack can hold several, e.g. Section 6, Section 1 and Section 2). Returns [] when the template has none.
  * Word/LibreOffice can split one run of text into several PDF text items ("NOTICE_" + "SIGN_HERE"), so each visual
  * line is joined before searching, and the marker is located by the item that holds its first character.
  */
-export async function locateNoticeMarkers(pdfBytes, debug = null) {
+export async function locateNoticePlacements(pdfBytes, debug = null) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = pdfjs.getDocument({ data: new Uint8Array(pdfBytes), useSystemFonts: true, disableFontFace: true });
   try {
     const doc = await task.promise;
-    let placement = null;
+    const found = [];
     for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
       const page = await doc.getPage(pageNumber);
       const content = await page.getTextContent();
@@ -27,6 +28,7 @@ export async function locateNoticeMarkers(pdfBytes, debug = null) {
         if (!line) { line = { y, items: [] }; lines.push(line); }
         line.items.push(item);
       }
+      let placement = null;
       for (const line of lines) {
         line.items.sort((p, q) => p.transform[4] - q.transform[4]);
         let joined = '';
@@ -43,7 +45,6 @@ export async function locateNoticeMarkers(pdfBytes, debug = null) {
             let seen = 0; at = 0;
             for (let c = 0; c < joined.length; c++) { if (!/\s/.test(joined[c])) { if (seen === sq) { at = c; break; } seen++; } }
           }
-          if (placement && placement.page !== pageNumber - 1) continue; // both markers must share one page; the first page that has one wins
           const item = owner[at];
           const x = item.transform[4] + (item.str.length ? item.width * (offs[at] / item.str.length) : 0);
           const y = item.transform[5];
@@ -53,12 +54,17 @@ export async function locateNoticeMarkers(pdfBytes, debug = null) {
           placement[key + 'Anchor'] = { x, y, width: Math.max(marker.length * 6.5, 100), height: 14 };
         }
       }
+      if (placement && placement.signature && placement.date) found.push(placement);
     }
-    if (debug) debug.pages = doc.numPages;
-    return placement && placement.signature && placement.date ? placement : null;
+    if (debug) { debug.pages = doc.numPages; debug.acknowledgementPages = found.map((f) => f.page + 1); }
+    return found;
   } finally { try { await task.destroy(); } catch {} }
 }
 
+/** First acknowledgement page's placement, or null (kept for callers that only need one). */
+export async function locateNoticeMarkers(pdfBytes, debug = null) {
+  return (await locateNoticePlacements(pdfBytes, debug))[0] || null;
+}
 
 /**
  * White markers in the notice template, placed at the END of the last line of each option (so nothing is pushed along):
@@ -79,8 +85,10 @@ export const NOTICE_SURVEYOR_MARKERS = {
   NOTICE_AO_SURVEYOR_FIRM: 'firm', NOTICE_AO_SURV_DETAILS: 'firm',
   NOTICE_AO_SURVEYOR_EMAIL: 'email', NOTICE_AO_SURV_EMAIL: 'email',
   NOTICE_AO_SURVEYOR_PHONE: 'phone', NOTICE_AO_SURV_PHONE: 'phone',
+  // Same fields typed without the NOTICE_ prefix (or with the PHONR typo) still work.
+  AO_SURVEYOR_NAME: 'name', AO_SURVEYOR_FIRM: 'firm', AO_SURVEYOR_EMAIL: 'email', AO_SURVEYOR_PHONE: 'phone', AO_SURVEYOR_PHONR: 'phone',
 };
-export const NOTICE_SIGNER_MARKERS = { NOTICE_AO_PHONE: 'phone', NOTICE_AO_EMAIL: 'email' };
+export const NOTICE_SIGNER_MARKERS = { NOTICE_AO_PHONE: 'phone', NOTICE_AO_EMAIL: 'email', AO_PHONE: 'phone', AO_EMAIL: 'email' };
 const ALL_MARKERS = [...Object.keys(NOTICE_OPTION_MARKERS), ...Object.keys(NOTICE_SURVEYOR_MARKERS), ...Object.keys(NOTICE_SIGNER_MARKERS), NOTICE_SIGN_MARKER, NOTICE_DATE_MARKER].sort((x, y) => y.length - x.length);
 const MARKER_RE = new RegExp(ALL_MARKERS.join('|'), 'g');
 
@@ -134,7 +142,8 @@ export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, signer,
           for (let i = top; i <= bottom; i++) {
             const l = lines[i];
             MARKER_RE.lastIndex = 0;
-            const mk = hasAnyMarker(l.joined) ? l.joined.search(/NOTICE_/) : -1;
+            const first = l.joined.search(MARKER_RE);
+            const mk = first;
             const visible = mk >= 0 ? l.joined.slice(0, mk) : l.joined;
             if (!visible.trim()) continue;
             const x1 = l.items[0].transform[4];
@@ -146,28 +155,26 @@ export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, signer,
       }
       const fill = (markerMap, data, combineNameFirm) => {
         for (const l of lines) {
-          const present = Object.keys(markerMap).filter((m) => findMarker(l, m));
-          const hasName = present.some((m) => markerMap[m] === 'name');
-          for (const marker of present) {
-            const field = markerMap[marker];
-            if (combineNameFirm && field === 'firm' && hasName) continue; // written together with the name
-            const m = findMarker(l, marker);
+          const matches = [...l.joined.matchAll(MARKER_RE)].map((m) => ({ marker: m[0], at: m.index })).filter((m) => markerMap[m.marker]);
+          const nameMatch = matches.find((m) => markerMap[m.marker] === 'name');
+          const firmMatch = matches.find((m) => markerMap[m.marker] === 'firm');
+          for (const match of matches) {
+            const field = markerMap[match.marker];
+            if (combineNameFirm && field === 'firm' && nameMatch) continue; // written together with the name
             let value = String(data[field] || '').trim();
-            let endAt = m.at + marker.length;
-            if (combineNameFirm && field === 'name') {
-              const firmMarker = present.find((x) => markerMap[x] === 'firm');
-              if (firmMarker) {
-                value = [value, String(data.firm || '').trim()].filter(Boolean).join(', ');
-                endAt = l.joined.indexOf(firmMarker) + firmMarker.length;
-              }
+            let endAt = match.at + match.marker.length;
+            if (combineNameFirm && field === 'name' && firmMatch) {
+              value = [value, String(data.firm || '').trim()].filter(Boolean).join(', ');
+              endAt = firmMatch.at + firmMatch.marker.length;
             }
             if (!value) continue;
             // next visible character after the marker(s) = where this text must stop
             const masked = l.joined.replace(MARKER_RE, (t) => ' '.repeat(t.length));
             let nextAt = -1;
             for (let c = endAt; c < masked.length; c++) if (masked[c].trim()) { nextAt = c; break; }
+            const x = markerX(l, match.at);
             const limit = nextAt >= 0 ? markerX(l, nextAt) - 3 : page.view[2] - 28;
-            texts.push({ page: pageNumber - 1, x: m.x, y: l.y + 1, size: Math.min(l.size, 11), maxWidth: Math.max(limit - m.x, 20), text: winAnsi(value) });
+            texts.push({ page: pageNumber - 1, x, y: l.y + 1, size: Math.min(l.size, 11), maxWidth: Math.max(limit - x, 20), text: winAnsi(value) });
           }
         }
       };
@@ -209,11 +216,22 @@ const ukDate = (value) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/L
  * font as the letter of appointment. Returns null (and the caller carries on as before) when the notice has no markers.
  */
 export async function stampNoticeAcknowledgement({ pdfBytes, signerName, signedAt, debug = null, choice = null, surveyor = null, signer = null }) {
-  const placement = await locateNoticeMarkers(pdfBytes, debug);
-  if (!placement) return null;
-  const stamped = await stampLOASignatures(pdfBytes, [{ position: 1, signature: signerName, signedDate: ukDate(signedAt), verifiedAt: signedAt }], { 1: placement });
+  const placements = await locateNoticePlacements(pdfBytes, debug);
+  if (!placements.length) return null;
+  const signatures = placements.map((_, i) => ({ position: i + 1, signature: signerName, signedDate: ukDate(signedAt), verifiedAt: signedAt }));
+  const map = Object.fromEntries(placements.map((pl, i) => [i + 1, pl]));
+  let out = await stampLOASignatures(pdfBytes, signatures, map);
+  try { out = (await annotateNoticeChoice(out, { choice, surveyor, signer, debug })) || out; }
+  catch (e) { if (debug) debug.annotateError = String(e?.message || e).slice(0, 200); }
+  // Only the acknowledgement page(s) go back to the owner; the notice's own pages are theirs already.
   try {
-    const annotated = await annotateNoticeChoice(stamped, { choice, surveyor, signer, debug });
-    return annotated || stamped;
-  } catch (e) { if (debug) debug.annotateError = String(e?.message || e).slice(0, 200); return stamped; }
+    const src = await PDFDocument.load(out);
+    const keep = placements.map((pl) => pl.page);
+    if (keep.length < src.getPageCount()) {
+      const dst = await PDFDocument.create();
+      for (const page of await dst.copyPages(src, keep)) dst.addPage(page);
+      out = Buffer.from(await dst.save());
+    }
+  } catch (e) { if (debug) debug.extractError = String(e?.message || e).slice(0, 200); }
+  return out;
 }
