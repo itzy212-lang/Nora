@@ -1742,6 +1742,7 @@ function AOCard({
 
           {!isAOAppointment && (survName || survFirm) && (
             <div style={{
+              clear: 'both', // sits below the progress timeline; name, address and phone stay put beside it
               margin: '8px 0',
               padding: '10px 12px',
                 lineHeight: '20px',
