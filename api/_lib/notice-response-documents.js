@@ -157,7 +157,7 @@ function nextSteps(choice,surveyorName,forBO=false,aoSurveyorName=''){
   if(choice==='consent')return 'No further action is needed from the adjoining owner on this notice.';
   if(choice==='consent_soc')return 'We will be in touch with them to arrange the Schedule of Condition.';
   if(choice==='dissent_agreed')return 'We will be in touch with them to start the process.';
-  if(choice==='dissent_own')return 'We will reach out to their surveyor'+(aoSurveyorName?' ('+aoSurveyorName+')':'')+' to start the process.';
+  if(choice==='dissent_own')return 'We will reach out to their surveyor to start the process.';
   return 'We will be in touch about the next steps.';
  }
  if(choice==='consent')return 'We will let the building owner know.';

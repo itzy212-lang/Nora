@@ -55,7 +55,9 @@ describe('building owner email after an adjoining owner responds', () => {
     expect(sent.find((m) => m.to[0] === 'sam.jones@example.com').text).toMatch(/agreed surveyor[\s\S]*in touch with them to start the process/);
     sent.length = 0;
     await emailFinalisedResponse(db(), baseResult('dissent_own', { surveyor: { name: 'Pat Lee' } }));
-    expect(sent.find((m) => m.to[0] === 'sam.jones@example.com').text).toMatch(/their own surveyor[\s\S]*reach out to their surveyor \(Pat Lee\)/);
+    const boText = sent.find((m) => m.to[0] === 'sam.jones@example.com').text;
+    expect(boText).toMatch(/their own surveyor[\s\S]*reach out to their surveyor to start the process/);
+    expect(boText).not.toContain('Pat Lee'); // the building owner is not told the surveyor's name
   });
   it('real line breaks, not literal backslash-n', async () => {
     await emailFinalisedResponse(db(), baseResult('consent'));
