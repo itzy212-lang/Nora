@@ -134,10 +134,28 @@ export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, debug =
       if (choice === 'dissent_own' && surveyor?.name) {
         const details = [surveyor.firm, surveyor.address].map((v) => String(v || '').trim()).filter(Boolean).join(', ');
         const values = { NOTICE_AO_SURV_NAME: surveyor.name, NOTICE_AO_SURV_DETAILS: details, NOTICE_AO_SURV_PHONE: surveyor.phone, NOTICE_AO_SURV_EMAIL: surveyor.email };
-        for (const l of lines) for (const marker of NOTICE_SURVEYOR_MARKERS) {
-          const m = findMarker(l, marker);
-          const value = String(values[marker] || '').trim();
-          if (m && value) texts.push({ page: pageNumber - 1, x: m.x, y: l.y + 1, size: Math.min(l.size, 11), text: winAnsi(value) });
+        // Markers may be tiny (e.g. 5pt) so they do not push the line down; the text is written at the line's own size and
+        // shrunk (down to 6pt) to fit before the next visible word on the line or the right margin.
+        for (const l of lines) {
+          const hasDetailsHere = !!findMarker(l, 'NOTICE_AO_SURV_DETAILS');
+          for (const marker of NOTICE_SURVEYOR_MARKERS) {
+            const m = findMarker(l, marker);
+            if (!m) continue;
+            if (marker === 'NOTICE_AO_SURV_DETAILS' && findMarker(l, 'NOTICE_AO_SURV_NAME')) continue; // written together with the name
+            let value = String(values[marker] || '').trim();
+            let endAt = m.at + marker.length;
+            if (marker === 'NOTICE_AO_SURV_NAME' && hasDetailsHere) {
+              value = [value, details].filter(Boolean).join(', ');
+              endAt = l.joined.indexOf('NOTICE_AO_SURV_DETAILS') + 'NOTICE_AO_SURV_DETAILS'.length;
+            }
+            if (!value) continue;
+            // next visible character after the marker(s) = where this text must stop
+            const masked = l.joined.replace(/NOTICE_[A-Z_]+/g, (t) => ' '.repeat(t.length));
+            let nextAt = -1;
+            for (let c = endAt; c < masked.length; c++) if (masked[c].trim()) { nextAt = c; break; }
+            const limit = nextAt >= 0 ? markerX(l, nextAt) - 3 : page.view[2] - 28;
+            texts.push({ page: pageNumber - 1, x: m.x, y: l.y + 1, size: Math.min(l.size, 11), maxWidth: Math.max(limit - m.x, 20), text: winAnsi(value) });
+          }
         }
       }
     }
@@ -145,7 +163,11 @@ export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, debug =
   if (!strikes.length && !texts.length) return null;
   const pdf = await PDFDocument.load(pdfBytes);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
-  for (const t of texts) pdf.getPage(t.page).drawText(t.text, { x: t.x, y: t.y, size: t.size, font, color: rgb(0, 0, 0) });
+  for (const t of texts) {
+    let size = t.size;
+    while (size > 6 && font.widthOfTextAtSize(t.text, size) > t.maxWidth) size -= 0.5;
+    pdf.getPage(t.page).drawText(t.text, { x: t.x, y: t.y, size, font, color: rgb(0, 0, 0) });
+  }
   for (const k of strikes) pdf.getPage(k.page).drawLine({ start: { x: k.x1, y: k.y }, end: { x: k.x2, y: k.y }, thickness: 1.3, color: rgb(0.82, 0.05, 0.05) });
   return Buffer.from(await pdf.save());
 }
