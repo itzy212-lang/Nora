@@ -70,8 +70,19 @@ export const NOTICE_OPTION_MARKERS = {
   NOTICE_OPT_DISSENT_AGREED: 'dissent_agreed',
   NOTICE_OPT_DISSENT_OWN: 'dissent_own',
 };
-/** White markers where the surveyor the owner appointed is typed in (only when they chose to appoint their own). */
-export const NOTICE_SURVEYOR_MARKERS = ['NOTICE_AO_SURV_NAME', 'NOTICE_AO_SURV_DETAILS', 'NOTICE_AO_SURV_PHONE', 'NOTICE_AO_SURV_EMAIL'];
+/**
+ * White markers where the appointed surveyor's details are written (only when the owner appointed their own surveyor),
+ * and where the responder's own contact details are written (always). Old names are kept working.
+ */
+export const NOTICE_SURVEYOR_MARKERS = {
+  NOTICE_AO_SURVEYOR_NAME: 'name', NOTICE_AO_SURV_NAME: 'name',
+  NOTICE_AO_SURVEYOR_FIRM: 'firm', NOTICE_AO_SURV_DETAILS: 'firm',
+  NOTICE_AO_SURVEYOR_EMAIL: 'email', NOTICE_AO_SURV_EMAIL: 'email',
+  NOTICE_AO_SURVEYOR_PHONE: 'phone', NOTICE_AO_SURV_PHONE: 'phone',
+};
+export const NOTICE_SIGNER_MARKERS = { NOTICE_AO_PHONE: 'phone', NOTICE_AO_EMAIL: 'email' };
+const ALL_MARKERS = [...Object.keys(NOTICE_OPTION_MARKERS), ...Object.keys(NOTICE_SURVEYOR_MARKERS), ...Object.keys(NOTICE_SIGNER_MARKERS), NOTICE_SIGN_MARKER, NOTICE_DATE_MARKER].sort((x, y) => y.length - x.length);
+const MARKER_RE = new RegExp(ALL_MARKERS.join('|'), 'g');
 
 const winAnsi = (v) => String(v ?? '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
 
@@ -95,10 +106,10 @@ async function readLines(page) {
 }
 const markerX = (line, at) => { const it = line.owner[at]; return it.transform[4] + (it.str.length ? it.width * (line.offs[at] / it.str.length) : 0); };
 const findMarker = (line, marker) => { const at = line.joined.indexOf(marker); return at < 0 ? null : { at, x: markerX(line, at) }; };
-const hasAnyMarker = (text) => /NOTICE_(OPT|AO_SURV|SIGN|DATE)_/.test(text);
+const hasAnyMarker = (text) => { MARKER_RE.lastIndex = 0; return MARKER_RE.test(text); };
 
 /** Red strike-through of the options not chosen, and the appointed surveyor's details written in. Returns null if the notice has neither kind of marker. */
-export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, debug = null } = {}) {
+export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, signer, debug = null } = {}) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = pdfjs.getDocument({ data: new Uint8Array(pdfBytes), useSystemFonts: true, disableFontFace: true });
   const strikes = []; // {page, x1, x2, y, size}
@@ -116,12 +127,13 @@ export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, debug =
           if (mi < 0) continue;
           // The option is the run of lines around its marker, stopping at an "Or" line, another marker, or a paragraph gap.
           const gapLimit = lines[mi].size * 1.6;
-          const stops = (l) => /^\s*or\s*$/i.test(l.joined.replace(/NOTICE_\w+/g, '')) || (l !== lines[mi] && hasAnyMarker(l.joined));
+          const stops = (l) => /^\s*or\s*$/i.test(l.joined.replace(MARKER_RE, '')) || (l !== lines[mi] && /NOTICE_OPT_/.test(l.joined));
           let top = mi, bottom = mi;
           while (top > 0 && !stops(lines[top - 1]) && lines[top - 1].y - lines[top].y <= gapLimit) top--;
           while (bottom < lines.length - 1 && !stops(lines[bottom + 1]) && lines[bottom].y - lines[bottom + 1].y <= gapLimit) bottom++;
           for (let i = top; i <= bottom; i++) {
             const l = lines[i];
+            MARKER_RE.lastIndex = 0;
             const mk = hasAnyMarker(l.joined) ? l.joined.search(/NOTICE_/) : -1;
             const visible = mk >= 0 ? l.joined.slice(0, mk) : l.joined;
             if (!visible.trim()) continue;
@@ -132,42 +144,59 @@ export async function annotateNoticeChoice(pdfBytes, { choice, surveyor, debug =
           if (debug) (debug.struck = debug.struck || []).push(optionChoice);
         }
       }
-      if (choice === 'dissent_own' && surveyor?.name) {
-        const details = [surveyor.firm, surveyor.address].map((v) => String(v || '').trim()).filter(Boolean).join(', ');
-        const values = { NOTICE_AO_SURV_NAME: surveyor.name, NOTICE_AO_SURV_DETAILS: details, NOTICE_AO_SURV_PHONE: surveyor.phone, NOTICE_AO_SURV_EMAIL: surveyor.email };
-        // Markers may be tiny (e.g. 5pt) so they do not push the line down; the text is written at the line's own size and
-        // shrunk (down to 6pt) to fit before the next visible word on the line or the right margin.
+      const fill = (markerMap, data, combineNameFirm) => {
         for (const l of lines) {
-          const hasDetailsHere = !!findMarker(l, 'NOTICE_AO_SURV_DETAILS');
-          for (const marker of NOTICE_SURVEYOR_MARKERS) {
+          const present = Object.keys(markerMap).filter((m) => findMarker(l, m));
+          const hasName = present.some((m) => markerMap[m] === 'name');
+          for (const marker of present) {
+            const field = markerMap[marker];
+            if (combineNameFirm && field === 'firm' && hasName) continue; // written together with the name
             const m = findMarker(l, marker);
-            if (!m) continue;
-            if (marker === 'NOTICE_AO_SURV_DETAILS' && findMarker(l, 'NOTICE_AO_SURV_NAME')) continue; // written together with the name
-            let value = String(values[marker] || '').trim();
+            let value = String(data[field] || '').trim();
             let endAt = m.at + marker.length;
-            if (marker === 'NOTICE_AO_SURV_NAME' && hasDetailsHere) {
-              value = [value, details].filter(Boolean).join(', ');
-              endAt = l.joined.indexOf('NOTICE_AO_SURV_DETAILS') + 'NOTICE_AO_SURV_DETAILS'.length;
+            if (combineNameFirm && field === 'name') {
+              const firmMarker = present.find((x) => markerMap[x] === 'firm');
+              if (firmMarker) {
+                value = [value, String(data.firm || '').trim()].filter(Boolean).join(', ');
+                endAt = l.joined.indexOf(firmMarker) + firmMarker.length;
+              }
             }
             if (!value) continue;
             // next visible character after the marker(s) = where this text must stop
-            const masked = l.joined.replace(/NOTICE_[A-Z_]+/g, (t) => ' '.repeat(t.length));
+            const masked = l.joined.replace(MARKER_RE, (t) => ' '.repeat(t.length));
             let nextAt = -1;
             for (let c = endAt; c < masked.length; c++) if (masked[c].trim()) { nextAt = c; break; }
             const limit = nextAt >= 0 ? markerX(l, nextAt) - 3 : page.view[2] - 28;
             texts.push({ page: pageNumber - 1, x: m.x, y: l.y + 1, size: Math.min(l.size, 11), maxWidth: Math.max(limit - m.x, 20), text: winAnsi(value) });
           }
         }
+      };
+      // Markers are tiny (e.g. 5pt) so they do not push a line down; the text is written at the line's own size and
+      // shrunk (down to 6pt) to fit before the next visible word on the line or the right margin.
+      if (choice === 'dissent_own' && surveyor?.name) {
+        fill(NOTICE_SURVEYOR_MARKERS, { name: surveyor.name, firm: [surveyor.firm, surveyor.address].map((v) => String(v || '').trim()).filter(Boolean).join(', '), email: surveyor.email, phone: surveyor.phone }, true);
       }
+      if (signer) fill(NOTICE_SIGNER_MARKERS, signer, false);
     }
   } finally { try { await task.destroy(); } catch {} }
   if (!strikes.length && !texts.length) return null;
   const pdf = await PDFDocument.load(pdfBytes);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   for (const t of texts) {
+    const page = pdf.getPage(t.page);
     let size = t.size;
-    while (size > 6 && font.widthOfTextAtSize(t.text, size) > t.maxWidth) size -= 0.5;
-    pdf.getPage(t.page).drawText(t.text, { x: t.x, y: t.y, size, font, color: rgb(0, 0, 0) });
+    while (size > 7 && font.widthOfTextAtSize(t.text, size) > t.maxWidth) size -= 0.5;
+    if (font.widthOfTextAtSize(t.text, size) <= t.maxWidth) {
+      page.drawText(t.text, { x: t.x, y: t.y, size, font, color: rgb(0, 0, 0) });
+      continue;
+    }
+    // Too long for one line even at 7pt: two short lines at 7pt, still inside this line's height so nothing below is touched.
+    const words = t.text.split(' '); let first = '';
+    while (words.length && font.widthOfTextAtSize((first ? first + ' ' : '') + words[0], 7) <= t.maxWidth) first += (first ? ' ' : '') + words.shift();
+    const rest = words.join(' ');
+    let s2 = 7; while (s2 > 5.5 && font.widthOfTextAtSize(rest, s2) > t.maxWidth) s2 -= 0.5;
+    page.drawText(first || rest, { x: t.x, y: t.y + 4, size: 7, font, color: rgb(0, 0, 0) });
+    if (first && rest) page.drawText(rest, { x: t.x, y: t.y - 3.5, size: s2, font, color: rgb(0, 0, 0) });
   }
   for (const k of strikes) pdf.getPage(k.page).drawLine({ start: { x: k.x1, y: k.y }, end: { x: k.x2, y: k.y }, thickness: 1.3, color: rgb(0.82, 0.05, 0.05) });
   return Buffer.from(await pdf.save());
@@ -179,12 +208,12 @@ const ukDate = (value) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/L
  * The served notice with the responder's signature and date placed on its acknowledgement page, in the same script
  * font as the letter of appointment. Returns null (and the caller carries on as before) when the notice has no markers.
  */
-export async function stampNoticeAcknowledgement({ pdfBytes, signerName, signedAt, debug = null, choice = null, surveyor = null }) {
+export async function stampNoticeAcknowledgement({ pdfBytes, signerName, signedAt, debug = null, choice = null, surveyor = null, signer = null }) {
   const placement = await locateNoticeMarkers(pdfBytes, debug);
   if (!placement) return null;
   const stamped = await stampLOASignatures(pdfBytes, [{ position: 1, signature: signerName, signedDate: ukDate(signedAt), verifiedAt: signedAt }], { 1: placement });
   try {
-    const annotated = await annotateNoticeChoice(stamped, { choice, surveyor, debug });
+    const annotated = await annotateNoticeChoice(stamped, { choice, surveyor, signer, debug });
     return annotated || stamped;
   } catch (e) { if (debug) debug.annotateError = String(e?.message || e).slice(0, 200); return stamped; }
 }

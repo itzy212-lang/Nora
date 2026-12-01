@@ -2,7 +2,7 @@
  * Apply a verified public response to the exact AO card named on the served notice.
  * This is called only after email OTP verification; never from an unverified form.
  */
-export async function updateProjectFromVerifiedNotice(sb,{linkId,userId,choice,surveyor,appointServingSurveyor}){
+export async function updateProjectFromVerifiedNotice(sb,{linkId,userId,choice,surveyor,contact,appointServingSurveyor}){
   const {data:link,error:linkError}=await sb.from('notice_response_links')
     .select('notice_id,notices(project_id,ao_id,user_id)').eq('id',linkId).single();
   if(linkError)throw linkError;
@@ -55,6 +55,9 @@ export async function updateProjectFromVerifiedNotice(sb,{linkId,userId,choice,s
     // A proposed agreed surveyor is not a confirmed agreed appointment.
     if(choice==='dissent_agreed'&&!agreed)ao.agreed_surveyor_proposed=true;
   }
+  // The responder's own verified contact details go onto the AO card (so e.g. a schedule of condition visit can be arranged).
+  if(contact?.phone){ao.phone=contact.phone;}
+  if(contact?.email){ao.email=contact.email;}
   ao.notice_response_verified_at=new Date().toISOString();
   aos[index]=ao;
   const {data:updated,error:updateError}=await sb.from('projects').update({aos})

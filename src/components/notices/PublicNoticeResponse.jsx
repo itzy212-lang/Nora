@@ -11,6 +11,7 @@ export default function PublicNoticeResponse({ notice, onSubmit }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [authorised, setAuthorised] = useState(false);
   const [surveyor, setSurveyor] = useState({ name: '', firm: '', email: '', phone: '', address: '' });
   const [suggestions, setSuggestions] = useState([]);
@@ -36,7 +37,7 @@ export default function PublicNoticeResponse({ notice, onSubmit }) {
   const section1Astride = section1 && notice?.sections?.section1Astride !== false;
   const existingResponse=notice?.existingResponse;
   const otherSections=Boolean(notice?.sections?.section2||notice?.sections?.section3||notice?.sections?.section6||notice?.sections?.section10);
-  const ready = notice && !existingResponse && choice && (choice!=='dissent_agreed'||!!notice?.servingSurveyor?.name) && name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) &&
+  const ready = notice && !existingResponse && choice && (choice!=='dissent_agreed'||!!notice?.servingSurveyor?.name) && name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && (choice !== 'consent_soc' || phone.trim().length >= 6) &&
     authorised && (!section1Astride || !['consent','consent_soc'].includes(choice) || !!astrideConsent) && (choice !== 'dissent_own' || (surveyor.name.trim() && surveyor.email.trim()));
   const field = (label, value, change, type = 'text') => (
     <label className="nora-response-field">{label}<input type={type} value={value} onChange={e => change(e.target.value)} /></label>
@@ -46,7 +47,7 @@ export default function PublicNoticeResponse({ notice, onSubmit }) {
     if (!ready || !onSubmit) return;
     setBusy(true); setError('');
     try {
-      await onSubmit({ noticeId: notice.id, choice, astrideConsent: section1Astride && ['consent','consent_soc'].includes(choice) ? astrideConsent : null, name: name.trim(), email: email.trim(), authorised, surveyor: ['dissent_own','dissent_agreed'].includes(choice) ? (choice==='dissent_agreed' ? notice.servingSurveyor : surveyor) : null, appointServingSurveyor:choice==='dissent_agreed' });
+      await onSubmit({ noticeId: notice.id, choice, astrideConsent: section1Astride && ['consent','consent_soc'].includes(choice) ? astrideConsent : null, name: name.trim(), email: email.trim(), phone: phone.trim(), authorised, surveyor: ['dissent_own','dissent_agreed'].includes(choice) ? (choice==='dissent_agreed' ? notice.servingSurveyor : surveyor) : null, appointServingSurveyor:choice==='dissent_agreed' });
     } catch (err) { setError(err.message || 'Could not submit response'); }
     finally { setBusy(false); }
   }
@@ -115,6 +116,7 @@ export default function PublicNoticeResponse({ notice, onSubmit }) {
         <div className="nora-response-signature" aria-label="Signature preview">{name || 'Your signature appears here'}</div>
         <p className="nora-response-muted">Typing your name and confirming below expresses your intention to sign electronically.</p>
         {field('Email address',email,setEmail,'email')}
+        {field(choice==='consent_soc' ? 'Telephone number (required, so we can arrange access)' : 'Telephone number (optional)',phone,setPhone,'tel')}
         <label className="nora-response-option"><input type="checkbox" checked={authorised} onChange={e=>setAuthorised(e.target.checked)} />I confirm I am the adjoining owner or authorised to respond and intend this electronic signature to authenticate my response.</label>
         <button className="nora-response-button" disabled={!ready || !onSubmit || busy}>{busy?'Submitting…':'Sign and submit response'}</button>
         {error && <p role="alert">{error}</p>}

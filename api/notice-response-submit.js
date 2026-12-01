@@ -21,7 +21,8 @@ export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return reply(res,405,{error:'Method not allowed'});
  try{
-  const {token,choice,astrideConsent,name,email,surveyor,appointServingSurveyor,authorised}=req.body||{};
+  const {token,choice,astrideConsent,name,email,phone,surveyor,appointServingSurveyor,authorised}=req.body||{};
+  const signerPhone=typeof phone==='string'?phone.replace(/[^\d+()\-\s]/g,'').trim().slice(0,40):'';
   if(typeof token!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(token))return reply(res,404,{error:'Notice unavailable'});
   if(!choices.has(choice)||typeof name!=='string'||name.trim().length<2||name.length>180||
     typeof email!=='string'||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||authorised!==true)
@@ -29,6 +30,7 @@ export default async function handler(req,res){
   if(choice==='dissent_own'&&(!surveyor||typeof surveyor.name!=='string'||!surveyor.name.trim()||
     typeof surveyor.email!=='string'||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(surveyor.email)))
     return reply(res,400,{error:'Appointed surveyor name and email required'});
+  if(choice==='consent_soc'&&signerPhone.replace(/\D/g,'').length<6)return reply(res,400,{error:'A telephone number is required so we can arrange access for the schedule of condition'});
   const sb=db(),link=await getLink(sb,token);
   if(!link)return reply(res,404,{error:'Notice unavailable'});
   // Section 1(2) is agreement to build astride the line of junction, not a generic consent/dissent.
@@ -59,7 +61,7 @@ export default async function handler(req,res){
    link_id:link.id,choice,signer_name:name.trim(),signer_email:email.trim().toLowerCase(),
    surveyor:['dissent_own','dissent_agreed'].includes(choice)&&recordedSurveyor?.name?.trim()?{name:String(recordedSurveyor.name).slice(0,180),firm:String(recordedSurveyor.firm||'').slice(0,180),email:String(recordedSurveyor.email||'').slice(0,254),phone:String(recordedSurveyor.phone||'').slice(0,80),address:String(recordedSurveyor.address||'').slice(0,400)}:null,
    verification_hash:verificationHash,verification_expires_at:new Date(Date.now()+10*60000).toISOString(),
-   audit:{consent_to_electronic_signature:true,notice_id:link.notice_id,appoint_serving_surveyor:choice==='dissent_agreed',section1_astride_consent:link.notices.section_1&&['consent','consent_soc'].includes(choice)?astrideConsent:null}
+   audit:{consent_to_electronic_signature:true,signer_phone:signerPhone||null,notice_id:link.notice_id,appoint_serving_surveyor:choice==='dissent_agreed',section1_astride_consent:link.notices.section_1&&['consent','consent_soc'].includes(choice)?astrideConsent:null}
   }).select('id').single();
   if(insertError){if(insertError.code==='23505')return reply(res,409,{error:'A verification code is already pending for this email address'});throw insertError;}
   // Company name = the account holder's firm (never "NORA"); falls back to a neutral label.

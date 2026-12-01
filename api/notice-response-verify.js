@@ -53,7 +53,7 @@ export default async function handler(req,res){
     }catch(contactError){console.error('notice-response-contact:',contactError.message);}
   }
   let projectUpdated=false;
-  try{projectUpdated=await updateProjectFromVerifiedNotice(sb,{linkId:link.id,userId:link.user_id,choice:submission.choice,surveyor:submission.surveyor,appointServingSurveyor:submission.audit?.appoint_serving_surveyor===true});}
+  try{projectUpdated=await updateProjectFromVerifiedNotice(sb,{linkId:link.id,userId:link.user_id,choice:submission.choice,surveyor:submission.surveyor,contact:{phone:submission.audit?.signer_phone||'',email:submission.signer_email||''},appointServingSurveyor:submission.audit?.appoint_serving_surveyor===true});}
   catch(projectError){console.error('notice-response-project:',projectError.message);}
   let documentsSaved=false,emailed=false,surveyorNotified=false,boNotified=false;
   try{
