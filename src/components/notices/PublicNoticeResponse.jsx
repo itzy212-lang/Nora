@@ -106,10 +106,9 @@ export default function PublicNoticeResponse({ notice, onSubmit }) {
           {suggestions.length>0 && <div role="listbox" aria-label="Existing surveyor contacts" style={{border:'1px solid #dce4ef',borderRadius:8}}>{suggestions.map(s=><button type="button" key={s.id} onClick={()=>{setSelectedContact(s.id);setSurveyor({name:s.name||'',firm:s.firm||'',email:s.email||'',phone:s.phone||'',address:''});setSuggestions([]);}} style={{display:'block',width:'100%',padding:10,textAlign:'left',background:'white',border:0,borderBottom:'1px solid #eee',cursor:'pointer'}}>{s.name}{s.firm?' · '+s.firm:''}</button>)}</div>}
           {selectedContact && <p className="nora-response-muted">Existing Nora contact selected. You can edit the fields below.</p>}
           {suggestionError && <p className="nora-response-muted">Contact suggestions are temporarily unavailable. You can enter the details manually.</p>}
-          {field('Surveyor Firm',surveyor.firm,v=>setSurveyor(s=>({...s,firm:v})))}
+          {field('Surveyor Firm and address',surveyor.firm,v=>setSurveyor(s=>({...s,firm:v})))}
           {field('Email Address',surveyor.email,v=>setSurveyor(s=>({...s,email:v})),'email')}
           {field('Telephone Number',surveyor.phone,v=>setSurveyor(s=>({...s,phone:v})),'tel')}
-          {field('Address',surveyor.address,v=>setSurveyor(s=>({...s,address:v})))}
         </section>}
         {!existingResponse && <><h2>Electronic signature</h2>
         {field('Your full legal name',name,setName)}
