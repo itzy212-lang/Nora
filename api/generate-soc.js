@@ -1,3 +1,4 @@
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import { setUsageContext } from './lib/ai-usage.js';
@@ -1402,7 +1403,7 @@ async function getSocDate(projectId, aoId, selectedAO) {
   return 'DATE OF INSPECTION NOT RECORDED — PLEASE CONFIRM';
 }
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   try {
     if (req.method !== 'POST') {
       return res.status(405).json({ error: 'Method not allowed' });
@@ -1777,4 +1778,4 @@ async function handler(req, res) {
 
 
 import { withAiGate } from './lib/ai-gate.js'; // plan check (api/lib/entitlements.js); record-only until ENTITLEMENTS_ENFORCE=1
-export default withAiGate('soc_ai', handler);
+export default withAiGate('soc_ai', withUser(handler, { claim: req => ({ email: req.body?.user_id || undefined }), project: req => req.body?.project_id || undefined, newSession: req => req.body?.session_id || undefined }));

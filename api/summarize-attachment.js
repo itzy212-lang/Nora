@@ -1,3 +1,4 @@
+import { withUser, ownedAttachmentIds } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 // api/summarize-attachment.js
@@ -50,7 +51,7 @@ async function extractAttachmentText(sb, attachment, token, gmailToken) {
   throw new Error(`Unsupported attachment type for summarisation: ${attachment.content_type || name}`);
 }
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
@@ -61,6 +62,9 @@ async function handler(req, res) {
     if (!OPENAI_API_KEY) return res.status(500).json({ error: 'Server misconfiguration' });
 
     const sb = getSupabase();
+
+    // The attachment must belong to one of the caller's own emails.
+    if (!(await ownedAttachmentIds(auth, [attachment_id], sb)).has(String(attachment_id))) return res.status(404).json({ error: 'Attachment not found' });
 
     const { data: attachment, error: attErr } = await sb
       .from('email_attachments')
@@ -165,4 +169,4 @@ ${text}`;
 }
 
 import { withAiGate } from './lib/ai-gate.js'; // plan check (api/lib/entitlements.js); record-only until ENTITLEMENTS_ENFORCE=1
-export default withAiGate('ai_tools', handler);
+export default withAiGate('ai_tools', withUser(handler, { allowInternal: true, claim: req => ({ email: req.body?.user_id || undefined, uuid: req.body?.user_uuid || undefined }), project: req => req.body?.project_id || undefined }));

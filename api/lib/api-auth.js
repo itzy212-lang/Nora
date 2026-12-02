@@ -108,7 +108,8 @@ export async function requireProject(auth, res, projectId, supabase = null) {
 export async function userOwnsEmail(auth, emailId, supabase = null) {
   if (!auth || !emailId) return false;
   if (auth.internal) return true;
-  const { data } = await (supabase || sb()).from('emails').select('user_id').eq('id', emailId).maybeSingle();
+  // emails.id is a uuid; some callers hold the provider's own message id instead, so look that up by external_id.
+  const { data } = await (supabase || sb()).from('emails').select('user_id').eq(UUID_RE.test(String(emailId)) ? 'id' : 'external_id', emailId).limit(1).maybeSingle();
   if (!data) return false;
   const owner = String(data.user_id || '').toLowerCase();
   return owner === String(auth.userId).toLowerCase() || owner === auth.email;

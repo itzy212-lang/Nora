@@ -2,6 +2,7 @@
 // Receives pre-extracted document text from cdm-build
 // Just calls Claude and returns structured JSON - no file parsing here
 
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY
 
@@ -76,7 +77,7 @@ RA LOGIC:
 
 Return ONLY a valid JSON object. No markdown, no preamble, no explanation.`
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
@@ -184,3 +185,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message || 'CDM extraction failed', success: false })
   }
 }
+
+export default withUser(handler, { project: req => req.body?.project_id || undefined });

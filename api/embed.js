@@ -1,3 +1,4 @@
+import { withUser, userOwnsProject, userOwnsSession } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 // api/embed.js
@@ -41,7 +42,7 @@ function emailToText(email) {
   return `${direction} email. Subject: ${email.subject || ''}. From: ${from}. To: ${to}. ${body}`.slice(0, 8000);
 }
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const sb = getSb();
@@ -68,6 +69,15 @@ async function handler(req, res) {
         const { data } = await sb.from('project_memory').select('*').eq('id', record_id).single();
         record = data;
         text = `${record.title || ''} ${record.summary || ''} ${record.content || ''}`;
+      }
+
+      // The record must belong to the caller (Nora's own server is trusted: it names the user in x-nora-user).
+      if (record && !auth.internal) {
+        const mineOwner = v => [String(auth.userId).toLowerCase(), auth.email].includes(String(v || '').toLowerCase());
+        const ok = table === 'project_memory' ? await userOwnsProject(auth, record.project_id)
+          : table === 'ai_messages' ? (mineOwner(record.user_id) || await userOwnsSession(auth, record.session_id))
+          : mineOwner(record.user_id);
+        if (!ok) return res.status(404).json({ error: 'Not found' });
       }
 
       if (!text.trim()) return res.status(200).json({ skipped: true, reason: 'no text' });
@@ -179,4 +189,4 @@ async function handler(req, res) {
 }
 
 import { withAiGate } from './lib/ai-gate.js'; // plan check (api/lib/entitlements.js); record-only until ENTITLEMENTS_ENFORCE=1
-export default withAiGate('project_memory', handler);
+export default withAiGate('project_memory', withUser(handler, { allowInternal: true, project: req => req.body?.project_id || undefined }));

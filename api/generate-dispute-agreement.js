@@ -1,3 +1,4 @@
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -381,7 +382,7 @@ async function exportPdf(html, filename) {
 
 // ── Handler ────────────────────────────────────────────────────────────────
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   try {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
@@ -457,4 +458,4 @@ async function handler(req, res) {
 }
 
 import { withAiGate } from './lib/ai-gate.js'; // plan check (api/lib/entitlements.js); record-only until ENTITLEMENTS_ENFORCE=1
-export default withAiGate('ai_tools', handler);
+export default withAiGate('ai_tools', withUser(handler, { project: req => req.body?.project_id || undefined }));

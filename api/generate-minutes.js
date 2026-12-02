@@ -1,3 +1,4 @@
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import { attributeToProject } from './lib/ai-usage.js';
@@ -9,7 +10,7 @@ import { extractMinutesClaims, draftMinutes } from './lib/minutes-pipeline.js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   try {
     if (req.method !== 'POST') {
       return res.status(405).json({ error: 'Method not allowed' });
@@ -485,4 +486,4 @@ async function handler(req, res) {
 }
 
 import { withAiGate } from './lib/ai-gate.js'; // plan check (api/lib/entitlements.js); record-only until ENTITLEMENTS_ENFORCE=1
-export default withAiGate('ai_tools', handler);
+export default withAiGate('ai_tools', withUser(handler, { project: req => req.body?.project_id || undefined }));

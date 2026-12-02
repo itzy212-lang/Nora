@@ -1,3 +1,4 @@
+import { withUser, userOwnsEmail } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 // api/detect-appointment.js
@@ -10,13 +11,14 @@ function getSupabase() {
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const OPENAI_KEY = process.env.OPENAI_API_KEY;
   if (!OPENAI_KEY) return res.status(500).json({ error: 'Missing OPENAI_API_KEY' });
 
   const { email_id, subject, body, from, thread_id } = req.body || {};
+  if (email_id && !(await userOwnsEmail(auth, email_id))) return res.status(404).json({ error: 'Not found' });
   if (!body && !subject) return res.status(200).json({ appointment_detected: false });
 
   try {
@@ -174,4 +176,4 @@ Set is_confirmed:true if both parties have agreed. Set is_proposal:true if only 
 
 
 import { withAiGate } from './lib/ai-gate.js'; // plan check (api/lib/entitlements.js); record-only until ENTITLEMENTS_ENFORCE=1
-export default withAiGate('ai_tools', handler);
+export default withAiGate('ai_tools', withUser(handler, { allowInternal: true }));

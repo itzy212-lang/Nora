@@ -1,3 +1,4 @@
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -9,7 +10,7 @@ const supabase = createClient(
 const SUMMARISE_THRESHOLD = 40;  // summarise when unsummarised messages exceed this
 const KEEP_RECENT = 20;          // always keep this many recent messages unsummarised
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const { project_id } = req.body || {};
@@ -137,4 +138,4 @@ ${entriesText}`;
 }
 
 import { withAiGate } from './lib/ai-gate.js'; // plan check (api/lib/entitlements.js); record-only until ENTITLEMENTS_ENFORCE=1
-export default withAiGate('project_memory', handler);
+export default withAiGate('project_memory', withUser(handler, { allowInternal: true, project: req => req.body?.project_id || undefined }));
