@@ -50,10 +50,10 @@ describe('firma-webhook verifySignature — matches Firma\'s real documented for
     expect(verifySignature(payload, currentHeader, oldHeader, SECRET)).toBe(true);
   });
 
-  it('skips verification entirely when no secret is configured (matches current, honest behaviour)', () => {
+  it('rejects everything when no secret is configured (fail closed; Firma is no longer used)', () => {
     const payload = JSON.stringify({ id: 'evt_1' });
-    expect(verifySignature(payload, '', '', '')).toBe(true);
-    expect(verifySignature(payload, 'garbage', '', '')).toBe(true);
+    expect(verifySignature(payload, '', '', '')).toBe(false);
+    expect(verifySignature(payload, 'garbage', '', '')).toBe(false);
   });
 
   it('rejects when a secret IS configured but no signature header is present at all', () => {

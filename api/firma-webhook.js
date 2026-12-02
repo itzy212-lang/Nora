@@ -23,7 +23,7 @@ function getSupabase() {
 // checks X-Firma-Signature-Old during the 7-day secret-rotation grace
 // period, per the same documentation.
 function verifySignature(payload, signatureHeader, oldSignatureHeader, secret) {
-  if (!secret) return true; // skip if not configured
+  if (!secret) return false; // fail closed: Firma is no longer used, so an unsigned or unconfigured webhook is rejected (compliance review, Dec 2026)
   if (!signatureHeader) return false;
 
   const verifyOne = (header) => {
