@@ -2,6 +2,7 @@
 // Splits a PDF (provided as base64) into individual page PDFs using pdf-lib.
 // No external API calls — pure in-process Node.js.
 
+import './lib/log-guard.js';
 import { PDFDocument } from 'pdf-lib';
 
 export const config = {

@@ -1,10 +1,13 @@
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { loaTokenHash } from './_lib/loa-signing.js';
 const db=()=>createClient(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 export default async function handler(req,res){
  res.setHeader('Cache-Control','private, no-store');
  if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
- const token=String(req.query.token||'');
+ // The link token is sent in a header so it stays out of Vercel's request logs; the query-string form is kept
+ // only so that pages already open in a browser keep working.
+ const token=String(req.headers['x-link-token']||req.query.token||'');
  if(!/^[A-Za-z0-9_-]{32}$/.test(token))return res.status(404).json({error:'Link unavailable'});
  try{
   const sb=db(),{data:s}=await sb.from('loa_signers').select('id,request_id,position,name,email,status,verified_at,loa_signing_requests(id,appointment_type,document_name,original_path,partial_path,final_path,status,user_id)').eq('token_hash',loaTokenHash(token)).maybeSingle();

@@ -3,6 +3,7 @@
 //   GET  /api/support-access              -> { request: null | { id, status: 'pending'|'granted', code?, code_expires_at?, access_expires_at? } }
 //   POST /api/support-access { id, action: 'end' | 'decline' }   end a granted window, or decline a pending request
 // The code is shown ONLY here, to the signed-in customer, so staff can only get it if the customer gives it to them.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { effectiveStatus } from './lib/staff-access.js';
 

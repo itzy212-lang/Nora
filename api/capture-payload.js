@@ -3,6 +3,7 @@
 // Called internally by ely-smart on every inbox_draft/draft_with_ely request.
 // Remove once payload is captured.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 export default async function handler(req, res) {

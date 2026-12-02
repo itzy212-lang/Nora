@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
 

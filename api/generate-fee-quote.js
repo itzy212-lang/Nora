@@ -3,6 +3,7 @@
 // Accepts: client_name, property_address, works_description, num_aos,
 //          fee_notice, fee_soc, fee_agreed, fee_separate, quote_ref
 
+import './lib/log-guard.js';
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
          AlignmentType, BorderStyle, WidthType, ShadingType, LevelFormat } from 'docx';
 

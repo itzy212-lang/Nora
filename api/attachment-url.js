@@ -1,5 +1,6 @@
 // api/attachment-url.js
 // Fetches an email attachment directly from Microsoft Graph and serves it
+import './lib/log-guard.js';
 import { getValidMicrosoftToken } from './onedrive-helper.js';
 
 export default async function handler(req, res) {

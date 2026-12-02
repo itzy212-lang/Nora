@@ -1,6 +1,7 @@
 // api/push-subscribe.js
 // Saves or removes a Web Push subscription for the current user
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 function getSupabase() {

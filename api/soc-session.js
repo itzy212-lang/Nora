@@ -2,6 +2,7 @@
 // Returns saved notes for an existing SOC session.
 // Called on SOC mount to restore in-progress sessions after page reload.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(

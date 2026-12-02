@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomInt } from 'node:crypto';
 import { sendNoticeEmail } from './_lib/notice-response-mail.js';

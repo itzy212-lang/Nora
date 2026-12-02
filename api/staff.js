@@ -21,6 +21,7 @@
 //   GET  billing        ?user_id=                 subscription + invoices (paid / not paid), wallet top-ups, monthly usage statements
 //   POST action         { user_id, action, ... }  plan / trial / free access / lock / wallet (api/lib/admin-actions.js)
 // Every company opened and every change is written to staff_audit. Personal data is not available here at all.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { describeAccess } from './lib/entitlements.js';
 import { extrasBalance } from './lib/extras.js';

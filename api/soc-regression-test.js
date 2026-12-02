@@ -4,6 +4,7 @@
 // Reads transcript from fixture session (read-only), runs in an isolated
 // temporary session, cleans up, and returns full audit output.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import {
   extractAtomicClaims,

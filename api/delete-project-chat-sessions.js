@@ -18,6 +18,7 @@
 // tested live against real ownership-violation and not-found cases
 // before this endpoint was written.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 function getSupabase() {

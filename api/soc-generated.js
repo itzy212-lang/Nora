@@ -4,6 +4,7 @@
 // Which Schedules of Condition have been generated for a project, so the AO card's timeline can say
 // "SOC generated <date>" and link back to the editor. soc_reports is not readable from the browser, so the
 // server reads it, after checking the project belongs to the signed-in user. Same for every user.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);

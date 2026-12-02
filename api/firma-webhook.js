@@ -1,5 +1,6 @@
 // api/firma-webhook.js
 // Receives webhook events from Firma.dev when LOA signing events occur
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
 

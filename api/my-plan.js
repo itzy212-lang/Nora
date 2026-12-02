@@ -3,6 +3,7 @@
 // GET /api/my-plan  (Authorization: Bearer <user token>)
 // The signed-in user's own plan, in plain words, for the left-hand menu: { label, note, addons, is_admin, ... }.
 // Works the same for every user and every mail/storage provider.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { describeAccess, loadPlan } from './lib/entitlements.js';
 import { extrasBalance } from './lib/extras.js';

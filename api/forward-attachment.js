@@ -7,6 +7,7 @@
 // composer's own "Attach" button produces, so the normal send path carries it.
 // One file per call keeps each response under Vercel's 4.5 MB limit.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { getValidMicrosoftToken } from './onedrive-helper.js';
 import { loadAttachmentBuffer } from './lib/attachment-source.js';

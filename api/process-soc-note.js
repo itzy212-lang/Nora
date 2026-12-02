@@ -20,6 +20,7 @@
 // (Phase D, which guards /api/generate-soc itself) — it only makes a
 // single note-save call synchronous end to end.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { setUsageContext } from './lib/ai-usage.js';
 import { loadLiveContext, callLiveSemanticProcessor } from './lib/soc-brain-v2/live-processor.js';

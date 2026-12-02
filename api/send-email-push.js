@@ -10,6 +10,7 @@
 // auth check that silently rejected every real invocation, fixed
 // separately).
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import webpush from 'web-push';
 import crypto from 'crypto';

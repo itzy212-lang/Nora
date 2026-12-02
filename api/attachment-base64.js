@@ -7,6 +7,7 @@
 // fetching fresh from Microsoft Graph (avoids URL-expiry/CORS issues
 // with the temporary Graph download links used elsewhere for viewing).
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 function getSupabase() {

@@ -4,6 +4,7 @@
 // The signed-in user asks for a bolt-on. There is no billing yet, so this just records the request; it shows
 // against that user on the Admin page (api/admin-users.js) and clears when the bolt-on is switched on for them.
 // One open request per user and bolt-on. Works the same for every user and every mail/storage provider.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { ADDONS } from './lib/entitlements.js';
 

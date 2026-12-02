@@ -2,6 +2,7 @@
 // Merges multiple PDFs (provided as base64) into one using pdf-lib.
 // No external API calls — pure in-process Node.js.
 
+import './lib/log-guard.js';
 import { PDFDocument } from 'pdf-lib';
 
 export const config = {

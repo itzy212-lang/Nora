@@ -109,7 +109,7 @@ async function handler(req, res) {
     try {
       diff = JSON.parse(rawText.replace(/```json|```/g, '').trim());
     } catch {
-      console.warn('[verify-soc] JSON parse failed:', rawText.slice(0, 200));
+      console.warn('[verify-soc] JSON parse failed; output length', rawText.length);
       return res.status(200).json({ diff: { corrections: [], additions: [], notes: '' } });
     }
 
@@ -120,5 +120,6 @@ async function handler(req, res) {
   }
 }
 
+import './lib/log-guard.js';
 import { withAiGate } from './lib/ai-gate.js'; // plan check (api/lib/entitlements.js); record-only until ENTITLEMENTS_ENFORCE=1
 export default withAiGate('soc_ai', handler);

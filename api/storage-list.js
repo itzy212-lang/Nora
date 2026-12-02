@@ -1,6 +1,7 @@
 // api/storage-list.js - list a folder in the user's storage (OneDrive or Google
 // Drive, whichever they use). Added 2026-10-17 so folder pickers work the same
 // for every account. POST {user_id (email), user_uuid, folder_id?}
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { getProviderContext } from './lib/provider-context.js';
 import { getStorageAdapter } from './lib/storage-adapter.js';

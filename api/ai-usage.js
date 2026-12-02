@@ -4,6 +4,7 @@
 // Returns the signed-in user's own AI usage: today / last 7 days / last 30 days, split by feature
 // and model, with cost worked out from api/lib/ai-usage-prices.js. Each user only ever sees their
 // own rows. Read-only.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { costOf, priceFor } from './lib/ai-usage-prices.js';
 

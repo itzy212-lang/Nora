@@ -2,6 +2,7 @@
 // Accepts { docx_b64: string } and returns { html: string }
 // Used by NoticeReviewModal to render editable notice content
 
+import './lib/log-guard.js';
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 

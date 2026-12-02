@@ -1,4 +1,5 @@
 // api/export-minutes-pdf.js
+import './lib/log-guard.js';
 const API2PDF_ENDPOINT = 'https://v2.api2pdf.com/chrome/pdf/html';
 
 function getApiKey() {

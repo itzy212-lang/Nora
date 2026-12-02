@@ -20,11 +20,19 @@ export function logDiag(event, extra = {}) {
       limitJSHeapMB: Math.round(performance.memory.jsHeapSizeLimit / 1048576),
     } : null;
     const deviceMemoryGB = (typeof navigator !== 'undefined' && navigator.deviceMemory) || null;
-    fetch('/api/client-diagnostic', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      keepalive: true,
-      body: JSON.stringify({ event, ...extra, mem, deviceMemoryGB, ua: typeof navigator !== 'undefined' ? navigator.userAgent : null }),
+    // The endpoint only accepts signed-in callers, so the session token goes with it.
+    // Without a session nothing is sent. The server takes the user-agent from the request itself.
+    import('../supabaseClient').then(async (m) => {
+      const client = m.sb || m.default;
+      const { data } = await client.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) return;
+      await fetch('/api/client-diagnostic', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        keepalive: true,
+        body: JSON.stringify({ event, ...extra, mem, deviceMemoryGB }),
+      });
     }).catch(() => {});
   } catch {}
 }

@@ -7,7 +7,7 @@ function InlineLOAPdf({token,revision}){
   (async()=>{
    try{
     setPages([]);setError('');
-    const response=await fetch('/api/loa-public?pdf=1&token='+encodeURIComponent(token),{cache:'no-store'});
+    const response=await fetch('/api/loa-public?pdf=1',{cache:'no-store',headers:{'X-Link-Token':token}});
     if(!response.ok)throw Error('Could not load the Letter of Appointment');
     const bytes=new Uint8Array(await response.arrayBuffer());
     const pdfjs=await import('pdfjs-dist/build/pdf.mjs');
@@ -40,7 +40,7 @@ export default function PublicLOASigning(){
  const token=window.location.pathname.split('/').filter(Boolean).pop();
  const [revision,setRevision]=useState(0);
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[step,setStep]=useState('sign'),[signature,setSignature]=useState(''),[date,setDate]=useState(new Date().toISOString().slice(0,10)),[authorised,setAuthorised]=useState(false),[code,setCode]=useState('');
- useEffect(()=>{fetch('/api/loa-public?token='+encodeURIComponent(token)).then(async r=>{const x=await r.json();if(!r.ok)throw Error(x.error);setData(x);if(x.status==='verified')setStep('done');}).catch(e=>setError(e.message));},[token]);
+ useEffect(()=>{fetch('/api/loa-public',{headers:{'X-Link-Token':token}}).then(async r=>{const x=await r.json();if(!r.ok)throw Error(x.error);setData(x);if(x.status==='verified')setStep('done');}).catch(e=>setError(e.message));},[token]);
  const send=async(path,body)=>{setBusy(true);setError('');try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,...body})});const x=await r.json();if(!r.ok)throw Error(x.error||'Request failed');return x;}catch(e){setError(e.message);return null;}finally{setBusy(false);}};
  const submit=async()=>{const result=await send('/api/loa-submit',{signature,signedDate:date,authorised});if(result)setStep('verify');};
  const verify=async()=>{const result=await send('/api/loa-verify',{code});if(result){setStep('done');setRevision(v=>v+1);setData(v=>({...v,completed:result.completed}));}};

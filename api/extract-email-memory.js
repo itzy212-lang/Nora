@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import { checkFeature } from './lib/entitlements.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import { attributeToProject } from './lib/ai-usage.js';
@@ -128,7 +129,7 @@ ${body.slice(0, 6000)}`;
     // with no way to tell whether that was genuinely true or an API
     // failure being swallowed. Now surfaced explicitly.
     if (!openaiRes.ok) {
-      console.error('[extract-email-memory] OpenAI call failed:', openaiData?.error?.message || JSON.stringify(openaiData));
+      console.error('[extract-email-memory] OpenAI call failed:', openaiData?.error?.type || openaiData?.error?.code || 'unknown error');
       return res.status(502).json({ error: 'Extraction model call failed', detail: openaiData?.error?.message || 'unknown' });
     }
     const raw = openaiData.choices?.[0]?.message?.content?.trim() || '[]';
@@ -139,7 +140,7 @@ ${body.slice(0, 6000)}`;
       facts = JSON.parse(cleaned);
       if (!Array.isArray(facts)) facts = [];
     } catch {
-      console.warn('[extract-email-memory] JSON parse failed:', raw.slice(0, 100));
+      console.warn('[extract-email-memory] JSON parse failed; model output length', raw.length);
       facts = [];
     }
 

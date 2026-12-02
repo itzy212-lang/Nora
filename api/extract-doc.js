@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 // api/extract-doc.js
 // Accepts multipart file upload — handles:
@@ -393,8 +394,7 @@ async function handler(req, res) {
       try { fs.unlinkSync(file.filepath); } catch {}
     }
 
-    console.log('[extract-doc] site_address:', extracted.site_address);
-    console.log('[extract-doc] scope_items zones:', (extracted.scope_items || []).map(i => ({ title: i.title, zone: i.zone })));
+    console.log('[extract-doc] extracted; site address found:', !!extracted.site_address, '; scope items:', (extracted.scope_items || []).length);
     return res.status(200).json({ success: true, extracted });
 
   } catch (err) {

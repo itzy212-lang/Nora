@@ -4,6 +4,7 @@
 
 export const config = { maxDuration: 60 };
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import webpush from 'web-push';
 

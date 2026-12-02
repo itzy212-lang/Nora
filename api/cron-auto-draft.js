@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import { setUsageContext } from './lib/ai-usage.js';
 import { configuredNoraEmail } from './_lib/loa-email.js';
@@ -1063,7 +1064,7 @@ export default async function handler(req, res) {
           if (sendError || sendData?.error) throw new Error(sendError?.message || sendData?.error || 'Send failed');
         },
       });
-      if (leadSummary.checked) console.log('[cron-auto-draft] lead auto-reply:', JSON.stringify(leadSummary));
+      if (leadSummary.checked) console.log('[cron-auto-draft] lead auto-reply: checked=', leadSummary.checked, 'sent=', leadSummary.sent ?? 0);
     } catch (leadErr) {
       console.warn('[cron-auto-draft] lead auto-reply failed:', leadErr?.message || leadErr);
     }
@@ -1208,9 +1209,9 @@ export default async function handler(req, res) {
           jitenOneOffAlreadyUsed = true;
           results.processed++;
           results.drafted++;
-          console.log('[cron-auto-draft] Sent Jiten one-off joke reply for email', email.id);
+          console.log('[cron-auto-draft] Sent one-off reply for email', email.id);
         } catch (oneOffErr) {
-          console.warn('[cron-auto-draft] Jiten one-off failed, falling through to normal handling:', oneOffErr.message);
+          console.warn('[cron-auto-draft] one-off reply failed, falling through to normal handling:', oneOffErr.message);
           // Left un-marked as used, and falls through to normal
           // processing below rather than losing this email entirely.
         }
@@ -2135,7 +2136,7 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
                 created_by: 'cron-auto-draft',
               });
 
-              console.log('[cron-auto-draft] Booked calendar event:', appointmentTitle(appt, email), appt.date, hasSpecificTime ? appt.time : '(all-day, no specific time)');
+              console.log('[cron-auto-draft] Booked calendar event for email', email.id, hasSpecificTime ? '(timed)' : '(all-day)');
             }
           }
         } catch (calErr) {
@@ -2207,7 +2208,7 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
           console.warn('[cron-auto-draft] Could not verify sender against project parties:', verifyErr.message);
         }
         if (autoSendEnabled && !draftNeedsReview && !senderVerifiedForProject) {
-          console.warn('[cron-auto-draft] Held back from auto-send (draft saved for review): sender', email.sender_email, 'is not a recorded party on project', email.project_id, '- the email may be filed under the wrong project. email', email.id);
+          console.warn('[cron-auto-draft] Held back from auto-send (draft saved for review): the sender is not a recorded party on project', email.project_id, '- the email may be filed under the wrong project. email', email.id);
         }
         if (autoSendEnabled && !draftNeedsReview && senderVerifiedForProject) {
           try {
@@ -2351,7 +2352,7 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
               chaser_count: (inv.chaser_count || 0) + 1,
             }).eq('id', inv.id);
             chaserResults.chased++;
-            console.log('[cron-auto-draft] Chaser sent for invoice', inv.invoice_number, 'to', inv.bill_to_email);
+            console.log('[cron-auto-draft] Chaser sent for invoice', inv.invoice_number);
           }
         } catch (e) {
           chaserResults.errors++;

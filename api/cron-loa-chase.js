@@ -8,6 +8,7 @@
 // as soon as the person before them has signed. Sent through the same route as
 // the original invitation (api/_lib/loa-email.js), so it is the same for every
 // user. Each signer is chased once (loa_signers.chased_at).
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { loaToken, loaTokenHash, loaSignerToken } from './_lib/loa-signing.js';
 import { sendLOAEmail } from './_lib/loa-email.js';

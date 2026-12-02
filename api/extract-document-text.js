@@ -4,6 +4,7 @@
 // Condition document as their personal gold standard, instead of only
 // being able to paste text in by hand.
 
+import './lib/log-guard.js';
 import mammoth from 'mammoth';
 import pdfParse from 'pdf-parse';
 

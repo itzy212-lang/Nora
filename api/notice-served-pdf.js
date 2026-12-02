@@ -4,6 +4,7 @@
 // Returns the exact PDF that was served for a notice, as base64, so a hard copy can be posted later.
 // The copy is kept in Nora's own storage when a notice is served (api/notice-response-activate.js), so this
 // does not depend on the user's mail or storage provider. Only the notice's owner can read it.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);

@@ -1,4 +1,5 @@
 // Shared OneDrive upload helper for all document APIs
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 function getSupabase() {

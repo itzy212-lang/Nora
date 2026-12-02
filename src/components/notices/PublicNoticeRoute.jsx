@@ -14,7 +14,7 @@ export default function PublicNoticeRoute() {
  useEffect(()=>{
   let active=true;
   if(!/^[A-Za-z0-9_-]{32}$/.test(token)){setState({loading:false,notice:null,error:'Invalid notice link'});return;}
-  fetch('/api/notice-response-public?token='+encodeURIComponent(token),{cache:'no-store'})
+  fetch('/api/notice-response-public',{cache:'no-store',headers:{'X-Link-Token':token}})
    .then(async r=>{const body=await r.json();if(!r.ok)throw Error(body.error||'Notice unavailable');return body;})
    .then(body=>{if(active)setState({loading:false,notice:body.notice,error:''});})
    .catch(e=>{if(active)setState({loading:false,notice:null,error:e.message});});

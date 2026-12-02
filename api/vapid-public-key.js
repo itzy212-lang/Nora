@@ -11,6 +11,7 @@
 // registration time — this is the single source of truth going
 // forward, matching whatever VAPID_PUBLIC_KEY actually is at any
 // given moment.
+import './lib/log-guard.js';
 export default function handler(req, res) {
   if (!process.env.VAPID_PUBLIC_KEY) {
     return res.status(500).json({ error: 'VAPID_PUBLIC_KEY not configured' });

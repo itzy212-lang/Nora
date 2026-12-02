@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import { allowedOwnerKeys } from './lib/plan-owners.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 // api/backfill-email-embeddings.js

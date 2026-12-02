@@ -8,6 +8,7 @@
 //   differs from the server's, nothing is sent.
 // - TEST MODE unless INTELLIPRINT_LIVE=1 is set on Vercel: Intelliprint then neither charges nor posts.
 // Provider-neutral: depends on no email or storage provider.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { PDFDocument } from 'pdf-lib';
 import { MAX_SHEETS, letterPriceBreakdown, letterCostPence, royalMailTrackingUrl, costToPence } from './lib/letter-post.js';

@@ -1,6 +1,7 @@
 // api/briefing.js
 // Returns structured per-AO briefing cards for the morning briefing chat view
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { daysSinceProgress } from './lib/aoProgress.js';
 

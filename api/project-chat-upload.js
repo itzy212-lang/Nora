@@ -2,6 +2,7 @@
 // Project chat upload route. Uploads files to Supabase, extracts readable text from PDFs/DOCX/TXT/CSV,
 // and stores the extracted text in project_memory so Ely can use uploaded documents in project chat.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import formidable from 'formidable';
 import fs from 'fs/promises';

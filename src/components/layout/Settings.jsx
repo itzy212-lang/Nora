@@ -892,6 +892,13 @@ function AccountTab() {
             // torn down here instead, before sign-out even completes.
             await clearEmailCache().catch(() => {});
             clearReconciledCacheMarker();
+            // Compliance review, Dec 2026: the saved settings copy in this browser holds the account's signature
+            // details, so only the theme is kept when someone logs out (the next person on this device starts clean).
+            try {
+              const saved = JSON.parse(localStorage.getItem('ely5_settings') || '{}');
+              localStorage.setItem('ely5_settings', JSON.stringify({ theme: saved.theme || 'light' }));
+              localStorage.removeItem('nora_session_note');
+            } catch { /* storage unavailable, nothing to clear */ }
             await unregisterPushNotifications().catch(() => {});
             await sb.auth.signOut();
             window.location.reload();

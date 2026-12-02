@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 const API2PDF_KEY = process.env.API2PDF_API_KEY;

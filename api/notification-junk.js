@@ -3,6 +3,7 @@
 // Deletes that one email from Nora, exactly what the inbox's delete button does (Nora's
 // own copy only, so it behaves the same for every user and either mail provider).
 // (File keeps its original name; it first shipped as a "Junk" button.)
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { verifyJunkToken } from './lib/notification-junk-token.js';
 

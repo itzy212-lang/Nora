@@ -8,6 +8,7 @@
 //   lock / unlock       { reason }                                      unlock returns them to an active plan
 //   add_credit          { amount_pence, note }                          wallet money (prepaid); negative takes it away
 // Nothing here is enforced yet (api/lib/entitlements.js is record-only); this only sets what will apply.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { describeAccess } from './lib/entitlements.js';
 import { extrasBalances } from './lib/extras.js';

@@ -4,6 +4,7 @@
 // Refreshes one posted letter from Intelliprint (status, tracking number) and returns it with the
 // Royal Mail tracking link. The tracking number only exists once the letter is tracked and shipped,
 // so this is how the AO card's link appears after posting. Only the owner of the letter can refresh it.
+import './lib/log-guard.js';
 import { notifyTrackingIfNew } from './lib/notify.js';
 import { createClient } from '@supabase/supabase-js';
 import { royalMailTrackingUrl, unixToIso } from './lib/letter-post.js';

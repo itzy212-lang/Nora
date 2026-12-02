@@ -3,6 +3,7 @@
 // Accepts: client_name, property_address, works_description, num_aos,
 //          fee_notice (per AO), fee_soc, fee_agreed, fee_separate, quote_ref, bo_email
 
+import './lib/log-guard.js';
 const DARK   = '#1f2d3d';
 const MID    = '#e8ecf0';
 const LIGHT  = '#f7f8fa';

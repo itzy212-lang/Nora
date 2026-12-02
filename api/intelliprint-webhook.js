@@ -5,6 +5,7 @@
 // print it is about, ask Intelliprint for that print's current state, and save that to posted_letters. That way
 // the card is right whatever the event is called, and a forged or replayed event can change nothing.
 // Always answers 200 once the signature is good, so Svix does not keep retrying events we cannot match.
+import './lib/log-guard.js';
 import { notifyTrackingIfNew } from './lib/notify.js';
 import { createClient } from '@supabase/supabase-js';
 import { verifySvixSignature, findPrintId, findLetterId } from './lib/svix-verify.js';

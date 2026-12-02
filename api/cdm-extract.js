@@ -2,6 +2,7 @@
 // Receives pre-extracted document text from cdm-build
 // Just calls Claude and returns structured JSON - no file parsing here
 
+import './lib/log-guard.js';
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY
 
 const CDM_VARIABLES = [
@@ -117,8 +118,8 @@ export default async function handler(req, res) {
 
     if (!apiRes.ok) {
       const errBody = await apiRes.text()
-      console.error('[cdm-extract] Anthropic error:', apiRes.status, errBody)
-      return res.status(500).json({ error: `Anthropic API error ${apiRes.status}: ${errBody}` })
+      console.error('[cdm-extract] Anthropic error status:', apiRes.status, 'body length:', errBody.length)
+      return res.status(500).json({ error: `Anthropic API error ${apiRes.status}` })
     }
 
     const apiData = await apiRes.json()
@@ -130,8 +131,8 @@ export default async function handler(req, res) {
       const clean = rawText.replace(/```json/g, '').replace(/```/g, '').trim()
       extracted = JSON.parse(clean)
     } catch (e) {
-      console.error('[cdm-extract] JSON parse failed. Raw:', rawText.slice(0, 300))
-      return res.status(500).json({ error: 'Claude returned invalid JSON', raw: rawText.slice(0, 300) })
+      console.error('[cdm-extract] JSON parse failed; output length', rawText.length)
+      return res.status(500).json({ error: 'Claude returned invalid JSON' })
     }
 
     // Merge company profile

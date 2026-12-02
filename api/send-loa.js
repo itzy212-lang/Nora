@@ -1,4 +1,5 @@
 // api/send-loa.js
+import './lib/log-guard.js';
 const FIRMA_API_BASE =
   process.env.FIRMA_API_URL ||
   'https://api.firma.dev/functions/v1/signing-request-api';

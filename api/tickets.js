@@ -5,6 +5,7 @@
 //   POST /api/tickets            { subject, message, page }       open a new ticket
 //   POST /api/tickets            { ticket_id, message }           reply; reopens a finished or waiting ticket
 // Works for every user whatever their plan or providers (a locked account can still ask for help).
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { describeAccess } from './lib/entitlements.js';
 

@@ -1,6 +1,7 @@
 // api/onedrive-download.js
 // Fetches a OneDrive file by item_id and returns it as base64
 // Used by the email composer to attach project documents
+import './lib/log-guard.js';
 import { getValidMicrosoftToken } from './onedrive-helper.js';
 
 export default async function handler(req, res) {

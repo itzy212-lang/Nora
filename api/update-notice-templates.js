@@ -2,6 +2,7 @@
 // One-time admin endpoint: reads fixed notice templates from GitHub and updates DB
 // Call once with GET /api/update-notice-templates?secret=<ADMIN_SECRET>
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 const TEMPLATES = [

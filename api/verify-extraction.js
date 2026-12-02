@@ -3,6 +3,7 @@
 // Claude's job: mark GPT's work — find mistakes and missing items only
 // Returns a structured diff: corrections + additions
 
+import './lib/log-guard.js';
 import formidable from 'formidable';
 import fs from 'fs';
 import path from 'path';

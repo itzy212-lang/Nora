@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(
@@ -93,7 +94,7 @@ export default async function handler(req, res) {
   // Validate before writing
   const validation = isValidMemory(type, note);
   if (!validation.valid) {
-    console.warn('[save-user-brain] rejected note:', validation.reason, '| note preview:', String(note).slice(0, 80));
+    console.warn('[save-user-brain] rejected note:', validation.reason, '| length:', String(note).length);
     return res.status(422).json({ error: validation.reason, rejected: true });
   }
 
@@ -123,6 +124,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: error.message });
   }
 
-  console.log(`[save-user-brain] saved [${type}] for user=${user_id}`);
+  console.log(`[save-user-brain] saved [${type}]`);
   return res.status(200).json({ ok: true, type });
 }

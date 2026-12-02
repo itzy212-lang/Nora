@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHmac,createHash } from 'node:crypto';
 const hash=s=>createHash('sha256').update(s).digest('hex');

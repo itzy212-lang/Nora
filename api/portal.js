@@ -1,4 +1,5 @@
 // api/portal.js
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
 

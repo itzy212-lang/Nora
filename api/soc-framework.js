@@ -4,6 +4,7 @@
 // Update this file only — do not duplicate across routes.
 
 // ── Correction signals ────────────────────────────────────────────────────
+import './lib/log-guard.js';
 export const CORRECTION_SIGNALS = [
   'scratch that', 'strike that', 'actually', 'correction', 'go back',
   'that last note', 'ignore that', 'change that', 'amendment', 'amend',

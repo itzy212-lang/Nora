@@ -6,6 +6,7 @@
 
 export const config = { maxDuration: 300 };
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import fetch from 'node-fetch';
 

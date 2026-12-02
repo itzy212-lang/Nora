@@ -13,6 +13,7 @@
 // notifies the opener window and closes itself — completing the
 // popup flow.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 function getSupabase() {

@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { loaSignerToken, loaTokenHash, loaHash, validateLOASigners, locateLOAAnchors, trimTrailingBlankPages } from './_lib/loa-signing.js';
 import { sendLOAEmail } from './_lib/loa-email.js';

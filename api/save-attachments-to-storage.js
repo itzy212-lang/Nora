@@ -5,6 +5,7 @@
 // (Outlook or Gmail) and written to the folder chosen in their storage (OneDrive
 // or Google Drive). Everything happens server-side, so the browser never carries
 // the file. POST {user_id (email), user_uuid, folder_id, attachment_ids[<=25]}
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { getValidMicrosoftToken } from './onedrive-helper.js';
 import { getProviderContext } from './lib/provider-context.js';

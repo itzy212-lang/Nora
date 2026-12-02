@@ -1,5 +1,6 @@
 // api/generate-invoice-pdf.js
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { uploadToOneDrive, getProjectFolderInfo } from './onedrive-helper.js';
 

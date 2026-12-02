@@ -6,6 +6,7 @@
 // GET  ?project_id=xxx -> { sessions: [...] }
 // GET  ?session_id=xxx -> { notes: [...] }
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(

@@ -9,6 +9,7 @@
 // piece, built to match the exact same shape: loop over every
 // connected Gmail account, not one specific user.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { syncOneGmailAccount } from './sync-gmail.js';
 

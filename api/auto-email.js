@@ -4,6 +4,7 @@
 // Called by Nora when the surveyor records an adjoining owner's response. If the user has switched this automatic email
 // on (Settings > Automations), emails the building owner, from the user's own Outlook or Gmail, or saves it as a draft.
 // The same change never sends twice (auto_email_log).
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { buildAoResponseEmail, outcomeKnown } from './lib/auto-email.js';
 import { findAoById, boAddressOf } from './lib/notify-context.js';

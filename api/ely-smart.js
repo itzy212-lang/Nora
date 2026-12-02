@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import { setUsageContext } from './lib/ai-usage.js';
 import { checkFeature } from './lib/entitlements.js'; // the one plan check (record-only until ENTITLEMENTS_ENFORCE=1)
@@ -1505,14 +1506,8 @@ async function searchNamedProject(prompt, projectsContext = []) {
   if (!sb) return null;
 
   const lower = prompt.toLowerCase();
-  console.log('[ely-smart] searchNamedProject called: prompt=', lower.slice(0,60), 'projects=', projectsContext.length);
-  if (projectsContext.length > 0) console.log('[ely-smart] first project addr=', (projectsContext[0].bo_premise_address || projectsContext[0].address || 'NONE').toLowerCase());
-
-  // DEBUG — log what fields the first project has
-  if (projectsContext.length > 0) {
-    const sample = projectsContext[0];
-    console.log('[ely-smart] projectsContext sample keys:', Object.keys(sample).join(','), 'addr:', sample.bo_premise_address || sample.address || 'NONE');
-  }
+  // Privacy: log counts only, never the prompt or project addresses.
+  console.log('[ely-smart] searchNamedProject called, projects=', projectsContext.length);
 
   // Score every project against the prompt — support multiple matches
   const scored = [];
@@ -1531,7 +1526,6 @@ async function searchNamedProject(prompt, projectsContext = []) {
       }
     }
     if (ref && lower.includes(ref)) score += 20;
-    if (score > 0) console.log('[ely-smart] score debug:', addr.slice(0,40), 'score=', score, 'prompt includes mitcham=', lower.includes('mitcham'));
     if (score >= 5) scored.push({ proj, score });
   }
 
@@ -1539,7 +1533,7 @@ async function searchNamedProject(prompt, projectsContext = []) {
   scored.sort((a, b) => b.score - a.score);
   const matched = scored.slice(0, 3).map(s => s.proj);
 
-  console.log('[ely-smart] cross-project search matched:', matched.length, 'projects:', matched.map(p => p.bo_premise_address || p.address).join(' | '));
+  console.log('[ely-smart] cross-project search matched:', matched.length, 'projects');
   if (!matched.length) return null;
 
   // For each matched project, load basic facts — no semantic search needed for a list/summary request
@@ -1633,7 +1627,7 @@ async function loadNamedCorrespondentEmails({ sb, prompt, projectId }) {
     const sorted = [...byId.values()].sort((a, b) =>
       new Date(a.received_at || a.sent_at || a.created_at) - new Date(b.received_at || b.sent_at || b.created_at));
     const deduped = dedupeNearDuplicateEmails(sorted).slice(-NAMED_CORRESPONDENT_EMAIL_LIMIT);
-    console.log('[ely-smart] named correspondent retrieval:', JSON.stringify({ addresses, found: sorted.length, used: deduped.length }));
+    console.log('[ely-smart] named correspondent retrieval:', JSON.stringify({ addressCount: addresses.length, found: sorted.length, used: deduped.length }));
     return deduped.map((row) => ({
       ...normaliseEmailRecord({ ...row, to: formatRecipients(row.to_emails, row.to_email) }),
       direction: row.direction,
@@ -2400,7 +2394,7 @@ async function fetchEmailAttachments(emailId) {
     }).slice(0, 4); // max 4 at a time — remaining can be fetched on subsequent messages
 
     console.log('[ely-smart] email_attachments query result:', { count: attachments?.length, error: error?.message });
-    if (error) { console.warn('[ely-smart] email_attachments error:', error); return []; }
+    if (error) { console.warn('[ely-smart] email_attachments error:', error.code || error.message); return []; }
     if (!attachments?.length) return [];
 
     // Get the email's external_id (Microsoft Graph message ID) and access token
@@ -2452,22 +2446,20 @@ async function fetchEmailAttachments(emailId) {
             ? lastPart.split('_' + fname)[0]
             : lastPart.split('_')[0]; // fallback: split on first underscore
 
-          console.log('[ely-smart] attachment ID extracted:', attachmentId?.slice(0, 30));
-
           if (attachmentId) {
             const encodedId = encodeURIComponent(attachmentId);
             const graphUrl = `https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(messageId)}/attachments/${encodedId}/$value`;
             const graphRes = await fetch(graphUrl, {
               headers: { 'Authorization': `Bearer ${accessToken}` }
             });
-            console.log('[ely-smart] graph attachment fetch:', fname, graphRes.status);
+            console.log('[ely-smart] graph attachment fetch status:', graphRes.status);
             if (graphRes.ok) {
               const arrayBuf = await graphRes.arrayBuffer();
               buffer = Buffer.from(arrayBuf);
             }
           }
         } catch (graphErr) {
-          console.warn('[ely-smart] graph fetch failed:', fname, graphErr.message);
+          console.warn('[ely-smart] graph fetch failed:', graphErr.name);
         }
       }
 
@@ -2483,7 +2475,7 @@ async function fetchEmailAttachments(emailId) {
             const match = listData.value?.find(a => a.name === fname);
             if (match?.contentBytes) {
               buffer = Buffer.from(match.contentBytes, 'base64');
-              console.log('[ely-smart] got attachment via list:', fname);
+              console.log('[ely-smart] got attachment via list');
             }
           }
         } catch (listErr) {
@@ -2492,7 +2484,7 @@ async function fetchEmailAttachments(emailId) {
       }
 
       if (!buffer) {
-        console.warn('[ely-smart] could not get buffer for:', fname);
+        console.warn('[ely-smart] could not get an attachment buffer');
         continue;
       }
 
@@ -2524,10 +2516,10 @@ async function fetchEmailAttachments(emailId) {
           if (claudeRes.ok) {
             const claudeData = await claudeRes.json();
             extractedText = claudeData?.content?.[0]?.text || '';
-            console.log('[ely-smart] Claude Vision extracted:', fname, extractedText.length, 'chars');
+            console.log('[ely-smart] Claude Vision extracted', extractedText.length, 'chars');
           }
         } catch (visionErr) {
-          console.warn('[ely-smart] Claude Vision failed:', fname, visionErr.message);
+          console.warn('[ely-smart] Claude Vision failed:', visionErr.name);
         }
       } else if (isDocx) {
         try {
@@ -3212,7 +3204,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
     // next real attempt rather than guessed at from the outside.
     if (isMainChat) {
       console.log('[ely-smart] inbox/forgot detection:', {
-        promptPreview: String(prompt || '').slice(0, 120),
+        promptLength: String(prompt || '').length,
         asksAboutInbox,
         asksAboutForgetting,
         hasSuppliedEmailContext: !!suppliedEmailContext,
@@ -3627,7 +3619,6 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
     const contactsContext = body?.context?.contacts || body?.contacts || [];
     console.log('[ely-smart] contacts received:', JSON.stringify({
       count: contactsContext.length,
-      sample: contactsContext[0] || null,
     }));
 
     const representation = resolveRepresentation({ body, projectBundle });

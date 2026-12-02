@@ -4,6 +4,7 @@
 // The signed-in user asks to add money to their wallet. No payment provider yet, so this records the request; it
 // shows against that user on the Admin page and clears when credit is added. One open request per user (a new
 // ask replaces the amount). Same for every user and every mail/storage provider.
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);

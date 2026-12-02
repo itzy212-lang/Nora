@@ -1,3 +1,4 @@
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
 
@@ -12,7 +13,9 @@ function client() {
 export default async function handler(req,res) {
  res.setHeader('Cache-Control','no-store');
  if (req.method !== 'GET') return respond(res,405,{error:'Method not allowed'});
- const token = req.query.token;
+ // The link token is sent in a header so it stays out of Vercel's request logs; the query-string form is kept
+ // only so that pages already open in a browser keep working.
+ const token = req.headers['x-link-token'] || req.query.token;
  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(token))
    return respond(res,404,{error:'Notice unavailable'});
  try {

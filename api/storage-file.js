@@ -1,6 +1,7 @@
 // api/storage-file.js - read one file from the user's storage (OneDrive or Google
 // Drive) as base64, in the {name,type,size,base64} shape the composers use.
 // Capped at 3 MB (Vercel's 4.5 MB response limit, base64 adds a third).
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { getProviderContext } from './lib/provider-context.js';
 import { getStorageAdapter } from './lib/storage-adapter.js';

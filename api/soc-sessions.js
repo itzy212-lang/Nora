@@ -2,6 +2,7 @@
 // Returns all SOC sessions for a project, for the sidebar history.
 // Groups soc_notes by session_id, returns summary per session.
 
+import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(
