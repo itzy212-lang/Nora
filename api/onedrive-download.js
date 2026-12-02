@@ -3,8 +3,9 @@
 // Used by the email composer to attach project documents
 import './lib/log-guard.js';
 import { getValidMicrosoftToken } from './onedrive-helper.js';
+import { withUser } from './lib/api-auth.js';
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
   const { item_id, user_id } = req.query;
@@ -50,3 +51,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+
+export default withUser(handler, { claim: req => ({ email: req.query?.user_id }) });

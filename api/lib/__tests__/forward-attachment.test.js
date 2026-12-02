@@ -2,7 +2,16 @@ import { describe, it, expect, vi } from 'vitest';
 
 const state = { token: null, row: null, buf: Buffer.from('hello') };
 vi.mock('@supabase/supabase-js', () => ({
-  createClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: state.row, error: null }) }) }) }) }),
+  createClient: () => ({
+    auth: { getUser: async (t) => (t === 'tok' ? { data: { user: { id: 'u1', email: 'a' } }, error: null } : { data: null, error: { message: 'bad' } }) },
+    from: (table) => ({
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => ({ data: state.row, error: null }) }),
+        // ownership lookups: the attachment belongs to an email owned by the signed-in user 'a'
+        in: async () => ({ data: table === 'email_attachments' ? [{ id: 'x', email_id: 'e1', email_external_id: null }] : [{ id: 'e1', external_id: null, user_id: 'a' }], error: null }),
+      }),
+    }),
+  }),
 }));
 vi.mock('../../onedrive-helper.js', () => ({ getValidMicrosoftToken: async () => state.token }));
 vi.mock('../attachment-source.js', () => ({ loadAttachmentBuffer: async () => state.buf }));
@@ -15,11 +24,11 @@ function res() {
   r.json = (b) => { r.body = b; return r; };
   return r;
 }
-const post = (body) => ({ method: 'POST', body });
+const post = (body) => ({ method: 'POST', body, headers: { authorization: 'Bearer tok' } });
 
 describe('forward-attachment', () => {
   it('rejects non-POST and missing fields', async () => {
-    let r = res(); await handler({ method: 'GET' }, r); expect(r.code).toBe(405);
+    let r = res(); await handler({ method: 'GET', headers: { authorization: 'Bearer tok' } }, r); expect(r.code).toBe(405);
     r = res(); await handler(post({ user_id: 'a' }), r); expect(r.code).toBe(400);
   });
   it('says plainly when Outlook is not connected', async () => {
@@ -37,5 +46,9 @@ describe('forward-attachment', () => {
     state.row = { id: 'x', filename: 'big.pdf', size_bytes: 5 * 1024 * 1024 };
     const r = res(); await handler(post({ user_id: 'a', attachment_id: 'x' }), r);
     expect(r.code).toBe(413); expect(r.body.error).toMatch(/attach it manually/);
+  });
+  it('refuses callers who are not signed in, and signed-in callers claiming another account', async () => {
+    let r = res(); await handler({ method: 'POST', body: { user_id: 'a', attachment_id: 'x' }, headers: {} }, r); expect(r.code).toBe(401);
+    r = res(); await handler({ method: 'POST', body: { user_id: 'someone-else', attachment_id: 'x' }, headers: { authorization: 'Bearer tok' } }, r); expect(r.code).toBe(403);
   });
 });

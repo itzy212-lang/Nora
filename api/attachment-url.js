@@ -2,8 +2,9 @@
 // Fetches an email attachment directly from Microsoft Graph and serves it
 import './lib/log-guard.js';
 import { getValidMicrosoftToken } from './onedrive-helper.js';
+import { withUser } from './lib/api-auth.js';
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   const { email_id, att_id, filename, content_type, user_id } = req.query;
 
   if (!email_id || !att_id) {
@@ -44,3 +45,5 @@ export default async function handler(req, res) {
     return res.status(500).send(`Error: ${err.message}`);
   }
 }
+
+export default withUser(handler, { claim: req => ({ email: req.query?.user_id }) });

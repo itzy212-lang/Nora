@@ -9,6 +9,7 @@
 
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
+import { withUser, ownedAttachmentIds } from './lib/api-auth.js';
 
 function getSupabase() {
   return createClient(
@@ -18,7 +19,7 @@ function getSupabase() {
   );
 }
 
-export default async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
@@ -26,6 +27,8 @@ export default async function handler(req, res) {
     if (!attachment_id) return res.status(400).json({ error: 'attachment_id is required' });
 
     const sb = getSupabase();
+    const mine = await ownedAttachmentIds(auth, [attachment_id], sb);
+    if (!mine.has(String(attachment_id))) return res.status(404).json({ error: 'Attachment not found' });
     const { data: attachment, error: attErr } = await sb
       .from('email_attachments')
       .select('id, filename, content_type, storage_path')
@@ -50,3 +53,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Failed to fetch attachment', detail: err.message });
   }
 }
+
+export default withUser(handler, {});

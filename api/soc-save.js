@@ -8,6 +8,7 @@
 
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
+import { withUser } from './lib/api-auth.js';
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -15,7 +16,6 @@ const supabase = createClient(
 );
 
 async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
 
   // ── GET — load session list or notes ────────────────────────────────────
   if (req.method === 'GET') {
@@ -181,7 +181,7 @@ async function handler(req, res) {
       try {
         const procRes = await fetch(baseUrl + '/api/process-soc-note', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(req.headers?.authorization ? { Authorization: req.headers.authorization } : {}) },
           body: JSON.stringify({
             session_id,
             project_id: project_id || null,
@@ -274,4 +274,11 @@ async function handler(req, res) {
 }
 
 import { withAiGate } from './lib/ai-gate.js'; // plan check (api/lib/entitlements.js); record-only until ENTITLEMENTS_ENFORCE=1
-export default withAiGate('soc_ai', handler);
+// Signed-in subscribers only, acting on their own project / session / report (ids from the browser are verified, not trusted).
+const guarded = withUser(handler, {
+  allowInternal: true,
+  project: req => req.query?.project_id || req.body?.project_id || undefined,
+  newSession: req => req.query?.session_id || req.body?.session_id || req.body?.claim_session || undefined,
+  report: req => req.body?.report_id || undefined,
+});
+export default withAiGate('soc_ai', guarded);

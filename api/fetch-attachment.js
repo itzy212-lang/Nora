@@ -1,5 +1,6 @@
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
+import { withUser, ownedAttachmentIds, requireProject } from './lib/api-auth.js';
 
 function getSupabase() {
   return createClient(
@@ -9,12 +10,13 @@ function getSupabase() {
   );
 }
 
-export default async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
     const { email_id, email_external_id, thread_id, filename, project_id } = req.body || {};
     const sb = getSupabase();
+    if (project_id && !email_id && !email_external_id && !thread_id && !(await requireProject(auth, res, project_id, sb))) return;
 
     // Find the attachment(s)
     let query = sb.from('email_attachments').select('*');
@@ -34,8 +36,11 @@ export default async function handler(req, res) {
 
     query = query.order('created_at', { ascending: false }).limit(10);
 
-    const { data: attachments, error } = await query;
+    const { data: found, error } = await query;
     if (error) throw error;
+    // Only attachments that came with one of the caller's own emails
+    const mine = await ownedAttachmentIds(auth, (found || []).map(a => a.id), sb);
+    const attachments = (found || []).filter(a => mine.has(String(a.id)));
     if (!attachments?.length) return res.status(200).json({ success: true, attachments: [] });
 
     // For each attachment, fetch from storage and extract text
@@ -135,3 +140,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ success: false, error: err.message });
   }
 }
+
+export default withUser(handler, {});

@@ -1,5 +1,6 @@
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
+import { withUser } from './lib/api-auth.js';
 
 const API2PDF_KEY = process.env.API2PDF_API_KEY;
 
@@ -86,12 +87,13 @@ async function uploadPdfForMerge(supabase, pdfBuffer, index) {
   return { url: tempPath, signedUrl: data.signedUrl };
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!API2PDF_KEY) return res.status(500).json({ error: 'API2PDF_API_KEY not configured' });
 
   const { documents, outputFileName } = req.body;
-  if (!documents?.length) return res.status(400).json({ error: 'No documents provided' });
+  if (!Array.isArray(documents) || !documents.length) return res.status(400).json({ error: 'No documents provided' });
+  if (documents.length > 25) return res.status(400).json({ error: 'Too many documents' });
 
   console.log(`[merge-notice-pdfs] Converting ${documents.length} documents`);
 
@@ -162,3 +164,6 @@ export default async function handler(req, res) {
     }
   }
 }
+
+// Signed-in subscribers only. The documents arrive inline in the request, so there is no stored record to own.
+export default withUser(handler);

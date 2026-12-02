@@ -50,9 +50,10 @@ describe('record-only mode (not enforcing)', () => {
     expect(state.recorded).toHaveLength(1);
     expect(state.recorded[0]).toMatchObject({ user_id: UID_CORE, feature: 'ai_tools', reason: 'bolt_on_missing' });
   });
-  it('lets a call with no sign-in through, and records it', async () => {
-    const { called } = await run('ai_tools', mkReq({}));
-    expect(called).toBe(1);
+  it('refuses a call with no sign-in (even while plan limits are record-only), and records it', async () => {
+    const { called, res } = await run('ai_tools', mkReq({}));
+    expect(called).toBe(0);
+    expect(res.code).toBe(401);
     expect(state.recorded[0]).toMatchObject({ user_id: null, feature: 'ai_tools', reason: 'not_signed_in' });
   });
   it('records nothing for an account that has the bolt-on', async () => {

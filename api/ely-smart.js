@@ -2897,7 +2897,7 @@ export default async function handler(req, res) {
       try {
         const crRes = await fetch(`${baseUrl}/api/case-review`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(req.headers?.authorization ? { Authorization: req.headers.authorization } : {}) },
           body: JSON.stringify({
             action: 'start',
             project_id: projectId,
@@ -3024,7 +3024,7 @@ export default async function handler(req, res) {
 
         const pdfRes = await fetch(`${process.env.VERCEL_URL ? 'https://' + process.env.VERCEL_URL : 'http://localhost:3000'}/api/generate-invoice-pdf`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(req.headers?.authorization ? { Authorization: req.headers.authorization } : {}) },
           body: JSON.stringify({ invoice: savedInvoice, invoice_id: savedInvoice.id, project_id: projectId, user_id: userEmailForPdf }),
         });
 

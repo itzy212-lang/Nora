@@ -1,0 +1,3 @@
+-- Applied 2 Dec 2026 (see Supabase migrations revoke_anon_*). Record only.
+-- Removed all anon grants on public tables except pwai_orders, pwai_surveyors, pwai_templates,
+-- pwai_surveyor_referrals, pwai_postcode_capacity (used by the separate partywall_ai app), and set default privileges so new tables do not grant anon.

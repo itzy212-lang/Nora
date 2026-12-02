@@ -2,6 +2,7 @@
 // Returns all SOC sessions for a project, for the sidebar history.
 // Groups soc_notes by session_id, returns summary per session.
 
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -10,7 +11,7 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
   const { project_id } = req.query;
@@ -65,3 +66,5 @@ export default async function handler(req, res) {
 
   return res.status(200).json({ sessions });
 }
+
+export default withUser(handler, { project: req => req.query?.project_id || undefined });

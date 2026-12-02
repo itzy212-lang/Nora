@@ -2,6 +2,7 @@
 // Returns saved notes for an existing SOC session.
 // Called on SOC mount to restore in-progress sessions after page reload.
 
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -10,7 +11,7 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method === 'GET') {
     const { session_id } = req.query;
     if (!session_id) return res.status(400).json({ error: 'No session_id' });
@@ -32,3 +33,5 @@ export default async function handler(req, res) {
 
   return res.status(405).json({ error: 'Method not allowed' });
 }
+
+export default withUser(handler, { newSession: req => (req.query?.session_id || req.body?.session_id || undefined) });

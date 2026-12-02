@@ -20,6 +20,7 @@
 // (Phase D, which guards /api/generate-soc itself) — it only makes a
 // single note-save call synchronous end to end.
 
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { setUsageContext } from './lib/ai-usage.js';
@@ -32,15 +33,15 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method === 'GET') return res.status(200).json({ status: 'ok', endpoint: 'process-soc-note', version: 'v2-phase-c' });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { session_id, project_id, ao_id, content, openai_key } = req.body || {};
+  const { session_id, project_id, ao_id, content } = req.body || {};
   if (!session_id || !content?.trim()) {
     return res.status(400).json({ error: 'session_id and content are required' });
   }
-  const apiKey = openai_key || process.env.OPENAI_API_KEY;
+  const apiKey = process.env.OPENAI_API_KEY; // a key supplied in the request body is never accepted
   if (!apiKey) return res.status(500).json({ error: 'No OpenAI API key available' });
 
   // AI token tracking: the live note processor belongs to whoever owns this project.
@@ -165,3 +166,6 @@ export default async function handler(req, res) {
     });
   }
 }
+
+// Signed-in subscribers (or Nora's own server, e.g. soc-save) acting on their own project and session.
+export default withUser(handler, { allowInternal: true, project: req => (req.method === 'POST' ? (req.body?.project_id || undefined) : undefined), newSession: req => (req.method === 'POST' ? (req.body?.session_id || undefined) : undefined) });

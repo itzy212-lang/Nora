@@ -4,7 +4,7 @@
 // AI endpoint. Wrap the endpoint's handler once:
 //     async function handler(req, res) { ... }
 //     export default withAiGate('ai_tools', handler);
-// Only POST calls are checked; preflight (OPTIONS) and wrong-method calls go straight to the endpoint.
+// Every call except preflight (OPTIONS) must be signed in (or be Nora's own server); plan limits follow entitlements.js.
 //
 // Who is asking comes from the signed-in user's token (the app sends it on every /api call, src/utils/apiAuth.js).
 // MODE follows entitlements.js: while ENTITLEMENTS_ENFORCE is not '1', nothing is ever blocked. A call that would
@@ -43,9 +43,11 @@ export async function aiGate(req, res, feature) {
       if (!error) userId = data?.user?.id || null;
     }
     if (!userId) {
-      if (isEnforcing()) { res.status(401).json({ error: 'Please sign in to use this' }); return { ok: false, userId: null }; }
+      // 2 Dec 2026 security review: signing in is ALWAYS required, whether or not plan limits are being enforced.
+      // Before this, record-only mode let anyone with no token run the AI endpoints on Nora's OpenAI account.
       try { await sb().from('entitlement_would_block').insert({ user_id: null, feature, reason: 'not_signed_in', effective_plan: null }); } catch { /* recording only */ }
-      return { ok: true, userId: null };
+      res.status(401).json({ error: 'Please sign in to use this' });
+      return { ok: false, userId: null };
     }
     const result = await checkFeature(sb(), userId, feature);
     if (!result.allowed) {
@@ -55,15 +57,15 @@ export async function aiGate(req, res, feature) {
     return { ok: true, userId };
   } catch (err) {
     console.error('[ai-gate]', err.message);
-    // Never let the check itself break a feature while we are only recording.
-    if (isEnforcing()) { res.status(503).json({ error: 'Could not check your plan, please try again' }); return { ok: false, userId: null }; }
-    return { ok: true, userId: null };
+    // A failed identity check never lets the call through; plan-limit failures only block when plans are enforced.
+    res.status(503).json({ error: 'Could not check your sign-in, please try again' });
+    return { ok: false, userId: null };
   }
 }
 
 export function withAiGate(feature, handler) {
   return async function gated(req, res) {
-    if (req.method !== 'POST') return handler(req, res);
+    if (req.method === 'OPTIONS') return handler(req, res);
     const { ok, userId } = await aiGate(req, res, feature);
     if (!ok) return undefined;
     if (userId) setUsageContext({ userId }); // AI usage tracking: whose calls these are (api/lib/ai-usage.js)

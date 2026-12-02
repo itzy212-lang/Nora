@@ -1890,8 +1890,10 @@ function AttachmentChip({ att }) {
     e.stopPropagation();
     e.preventDefault();
     if (!canOpen) return;
+    // The file is fetched with the signed-in user's token (a plain link cannot carry it), then shown in the new tab.
+    const win = window.open('', '_blank');
     const userEmail = await getCurrentUserEmail();
-    if (!userEmail) { alert('Could not determine your account — please refresh and try again.'); return; }
+    if (!userEmail) { win?.close(); alert('Could not determine your account — please refresh and try again.'); return; }
     const params = new URLSearchParams({
       email_id: att.email_external_id,
       att_id: att.attachment_external_id,
@@ -1899,7 +1901,16 @@ function AttachmentChip({ att }) {
       content_type: att.content_type || '',
       user_id: userEmail,
     });
-    window.open(`/api/attachment-url?${params}`, '_blank');
+    try {
+      const r = await fetch(`/api/attachment-url?${params}`);
+      if (!r.ok) throw new Error(await r.text().catch(() => '') || `Could not open the attachment (${r.status})`);
+      const blobUrl = URL.createObjectURL(await r.blob());
+      if (win) win.location.href = blobUrl; else window.open(blobUrl, '_blank');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
+    } catch (err) {
+      win?.close();
+      alert(err.message || 'Could not open the attachment');
+    }
   };
 
   return (

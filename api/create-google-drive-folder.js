@@ -1,5 +1,6 @@
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
+import { withUser } from './lib/api-auth.js';
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -178,7 +179,7 @@ export async function driveUploadFile(accessToken, { parentFolderId, filename, b
   return { id: putData.id, webViewLink: putData.webViewLink, name: putData.name };
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
@@ -306,3 +307,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: error.message });
   }
 }
+
+export default withUser(handler, { claim: req => ({ email: req.body?.user_id }) });

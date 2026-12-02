@@ -9,6 +9,7 @@ export const config = { maxDuration: 300 };
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import fetch from 'node-fetch';
+import { withUser, userOwnsProject } from './lib/api-auth.js';
 
 function getSupabase() {
   return createClient(
@@ -136,7 +137,7 @@ ${chatText}`;
   return cleanOutput(payload.content?.[0]?.text || 'No findings returned.');
 }
 
-export default async function handler(req, res) {
+async function handler(req, res, auth) {
   const sb = getSupabase();
 
   // ── GET — poll for job result ─────────────────────────────────────────
@@ -151,6 +152,8 @@ export default async function handler(req, res) {
       .single();
 
     if (error || !data) return res.status(404).json({ error: 'Job not found' });
+    const { data: jobRow } = await sb.from('case_review_jobs').select('project_id').eq('id', job_id).maybeSingle();
+    if (!(await userOwnsProject(auth, jobRow?.project_id))) return res.status(404).json({ error: 'Job not found' });
     return res.status(200).json(data);
   }
 
@@ -191,3 +194,6 @@ export default async function handler(req, res) {
 
   return res.status(405).json({ error: 'Method not allowed' });
 }
+
+// Signed-in subscribers only; POST must name one of their own projects, GET must be one of their own jobs.
+export default withUser(handler, { allowInternal: true, project: req => (req.method === 'POST' ? (req.body?.project_id || undefined) : undefined) });

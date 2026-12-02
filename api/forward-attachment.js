@@ -13,6 +13,7 @@ import { getValidMicrosoftToken } from './onedrive-helper.js';
 import { loadAttachmentBuffer } from './lib/attachment-source.js';
 import { getProviderContext } from './lib/provider-context.js';
 import { getGoogleToken } from './lib/google-auth.js';
+import { withUser, ownedAttachmentIds } from './lib/api-auth.js';
 
 // base64 inflates by a third; stay safely under the 4.5 MB response limit.
 export const MAX_FORWARD_BYTES = 3 * 1024 * 1024;
@@ -25,7 +26,7 @@ function getSupabase() {
   );
 }
 
-export default async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   try {
     const { user_id, user_uuid, attachment_id } = req.body || {};
@@ -36,6 +37,9 @@ export default async function handler(req, res) {
     const token = ctx.mail === 'gmail' ? null : await getValidMicrosoftToken(user_id);
     const gmailToken = ctx.mail === 'gmail' ? await getGoogleToken(sb, ctx.integ, 'gmail') : null;
     if (!token && !gmailToken) return res.status(401).json({ error: 'Your email account is not connected or needs reconnecting.' });
+
+    const mine = await ownedAttachmentIds(auth, [attachment_id], sb);
+    if (!mine.has(String(attachment_id))) return res.status(404).json({ error: 'Attachment not found' });
 
     const { data: att, error } = await sb
       .from('email_attachments')
@@ -63,3 +67,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+
+export default withUser(handler, { allowInternal: false, claim: req => ({ email: req.body?.user_id, uuid: req.body?.user_uuid }) });

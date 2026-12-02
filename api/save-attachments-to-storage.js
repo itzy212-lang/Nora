@@ -12,10 +12,11 @@ import { getProviderContext } from './lib/provider-context.js';
 import { getStorageAdapter } from './lib/storage-adapter.js';
 import { getGoogleToken } from './lib/google-auth.js';
 import { loadAttachmentBuffer } from './lib/attachment-source.js';
+import { withUser, ownedAttachmentIds } from './lib/api-auth.js';
 
 const sbClient = () => createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
 
-export default async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   try {
     const { user_id, user_uuid, folder_id, attachment_ids } = req.body || {};
@@ -30,11 +31,13 @@ export default async function handler(req, res) {
     const token = await getValidMicrosoftToken(user_id).catch(() => null);
     const gmailToken = ctx.mail === 'gmail' ? await getGoogleToken(sb, ctx.integ, 'gmail') : null;
 
-    const { data: atts, error } = await sb
+    const mine = await ownedAttachmentIds(auth, attachment_ids, sb);
+    const { data: atts0, error } = await sb
       .from('email_attachments')
       .select('id, filename, content_type, storage_path, email_external_id, attachment_external_id')
-      .in('id', attachment_ids);
+      .in('id', attachment_ids.filter(id => mine.has(String(id))));
     if (error) throw new Error(error.message);
+    const atts = atts0;
 
     const results = [];
     for (const id of attachment_ids) {
@@ -57,3 +60,5 @@ export default async function handler(req, res) {
     return res.status(err.status || 500).json({ error: err.message });
   }
 }
+
+export default withUser(handler, { claim: req => ({ email: req.body?.user_id, uuid: req.body?.user_uuid }) });

@@ -5,6 +5,7 @@ import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { getProviderContext } from './lib/provider-context.js';
 import { getStorageAdapter } from './lib/storage-adapter.js';
+import { requireUser, requireSelf, identity } from './lib/api-auth.js';
 
 export const MAX_FILE_BYTES = 3 * 1024 * 1024;
 const sbClient = () => createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
@@ -12,9 +13,13 @@ const sbClient = () => createClient(process.env.SUPABASE_URL, process.env.SUPABA
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   try {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
     const { user_id, user_uuid, item_id, offset } = req.body || {};
-    if ((!user_id && !user_uuid) || !item_id) return res.status(400).json({ error: 'user_id and item_id are required' });
-    const ctx = await getProviderContext({ sb: sbClient(), userEmail: user_id, userUuid: user_uuid });
+    if (!item_id) return res.status(400).json({ error: 'item_id is required' });
+    if (!requireSelf(auth, res, { email: user_id, uuid: user_uuid })) return;
+    const who = identity(auth, { email: user_id, uuid: user_uuid });
+    const ctx = await getProviderContext({ sb: sbClient(), userEmail: who.userEmail, userUuid: who.userUuid });
     const storage = await getStorageAdapter(ctx);
     const f = await storage.download(item_id);
     if (offset !== undefined) {

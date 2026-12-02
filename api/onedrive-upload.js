@@ -1,5 +1,6 @@
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
+import { withUser } from './lib/api-auth.js';
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -46,7 +47,7 @@ async function getValidToken(userId) {
   return account.access_token;
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -155,3 +156,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message || String(err) });
   }
 }
+
+export default withUser(handler, { claim: req => ({ email: req.body?.user_id }) });
