@@ -26,10 +26,7 @@ export default async function handler(req, res) {
 
     const tokenData = await tokenRes.json();
 
-    await supabase.from('oauth_debug').insert({
-      event: 'token_response',
-      response_data: tokenData,
-    });
+    // (2 Dec 2026) The full token response used to be written to oauth_debug here. Never store credentials in a debug table.
 
     if (!tokenRes.ok || !tokenData.access_token) {
       throw new Error(tokenData.error_description || tokenData.error || 'Token exchange failed');

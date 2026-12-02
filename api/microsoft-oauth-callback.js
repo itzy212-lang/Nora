@@ -13,6 +13,7 @@
 // notifies the opener window and closes itself — completing the
 // popup flow.
 
+import { verifyOAuthState } from './lib/oauth-state.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -51,7 +52,12 @@ export default async function handler(req, res) {
   // state carries the signed-in Nora user's own identifier (their
   // email) through the OAuth round-trip — this is the standard way
   // to preserve context across a redirect Microsoft controls.
-  const noraUserId = state;
+  // The state is a server-signed, short-lived token for the signed-in user (api/oauth-state.js); a made-up or
+  // replayed state is refused, so nobody can attach their mailbox to someone else's account.
+  const noraUserId = verifyOAuthState(state);
+  if (!noraUserId) {
+    return htmlResponse(res, { success: false, message: 'This connection link has expired. Please close this window and press Connect again.' });
+  }
 
   const CLIENT_ID = process.env.MICROSOFT_CLIENT_ID;
   const CLIENT_SECRET = process.env.MICROSOFT_CLIENT_SECRET;

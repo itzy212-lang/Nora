@@ -434,7 +434,7 @@ async function safeSelect(table, select, buildQuery) {
   }
 }
 
-async function resolveProjectFromPrompt(prompt) {
+async function resolveProjectFromPrompt(prompt, userId) {
   const sb = getSupabase();
   if (!sb || !prompt) return null;
 
@@ -442,13 +442,15 @@ async function resolveProjectFromPrompt(prompt) {
     .replace(/project/gi, '')
     .replace(/open/gi, '')
     .replace(/load/gi, '')
+    .replace(/[,()%*\\]/g, ' ') // these would change the meaning of the filter below
     .trim();
 
-  if (search.length < 3) return null;
+  if (search.length < 3 || !userId) return null;
 
   const { data, error } = await sb
     .from('projects')
     .select('*')
+    .eq('user_id', userId) // only the signed-in user's own projects (this used to search everyone's)
     .or([
       `ref.ilike.%${search}%`,
       `bo_premise_address.ilike.%${search}%`,
@@ -2866,8 +2868,16 @@ export default async function handler(req, res) {
 
     let projectId = inferProjectId(body);
 
-    const resolvedProject = !projectId ? await resolveProjectFromPrompt(body.prompt) : null;
+    const resolvedProject = !projectId ? await resolveProjectFromPrompt(body.prompt, verifiedUserId) : null;
     if (resolvedProject?.id) projectId = resolvedProject.id;
+
+    // A project id from the browser must belong to the signed-in user (404 hides whether it exists).
+    if (projectId) {
+      const { data: ownRow } = await getSupabase().from('projects').select('user_id').eq('id', projectId).maybeSingle();
+      if (ownRow && String(ownRow.user_id).toLowerCase() !== String(verifiedUserId).toLowerCase()) {
+        return res.status(404).json({ error: 'Project not found' });
+      }
+    }
 
     // Use verified UUID exclusively — body.userId retained only for non-auth session scoping
     const userId = verifiedUserId;

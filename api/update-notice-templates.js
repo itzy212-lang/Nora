@@ -1,6 +1,6 @@
 // api/update-notice-templates.js
 // One-time admin endpoint: reads fixed notice templates from GitHub and updates DB
-// Call once with GET /api/update-notice-templates?secret=<ADMIN_SECRET>
+// Call once with the header x-admin-secret: <ADMIN_SECRET> (never in the URL: URLs are logged)
 
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
@@ -27,7 +27,7 @@ function getServerClient() {
 
 export default async function handler(req, res) {
   // Simple secret check
-  const secret = req.query.secret || req.headers['x-admin-secret'];
+  const secret = req.headers['x-admin-secret']; // header only: a secret in the URL ends up in request logs
   if (!secret || secret !== process.env.ADMIN_SECRET) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
