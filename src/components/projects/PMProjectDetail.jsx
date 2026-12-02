@@ -3865,7 +3865,7 @@ Proceed?`
   <div class="validity">This quote is valid for 14 days.</div>
 </div>
 
-<div class="company-reg">${esc(firm?.footer_text || 'Square One Consulting is a trading division of Itzik Ltd | Registered in England & Wales')}</div>
+<div class="company-reg">${esc(firm?.footer_text || '')}</div>
 
 </body>
 </html>`;

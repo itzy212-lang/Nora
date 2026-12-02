@@ -1,5 +1,5 @@
 // api/soc-regression-test.js
-// Protected isolated regression harness for the 17 Park Avenue transcript.
+// Protected isolated regression harness for the reference transcript.
 // POST only. Secret required in x-regression-key header. No default secret.
 // Reads transcript from fixture session (read-only), runs in an isolated
 // temporary session, cleans up, and returns full audit output.
@@ -19,7 +19,7 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-// The 17 Park Avenue fixture session — used as IMMUTABLE SOURCE only.
+// The reference fixture session — used as IMMUTABLE SOURCE only.
 const FIXTURE_SESSION_ID = 'addc4c06-5224-4141-9dea-214cd3af53b1';
 
 export default async function handler(req, res) {
@@ -31,6 +31,10 @@ export default async function handler(req, res) {
   const expected = process.env.REGRESSION_TEST_KEY;
   if (!expected) return res.status(500).json({ error: 'REGRESSION_TEST_KEY not configured on server' });
   if (!secret || secret !== expected) return res.status(404).end(); // 404, not 403 — don't confirm existence
+
+  // The account the temporary session is filed under: set explicitly, never a built-in address.
+  const testUserId = process.env.REGRESSION_TEST_USER_ID;
+  if (!testUserId) return res.status(500).json({ error: 'REGRESSION_TEST_USER_ID not configured on server' });
 
   const OPENAI_KEY = process.env.OPENAI_API_KEY;
   if (!OPENAI_KEY) return res.status(500).json({ error: 'Missing OPENAI_API_KEY' });
@@ -58,7 +62,7 @@ export default async function handler(req, res) {
     const { data: tempSession, error: sessionErr } = await supabase
       .from('ai_sessions')
       .insert({
-        user_id: 'itzy212@gmail.com',
+        user_id: testUserId,
         title: `REGRESSION_TEST_${Date.now()}`,
         auto_title: `REGRESSION_TEST_${Date.now()}`,
         surface: 'soc',
@@ -89,8 +93,8 @@ export default async function handler(req, res) {
     // ── 4. Build raw notes text ────────────────────────────────────────────
     const rawNotes = sourceNotes.map((n, i) => `[${i + 1}] ${n.content}`).join('\n\n');
     const projectMeta = {
-      bo_address: '15 Park Avenue, London N3 2EJ',
-      ao_address: '17 Park Avenue, London N3 2EJ',
+      bo_address: '1 Example Road, London AB1 2CD',
+      ao_address: '3 Example Road, London AB1 2CD',
       inspection_date: new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
       proposed_works: 'Rear extension and associated works',
     };

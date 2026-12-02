@@ -6,6 +6,7 @@ import IntegrationsSettings from '../settings/IntegrationsSettings';
 import AutomationsSettings from '../settings/AutomationsSettings';
 import { clearEmailCache, clearReconciledCacheMarker } from '../../utils/emailCache';
 import { unregisterPushNotifications } from '../../hooks/usePushNotifications';
+import useMyPlan from '../../utils/useMyPlan';
 
 const TABS = ['Firm', 'Templates', 'Placeholders', 'Email', 'Automations', 'Invoice', 'Account', 'Integrations', 'AI', 'Nora'];
 
@@ -729,7 +730,8 @@ function AccountTab() {
   // soon", until the user's own account is what's logged in. Stored
   // directly on the account itself (Supabase user metadata), not a
   // separate table — reading and writing it is a normal auth call.
-  const isOwner = currentUser?.email === 'help@sq1consulting.co.uk';
+  // Administrator status comes from the account's plan (granted server-side), not from a fixed address.
+  const isOwner = useMyPlan()?.is_admin === true;
   const [enabledTypes, setEnabledTypes] = useState(
     currentUser?.user_metadata?.enabled_project_types || ['party_wall']
   );
@@ -1052,6 +1054,9 @@ function BusinessHoursSection({ settings, save }) {
 }
 
 function NoraTab() {
+  // Automatic responses are granted per subscriber by the administrator; the switches below only appear once granted.
+  const myPlan = useMyPlan();
+  const autoResponseAllowed = myPlan?.auto_response_authorised === true;
   const [settings, setSettings] = React.useState(null);
   const [saving, setSaving] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
@@ -1134,8 +1139,17 @@ function NoraTab() {
         Control how Nora behaves across the app. Changes take effect immediately.
       </div>
 
-      {row('Auto-send emails', 'Nora sends drafted emails automatically without asking for review first', 'nora_auto_send')}
-      {row('Auto-draft responses', 'Nora automatically drafts a reply when an email arrives that needs a response', 'nora_auto_draft')}
+      {autoResponseAllowed ? (
+        <>
+          {row('Auto-draft responses', 'Nora automatically drafts a reply when an email arrives that needs a response. Switch off to stop all automatic responses.', 'nora_auto_draft')}
+          {row('Auto-send emails', 'Nora sends those replies automatically without asking for review first (needs auto-draft on)', 'nora_auto_send')}
+        </>
+      ) : (
+        <div style={{ padding: '14px 16px', background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 10 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Automatic email responses</div>
+          <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>Not enabled for your account. They are switched on by the administrator; once they are, you choose here whether to use them.</div>
+        </div>
+      )}
       {row('Use built-in notice templates', 'Use SQ1 master templates for notices and awards rather than custom uploads', 'nora_use_templates')}
 
       {/* Personality selector */}

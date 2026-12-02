@@ -1,6 +1,14 @@
 import { useState, useRef } from 'react';
 import NoraTyping from '../shared/NoraTyping';
 import { AWARD_REVIEW_SYSTEM_PROMPT } from '../../data/masterAward';
+import { getFirmIdentity } from '../../utils/firmIdentity';
+
+// The reviewing surveyor is the signed-in subscriber (their own firm settings), never a fixed person.
+const surveyorLabel = () => {
+  const { surveyorName, qualifications, firmName } = getFirmIdentity();
+  return [[surveyorName, qualifications].filter(Boolean).join(' '), firmName && `of ${firmName}`].filter(Boolean).join(' ') || 'a party wall surveyor';
+};
+const surveyorPossessive = () => (getFirmIdentity().surveyorName.split(/\s+/)[0] || 'the surveyor') + "'s";
 
 const card = (extra = {}) => ({
   background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 16, ...extra,
@@ -55,7 +63,7 @@ export default function AwardReview() {
       const base64_1 = await fileToBase64(doc1);
       const base64_2 = doc2 ? await fileToBase64(doc2) : null;
 
-      const systemPrompt = `You are Ely, a party wall surveying expert assistant to Itzik Darel MIPWS ACIArb of Square One Consulting. You have deep knowledge of the Party Wall etc. Act 1996, award drafting, and best practice. You review awards with the eye of an experienced practitioner -- precise, direct, and focused on what actually matters legally and practically. Always use British English spelling and terminology throughout.
+      const systemPrompt = `You are Ely, a party wall surveying expert assistant to ${surveyorLabel()}. You have deep knowledge of the Party Wall etc. Act 1996, award drafting, and best practice. You review awards with the eye of an experienced practitioner -- precise, direct, and focused on what actually matters legally and practically. Always use British English spelling and terminology throughout.
 
 ${AWARD_REVIEW_SYSTEM_PROMPT}`;
 
@@ -96,9 +104,9 @@ ${AWARD_REVIEW_SYSTEM_PROMPT}`;
     setChatLoading(true);
     setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
     try {
-      const systemPrompt = `You are Ely, a party wall surveying expert assistant to Itzik Darel MIPWS ACIArb of Square One Consulting. You are collaborating on a party wall award review. Always use British English spelling and terminology throughout.
+      const systemPrompt = `You are Ely, a party wall surveying expert assistant to ${surveyorLabel()}. You are collaborating on a party wall award review. Always use British English spelling and terminology throughout.
 
-${mode === 'benchmark' ? `MASTER TEMPLATE AWARD (Itzik's standard):
+${mode === 'benchmark' ? `MASTER TEMPLATE AWARD (${surveyorPossessive()} standard):
 ${docText1 ? '[Document text was extracted and reviewed]' : ''}
 
 REVIEWED AWARD: [as per initial review]` : `TWO DRAFTS BEING COMPARED: [as per initial review]`}
@@ -106,7 +114,7 @@ REVIEWED AWARD: [as per initial review]` : `TWO DRAFTS BEING COMPARED: [as per i
 You are now in a collaborative chat. The user may ask you to:
 - Draft specific clauses or additions
 - Discard or de-prioritise certain review points
-- Rewrite clauses in Itzik's style
+- Rewrite clauses in ${surveyorPossessive()} style
 - Produce a final clean list of amendments
 - Answer questions about the Act or award drafting
 

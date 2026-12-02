@@ -201,11 +201,12 @@ async function loadBrains() {
   return Object.fromEntries((data || []).map(r => [r.name, r]));
 }
 
-async function loadUserBrain() {
+async function loadUserBrain(userId) {
+  if (!userId) return null;
   const { data } = await sb()
     .from('user_brain')
     .select('brain_content')
-    .eq('user_id', '3bd1f331-e8ce-477a-8a5d-c5dcdd901434')
+    .eq('user_id', userId)
     .single();
   return data?.brain_content || null;
 }
@@ -341,7 +342,7 @@ async function callGPT(systemPrompt, userPrompt, label) {
   };
 }
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -354,7 +355,7 @@ async function handler(req, res) {
   try {
     const [brains, userBrain, projectData, examples] = await Promise.all([
       loadBrains(),
-      loadUserBrain(),
+      loadUserBrain(auth?.userId),
       project_id ? loadProjectData(project_id) : Promise.resolve({ facts: '', emailsText: '', project: null }),
       loadDraftingExamples(),
     ]);

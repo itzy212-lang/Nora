@@ -49,8 +49,11 @@ export default async function handler(req, res) {
       pdf_bucket: bucket, pdf_path: path, original_pdf_sha256: digest, original_pdf_bytes: bytes.length
     });
     if (insertError) throw insertError;
+    // Each subscriber's own verified response domain (firm settings); the shared app domain until they have one.
+    const { data: settings } = await sb.from('firm_settings').select('notice_response_domain,notice_response_domain_verified').eq('user_id', user.id).maybeSingle();
+    const domain = settings?.notice_response_domain_verified && /^[a-z0-9.-]+$/.test(settings.notice_response_domain || '') ? settings.notice_response_domain : 'nora-d9wy.vercel.app';
     return json(res, 201, {
-      url: 'https://notices.sq1consulting.co.uk/respond/#' + token,
+      url: 'https://' + domain + '/respond/#' + token,
       noticeId, pdfSha256: digest
     });
   } catch (e) {

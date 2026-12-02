@@ -21,5 +21,5 @@ export default async function handler(req, res) {
   const row = await loadPlan(supabase, user.id);
   const d = describeAccess(row);
   const extras = await extrasBalance(supabase, user.id);
-  return res.status(200).json({ ...d, is_admin: !!row?.is_admin, wallet_pence: Math.max(0, extras.balance_pence) });
+  return res.status(200).json({ ...d, is_admin: !!row?.is_admin, auto_response_authorised: row?.auto_response_authorised === true, wallet_pence: Math.max(0, extras.balance_pence) });
 }

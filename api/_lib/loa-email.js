@@ -3,11 +3,15 @@ import { sendNoticeEmail } from './notice-response-mail.js';
 
 import { buildFirmSignatureHTML } from '../../src/utils/emailSignature.js';
 import { escapeHtml } from '../../src/utils/formatters.js';
+import { identityFromFirm, onBehalfLine } from '../lib/surveyor-identity.js';
 export function renderNoraEmail(text,firm){
  if(!firm)throw Error('Configured firm signature unavailable');
  const inlineImages=[];
  const signature=buildFirmSignatureHTML(firm);
- const html=escapeHtml(String(text||'').trim().replace(/(?:\n\s*)*Kind regards,?\s*\n\s*Nora(?:\s+on behalf of Itzik Darel|\s*\n\s*On behalf of Itzik Darel|\s*\n\s*Square One Consulting)?(?:\s*\n\s*help@sq1consulting\.co\.uk)?\s*$/i,'').trim()+'\n\nKind regards,\nNora\nOn behalf of Itzik Darel').replace(/\n/g,'<br>')+'<br><br>'+signature;
+ // The sign-off names this subscriber's own surveyor (firm settings), never a fixed person. Any existing Nora sign-off
+ // in the text (whoever it names) is replaced so it appears once.
+ const onBehalf=onBehalfLine(identityFromFirm(firm));
+ const html=escapeHtml(String(text||'').trim().replace(/(?:\n\s*)*Kind regards,?\s*\n\s*Nora(?:[ \t]+on behalf of [^\n]+|\s*\n\s*On behalf of [^\n]+|\s*\n\s*[^\n@]+)?(?:\s*\n\s*[^\s@]+@[^\s@\n]+)?\s*$/i,'').trim()+'\n\nKind regards,\nNora\n'+onBehalf).replace(/\n/g,'<br>')+'<br><br>'+signature;
  return {html,inlineImages};
 }
 export async function configuredNoraEmail(sb,userId,text){

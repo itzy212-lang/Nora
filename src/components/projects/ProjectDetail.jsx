@@ -21,6 +21,7 @@ import { buildNoticePlaceholders } from '../../utils/buildNoticePlaceholders';
 import { buildAwardPlaceholders } from '../../utils/buildAwardPlaceholders';
 import sb from '../../supabaseClient';
 import { getCurrentUserEmail } from '../../utils/getCurrentUserEmail';
+import { getFirmIdentity } from '../../utils/firmIdentity';
 import { createAOFolder, uploadDocument } from '../../utils/providers';
 import PizZip from 'pizzip';
 import ChatInputBar from '../shared/ChatInputBar';
@@ -4354,8 +4355,8 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
       AO_SURVEYOR_FIRM: survFirm,
       AO_SURVEYOR_EMAIL: ao?.surv_email || ao?.surveyorEmail || '',
       AO_SURVEYOR_PHONE: ao?.surv_phone || ao?.surveyorPhone || '',
-      SURVEYOR_NAME: project?.surveyor_name || 'Itzik Darel',
-      SURVEYOR_FIRM: project?.surveyor_firm || 'Square One Consulting',
+      SURVEYOR_NAME: project?.surveyor_name || getFirmIdentity().surveyorName,
+      SURVEYOR_FIRM: project?.surveyor_firm || getFirmIdentity().firmName,
       SOC_DATE: (() => {
         const socD = ao?.soc_agreed_date || ao?.soc_date || ao?.socDate || ao?.socAgreedDate || '';
         if (!socD) return '';

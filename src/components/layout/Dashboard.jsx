@@ -1,4 +1,5 @@
 import { aoNoNoticeDays } from '../../utils/aoAttention';
+import { getFirmIdentity } from '../../utils/firmIdentity';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../../state/appStore';
 import sb from '../../supabaseClient';
@@ -277,7 +278,8 @@ export default function Dashboard({ onNavigate, onOpenProject }) {
 
     const emailSummary = `${unreadCount} unread, ${flaggedCount} flagged, ${attentionEmails.length} needing attention`;
 
-    const prompt = `Briefing for Itzik - ${today}.
+    const firstName = getFirmIdentity().surveyorName.split(/\s+/)[0] || 'there';
+    const prompt = `Briefing for ${firstName} - ${today}.
 
 Active projects (${activeProjects}): ${projSummary || 'none'}.
 Needs attention: ${needsAttention} project AOs with urgent status.
@@ -286,7 +288,7 @@ Email inbox: ${emailSummary}.
 Unpaid invoices: £${unpaidInvoices.toLocaleString('en-GB', { maximumFractionDigits: 0 })}.
 Active leads: ${activeLeads.length}.
 
-Give Itzik a concise briefing in 2-3 sentences. Start with "${greeting}, Itzik." UK English. No bullet points. No AI phrases. Focus on what needs attention. Be direct and practical like a trusted colleague.`;
+Give ${firstName} a concise briefing in 2-3 sentences. Start with "${greeting}, ${firstName}." UK English. No bullet points. No AI phrases. Focus on what needs attention. Be direct and practical like a trusted colleague.`;
 
     try {
       const { data: { session: _dashSession } } = await (sb?.auth.getSession() || Promise.resolve({ data: { session: null } }));

@@ -872,7 +872,7 @@ function ReplyOverlay({ email, mode, threadEmails, onSend, onClose, prefillBody,
         // Build CC list from all recipients — exclude sender and own email only
         // Fixed 2026-09-17: previously a hardcoded list of three
         // addresses (help@sq1consulting.co.uk, itzik@sq1consulting.co.uk,
-        // itzy212@gmail.com) — same class of bug as the
+        // the owner's personal Gmail account) — same class of bug as the
         // SOC/OneDrive/useEly fixes. For any other user, none of
         // their own addresses were ever excluded from reply-all CC,
         // so they'd end up CC'ing themselves. Now uses the actual

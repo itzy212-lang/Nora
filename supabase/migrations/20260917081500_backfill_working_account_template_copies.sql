@@ -13,7 +13,7 @@
 -- separate private copy to fall back to. This copies every current
 -- system-default template into a private row owned by
 -- help@sq1consulting.co.uk (their confirmed working account — the
--- test account used elsewhere this session, itzy212@gmail.com, is a
+-- test account used elsewhere this session, the owner's personal Gmail account, is a
 -- separate account and was NOT given a copy), so their own document
 -- generation is unaffected once the system defaults are later
 -- replaced with de-branded versions.

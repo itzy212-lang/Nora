@@ -10,7 +10,7 @@
 // user. Each signer is chased once (loa_signers.chased_at).
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
-import { loaToken, loaTokenHash, loaSignerToken } from './_lib/loa-signing.js';
+import { loaToken, loaTokenHash, loaSignerToken, loaSignerTokenCandidates } from './_lib/loa-signing.js';
 import { sendLOAEmail } from './_lib/loa-email.js';
 
 export const config = { maxDuration: 120 };
@@ -52,7 +52,7 @@ export async function runLoaChase(sb, { now = new Date(), send = sendLOAEmail } 
     // Resend the very same link as the original email whenever it can be worked
     // out (every LOA created from now on). Links made before that were random and
     // are only stored as a hash, so those few get a fresh link that replaces the old.
-    let token = loaSignerToken(s.id);
+    let token = loaSignerTokenCandidates(s.id).find(c => loaTokenHash(c) === s.token_hash) || loaSignerToken(s.id);
     const replaced = !s.token_hash || loaTokenHash(token) !== s.token_hash;
     try {
       if (replaced) {

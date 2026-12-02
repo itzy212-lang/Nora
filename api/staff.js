@@ -24,6 +24,7 @@
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { describeAccess } from './lib/entitlements.js';
+import { sealSecret, openSecretInfo } from './lib/staff-secret-vault.js';
 import { extrasBalance } from './lib/extras.js';
 import { applyAdminAction } from './lib/admin-actions.js';
 import { buildStatements, subscriptionNetPence, subscriptionPeriods, vatOn } from './lib/billing-view.js';
@@ -60,7 +61,8 @@ async function login(req, res) {
   const { data: staff } = await supabase.from('nora_staff').select('*').eq('email', email).maybeSingle();
   if (!staff || !staff.active || !staff.totp_confirmed || !staff.totp_secret) return fail();
   if (staff.locked_until && Date.parse(staff.locked_until) > Date.now()) return res.status(429).json({ error: `Too many attempts. Try again in ${LOCK_MINUTES} minutes.` });
-  const step = verifyTotp(staff.totp_secret, code);
+  const opened = openSecretInfo(staff.totp_secret);
+  const step = opened.secret ? verifyTotp(opened.secret, code) : null;
   if (step === null || step <= Number(staff.last_used_step || 0)) {
     const fails = (staff.failed_attempts || 0) + 1;
     await supabase.from('nora_staff').update(fails >= MAX_FAILS
@@ -69,7 +71,9 @@ async function login(req, res) {
     await audit(staff.id, 'login_failed');
     return fail();
   }
-  await supabase.from('nora_staff').update({ failed_attempts: 0, locked_until: null, last_used_step: step }).eq('id', staff.id);
+  // A plaintext (or old-key) secret is re-encrypted with the current key the first time its owner signs in after this change.
+  const upgrade = opened.current ? {} : { totp_secret: sealSecret(opened.secret) };
+  await supabase.from('nora_staff').update({ failed_attempts: 0, locked_until: null, last_used_step: step, ...upgrade }).eq('id', staff.id);
   const token = newToken();
   await supabase.from('staff_sessions').insert({ staff_id: staff.id, token_hash: sha256(token), expires_at: new Date(Date.now() + SESSION_HOURS * 3600000).toISOString() });
   await audit(staff.id, 'login');
@@ -87,15 +91,16 @@ async function setupStaff(token) {
 async function setupInfo(req, res) {
   const staff = await setupStaff(req.query?.token);
   if (!staff) return res.status(404).json({ error: 'This set-up link has expired or was already used' });
-  let secret = staff.totp_secret;
-  if (!secret || staff.totp_confirmed) { secret = newSecret(); await supabase.from('nora_staff').update({ totp_secret: secret, totp_confirmed: false }).eq('id', staff.id); }
+  let secret = staff.totp_confirmed ? null : openSecretInfo(staff.totp_secret).secret;
+  if (!secret) { secret = newSecret(); await supabase.from('nora_staff').update({ totp_secret: sealSecret(secret), totp_confirmed: false }).eq('id', staff.id); }
   return res.status(200).json({ email: staff.email, secret, uri: otpauthUri(staff.email, secret) });
 }
 
 async function setupConfirm(req, res) {
   const staff = await setupStaff(req.body?.token);
   if (!staff || !staff.totp_secret) return res.status(404).json({ error: 'This set-up link has expired or was already used' });
-  const step = verifyTotp(staff.totp_secret, String(req.body?.code || '').trim());
+  const plain = openSecretInfo(staff.totp_secret).secret;
+  const step = plain ? verifyTotp(plain, String(req.body?.code || '').trim()) : null;
   if (step === null) return res.status(400).json({ error: 'That code did not match. Check the code in your authenticator app and try again.' });
   await supabase.from('nora_staff').update({ totp_confirmed: true, last_used_step: step, setup_token_hash: null, setup_expires_at: null }).eq('id', staff.id);
   await audit(staff.id, 'enrolled');

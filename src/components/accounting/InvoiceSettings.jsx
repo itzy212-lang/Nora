@@ -205,7 +205,7 @@ export default function InvoiceSettings() {
             <input
               style={s.input}
               value={settings.account_name}
-              placeholder="e.g. Itzik Ltd"
+              placeholder="e.g. Your Company Ltd"
               onChange={e => setField('account_name', e.target.value)}
             />
           </div>
@@ -225,7 +225,7 @@ export default function InvoiceSettings() {
             <input
               style={s.input}
               value={settings.sort_code}
-              placeholder="e.g. 04-03-33"
+              placeholder="e.g. 00-00-00"
               onChange={e => setField('sort_code', e.target.value)}
             />
           </div>
@@ -235,7 +235,7 @@ export default function InvoiceSettings() {
             <input
               style={s.input}
               value={settings.account_number}
-              placeholder="e.g. 67644868"
+              placeholder="e.g. 00000000"
               onChange={e => setField('account_number', e.target.value)}
             />
           </div>

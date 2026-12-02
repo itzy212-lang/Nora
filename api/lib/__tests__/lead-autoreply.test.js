@@ -10,11 +10,11 @@ const wrap = (details) => `<html><head><style>body{font-size:16px}</style></head
 
 const mary = {
   sender_email: SENDER, subject: 'Sales lead from Local Surveyors Direct - Party Wall in EN5',
-  body: wrap('<p>Name: MRS MARY HELMORE</p><p>Email: maryh54321@gmail.com</p><p>Phone: 07852328591</p><p>Postcode: EN5 5QQ</p><p>Role: Property Owner</p><p>Information:</p>'),
+  body: wrap('<p>Name: MRS MARY HELMORE</p><p>Email: lead.one@example.com</p><p>Phone: 07852328591</p><p>Postcode: EN5 5QQ</p><p>Role: Property Owner</p><p>Information:</p>'),
 };
 const helen = {
   sender_email: SENDER, subject: 'Sales lead from Local Surveyors Direct - Party Wall in NW3',
-  body: wrap('<p>Name: Helen Vassilakas</p><p>Email: helen.vassilakas@icloud.com</p><p>Phone: 02074858157</p><p>Postcode: NW3 2YT</p><p>Role: Property Owner</p><p>Information: Boundary Wall Status</p>'),
+  body: wrap('<p>Name: Alex Example</p><p>Email: lead.two@example.com</p><p>Phone: 02070000000</p><p>Postcode: AB1 2CD</p><p>Role: Property Owner</p><p>Information: Boundary Wall Status</p>'),
 };
 
 const settings = normaliseSettings({
@@ -45,7 +45,7 @@ describe('reading the details', () => {
   it('reads the enquirer, not the surveyor shortlist that follows', () => {
     const l = parseLead(mary);
     expect(l.name).toBe('Mrs Mary Helmore');
-    expect(l.email).toBe('maryh54321@gmail.com');
+    expect(l.email).toBe('lead.one@example.com');
     expect(l.phone).toBe('07852328591');
     expect(l.postcode).toBe('EN5 5QQ');
     expect(l.role).toBe('Property Owner');
@@ -53,7 +53,7 @@ describe('reading the details', () => {
   });
   it('reads a short information line', () => {
     const l = parseLead(helen);
-    expect(l.email).toBe('helen.vassilakas@icloud.com');
+    expect(l.email).toBe('lead.two@example.com');
     expect(l.information).toBe('Boundary Wall Status');
   });
   it('tidies names and greets sensibly', () => {
@@ -61,7 +61,7 @@ describe('reading the details', () => {
     expect(tidyName('Anne McDonald')).toBe('Anne McDonald');
     expect(greetingName('Mrs Mary Helmore')).toBe('Mary');
     expect(greetingName('Mrs Helmore')).toBe('Mrs Helmore');
-    expect(greetingName('Helen Vassilakas')).toBe('Helen');
+    expect(greetingName("Alex Example")).toBe("Alex");
     expect(greetingName('')).toBe('there');
   });
 });
@@ -138,7 +138,7 @@ describe('reply wording', () => {
     expect(r.body).not.toContain('namely');
   });
   it('neighbour reply reassures, explains the next steps and has no prices', () => {
-    const r = composeReply('neighbour_works', { name: 'Helen Vassilakas' }, settings);
+    const r = composeReply('neighbour_works', { name: 'Alex Example' }, settings);
     expect(r.kind).toBe('no_pricing');
     expect(r.body).not.toMatch(/£/);
     expect(r.body).toContain('we have got your back');
@@ -149,7 +149,7 @@ describe('reply wording', () => {
     expect(r.body).toContain('preference on timing');
   });
   it('unclear reply is friendly, has no prices and does not assume a neighbour is doing works', () => {
-    const r = composeReply('unclear', { name: 'Helen Vassilakas' }, settings);
+    const r = composeReply('unclear', { name: 'Alex Example' }, settings);
     expect(r.body).not.toMatch(/£/);
     expect(r.body).not.toMatch(/neighbour/i);
     expect(r.body).toContain('Itzik Darel ACIArb MIPWS is an experienced party wall surveyor');
@@ -243,7 +243,7 @@ describe('the whole job', () => {
     const { db, sent, deps } = mk('send');
     await processLeadEmails(deps);
     expect(sent).toHaveLength(1);
-    expect(sent[0].toEmail).toBe('maryh54321@gmail.com');
+    expect(sent[0].toEmail).toBe('lead.one@example.com');
     expect(db.t.projects).toHaveLength(1);
     expect(db.t.projects[0]).toMatchObject({ stage: 'lead', bo_1_name: 'Mrs Mary Helmore', bo_phone: '07852328591' });
     expect(db.t.projects[0].ref).toMatch(/^SQ1-LD-2026-\d{4}$/);
@@ -258,7 +258,7 @@ describe('the whole job', () => {
     await processLeadEmails(deps);
     expect(sent).toHaveLength(1);
     expect(sent[0].toEmail).toBe('me@example.com');
-    expect(sent[0].subject).toBe('[TEST - would go to maryh54321@gmail.com] Your party wall enquiry');
+    expect(sent[0].subject).toBe('[TEST - would go to lead.one@example.com] Your party wall enquiry');
   });
   it('still saves the lead and diary entry when automatic sending is not allowed, but sends nothing', async () => {
     const { db, sent, deps } = mk('send');

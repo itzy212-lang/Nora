@@ -1,3 +1,5 @@
+import { getFirmIdentity } from './firmIdentity.js';
+
 function clean(value) {
   return value === undefined || value === null ? '' : String(value).trim();
 }
@@ -368,8 +370,8 @@ export function buildNoticePlaceholders(project = {}, ao = {}, options = {}) {
     PREMISE: aoPremise,
     PREMISE_ADDRESS: aoPremise,
     SERVICE_ADDRESS: aoServiceAddress,
-    SURVEYOR_NAME: clean(project.surveyor_name || project.user_name || 'Itzik Darel'),
-    SURVEYOR_FIRM: clean(project.surveyor_firm || 'Square One Consulting'),
+    SURVEYOR_NAME: clean(project.surveyor_name || project.user_name || getFirmIdentity().surveyorName),
+    SURVEYOR_FIRM: clean(project.surveyor_firm || getFirmIdentity().firmName),
     THIRD_SURVEYOR: clean(ao.third_surveyor_name || ao.thirdSurveyorName || ''),
     FURD_SURVEYOR: clean(ao.third_surveyor_name || ao.thirdSurveyorName || ''),
     THIRD_SURVEYOR_FIRM: clean(ao.third_surveyor_firm || ao.thirdSurveyorFirm || ''),

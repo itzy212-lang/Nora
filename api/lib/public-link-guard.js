@@ -8,6 +8,7 @@
 // Rate limiting is per serverless instance (see api-auth.js rateLimited); it stops guessing and loops from one source,
 // the Vercel firewall is the right tool for a distributed attack.
 import { createClient } from '@supabase/supabase-js';
+import { createHash } from 'node:crypto';
 import { rateLimited } from './api-auth.js';
 
 export const NOTICE_LINK_DAYS = 120;
@@ -34,7 +35,9 @@ async function persistentLimited(key, limit, windowMs) {
  *  Async: callers must `await` it. */
 export async function throttled(req, res, bucket, { perIp = 60, perToken = 0, token = '', windowMs = 10 * 60000 } = {}) {
   const ipKey = `${bucket}:ip:${clientIp(req)}`;
-  const tokKey = perToken && token ? `${bucket}:tok:${String(token).slice(0, 12)}` : '';
+  // Keyed on a hash of the whole value (a token or an email), so two different values never share a counter and the raw
+  // value is never stored in the rate-limit table.
+  const tokKey = perToken && token ? `${bucket}:tok:${createHash('sha256').update(String(token)).digest('hex').slice(0, 24)}` : '';
   const hit = rateLimited(ipKey, perIp, windowMs) || (tokKey && rateLimited(tokKey, perToken, windowMs))
     || (await persistentLimited(ipKey, perIp, windowMs)) || (tokKey && (await persistentLimited(tokKey, perToken, windowMs)));
   if (hit) { res.setHeader('Retry-After', '60'); res.status(429).json({ error: 'Too many requests. Please wait a few minutes and try again.' }); return true; }

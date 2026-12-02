@@ -48,7 +48,7 @@ async function listUsers() {
       user_id: u.id, email: u.email, created_at: u.created_at, last_sign_in_at: u.last_sign_in_at,
       status: row?.status || null, addons: row?.addons || [], complimentary_addons: row?.complimentary_addons ?? null,
       complimentary_until: row?.complimentary_until || null, complimentary_note: row?.complimentary_note || '',
-      trial_ends_at: row?.trial_ends_at || null, locked_reason: row?.locked_reason || '', is_admin: !!row?.is_admin,
+      trial_ends_at: row?.trial_ends_at || null, locked_reason: row?.locked_reason || '', is_admin: !!row?.is_admin, auto_response_authorised: row?.auto_response_authorised === true,
       access: describeAccess(row),
       upgrade_requests: requestsById.get(u.id) || [],
       wallet_pence: balances.get(u.id)?.balance_pence ?? 0,

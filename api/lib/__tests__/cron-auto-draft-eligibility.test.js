@@ -9,13 +9,6 @@ import {
   computeSameDayBackAndForth,
   computeSilenceFallback,
   findSameAppointmentMatch,
-  pickJitenJokeLine,
-  JITTEN_EMAIL,
-  JITTEN_JOKE_LINES,
-  JITTEN_JOKE_ENABLED,
-  JITTEN_ONE_OFF_ENABLED,
-  JITTEN_ONE_OFF_LINE,
-  JITTEN_ONE_OFF_MARKER,
 } from '../../cron-auto-draft.js';
 
 // Minimal chainable mock of the subset of the Supabase query builder
@@ -234,31 +227,6 @@ describe('computeSilenceFallback — two-hour threshold for an active same-day t
   });
 });
 
-describe('pickJitenJokeLine', () => {
-  it('always returns one of the approved joke lines', () => {
-    for (const seed of ['a', 'email-id-123', 'another-id', '', 'z']) {
-      expect(JITTEN_JOKE_LINES).toContain(pickJitenJokeLine(seed));
-    }
-  });
-
-  it('is deterministic for the same seed', () => {
-    expect(pickJitenJokeLine('same-email-id')).toBe(pickJitenJokeLine('same-email-id'));
-  });
-
-  it('JITTEN_EMAIL is the expected contact', () => {
-    expect(JITTEN_EMAIL).toBe('jiten@jpw-arc.co.uk');
-  });
-
-  it('none of the ongoing joke lines claim a long-running history', () => {
-    // On request, 2026-09-28: "it's not been years, it's just a
-    // recent thing" - regression guard against that phrasing
-    // creeping back in.
-    for (const line of JITTEN_JOKE_LINES) {
-      expect(line.toLowerCase()).not.toMatch(/over the years/);
-    }
-  });
-});
-
 describe('findSameAppointmentMatch', () => {
   // Reported 2026-09-29: Nora told the occupant of that day's SOC
   // property "he has site appointments booked this morning", which
@@ -444,23 +412,6 @@ describe('computeSendEligibility - SOC same-property phrasing', () => {
   });
 });
 
-describe('Jiten one-off - current configuration', () => {
-  it('the ongoing varying joke is paused while the one-off is live', () => {
-    expect(JITTEN_JOKE_ENABLED).toBe(false);
-  });
-
-  it('the one-off is enabled and has the exact requested wording', () => {
-    expect(JITTEN_ONE_OFF_ENABLED).toBe(true);
-    expect(JITTEN_ONE_OFF_LINE).toBe(
-      "A little birdie told me that you're not my biggest fan - that being said, I just thought I'd let you know that he's in a meeting and will get back to you shortly."
-    );
-  });
-
-  it('has a distinct marker so it can be detected as already-used and never fires twice', () => {
-    expect(JITTEN_ONE_OFF_MARKER).toBe('cron-auto-draft-jiten-oneoff');
-  });
-});
-
 // Added 2026-10-08 - regression coverage for the real incident: a new
 // enquirer's emails were filed under an unrelated client's project (by
 // identical subject line), and Nora auto-sent her that client's
@@ -468,24 +419,24 @@ describe('Jiten one-off - current configuration', () => {
 // HOW the email came to be filed there.
 describe('cron-auto-draft — sender must be a recorded party on the linked project', () => {
   const silvermere = {
-    bo_1_email: 'aykut_ozparlak@hotmail.co.uk',
+    bo_1_email: 'owner.one@example.com',
     bo_2_email: null,
     ao_email: null,
     bos_email: 'bos@example.com',
     client_email: '',
     aos: [{ email: 'AO@Example.com', surv_email: 'surveyor@firm.co.uk' }],
   };
-  const aoRows = [{ email: 'dawn@example.com', email2: null, surveyor_email: 'jiten@jpw-arc.co.uk', third_surveyor_email: 'third@x.com' }];
+  const aoRows = [{ email: 'dawn@example.com', email2: null, surveyor_email: 'ao.surveyor@example.org', third_surveyor_email: 'third@x.com' }];
 
   it('the real incident: a stranger filed under an unrelated project is NOT a known party', () => {
-    expect(isSenderKnownToProject('nichole.p.matthews@gmail.com', silvermere, aoRows)).toBe(false);
+    expect(isSenderKnownToProject('stranger.enquirer@example.net', silvermere, aoRows)).toBe(false);
   });
 
   it('recognises owners, adjoining owners and surveyors on both sides, case-insensitively', () => {
-    expect(isSenderKnownToProject('Aykut_Ozparlak@Hotmail.co.uk', silvermere, aoRows)).toBe(true);
+    expect(isSenderKnownToProject('Owner.One@Example.com', silvermere, aoRows)).toBe(true);
     expect(isSenderKnownToProject('ao@example.com', silvermere, aoRows)).toBe(true);
     expect(isSenderKnownToProject('surveyor@firm.co.uk', silvermere, aoRows)).toBe(true);
-    expect(isSenderKnownToProject('jiten@jpw-arc.co.uk', silvermere, aoRows)).toBe(true);
+    expect(isSenderKnownToProject('ao.surveyor@example.org', silvermere, aoRows)).toBe(true);
     expect(isSenderKnownToProject('third@x.com', silvermere, aoRows)).toBe(true);
     expect(isSenderKnownToProject('  bos@example.com ', silvermere, aoRows)).toBe(true);
   });
@@ -519,7 +470,7 @@ describe('cron-auto-draft — sender must be a recorded party on the linked proj
       projects: [{ data: silvermere, error: null }],
       adjoining_owners: [{ data: aoRows, error: null }],
     });
-    expect(await senderIsKnownPartyOfProject({ project_id: 'p1', sender_email: 'nichole.p.matthews@gmail.com' }, supabase2)).toBe(false);
+    expect(await senderIsKnownPartyOfProject({ project_id: 'p1', sender_email: 'jane.doe@example.com' }, supabase2)).toBe(false);
   });
 });
 

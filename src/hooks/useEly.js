@@ -188,7 +188,7 @@ function mapDbMessagesToUiMessages(messages = []) {
 export async function createAiSession({ userId, projectId, surface, mode = 'discuss', title = 'New chat', sessionType = 'chat' }) {
   if (!sb) return null;
   // Fixed 2026-09-17: previously fell back to a hardcoded identity
-  // ('itzy212@gmail.com') if userId was missing — same class of bug
+  // ('the owner's personal Gmail account') if userId was missing — same class of bug
   // as the SOC/OneDrive fixes. Fails closed instead.
   if (!userId) {
     console.warn('[useEly] createAiSession: no userId supplied — refusing to guess an owner');
@@ -308,11 +308,11 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
 
   // Fixed 2026-09-17, real, confirmed bug — same class as the SOC and
   // OneDrive identity bugs fixed earlier: this fell back to a
-  // hardcoded 'itzy212@gmail.com' whenever state.currentUser was
+  // hardcoded 'the owner's personal Gmail account' whenever state.currentUser was
   // missing, and that value then flowed, as a normal non-falsy
   // userId, into every read/write below (session queries, RPC calls,
   // createAiSession/saveAiMessage) — bypassing those functions' own
-  // `userId || 'itzy212@gmail.com'` fallback entirely, since they
+  // `userId || 'the owner's personal Gmail account'` fallback entirely, since they
   // only trigger on a falsy value and this always produced a
   // seemingly-valid one. In real usage state.currentUser is reliably
   // populated (this hook only ever renders once someone is logged

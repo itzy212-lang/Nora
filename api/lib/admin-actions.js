@@ -48,6 +48,11 @@ export async function applyAdminAction(supabase, { actorId, userId, action, body
     patch = { status: 'locked', locked_reason: String(b.reason || '').slice(0, 300) || null };
   } else if (action === 'unlock') {
     patch = { status: 'active', locked_reason: null };
+  } else if (action === 'set_auto_response') {
+    // The administrator's grant for automatic email responses. Off by default for every account. Switching it off
+    // also takes effect immediately for the subscriber's own switches (they stop working without being changed).
+    if (typeof b.enabled !== 'boolean') return bad('Say whether automatic responses are allowed');
+    patch = { auto_response_authorised: b.enabled };
   } else {
     return bad('Unknown action');
   }

@@ -90,7 +90,7 @@ async function handler(req, res) {
     if (action === 'init_session') {
       if (!project_id || !ao_id) return res.status(400).json({ error: 'project_id and ao_id required' });
       // Real, confirmed bug: this previously hardcoded
-      // 'itzy212@gmail.com' unconditionally for every SOC session
+      // 'the owner's personal Gmail account' unconditionally for every SOC session
       // created here, regardless of who was actually using the app —
       // every user's SOC session was attributed to one account. Now
       // uses the real caller's id (added to the SOC.jsx request

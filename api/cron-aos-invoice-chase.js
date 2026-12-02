@@ -1,6 +1,8 @@
 import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import {renderNoraEmail,configuredNoraEmail} from './_lib/loa-email.js';
+import {loadAutoResponsePermissions} from './lib/auto-response-permission.js';
+import {listAllAuthUsers} from './lib/auth-users.js';
 import {createClient} from '@supabase/supabase-js';
 import {getValidMicrosoftToken} from './onedrive-helper.js';
 import pdfParse from 'pdf-parse';
@@ -25,7 +27,7 @@ async function listPdfs(token,folder,depth=0){
 }
 async function run(email,job){
  const {data:p,error:pe}=await sb.from('projects').select('id,user_id,role,bo_1_email,bo_1_name,bo_2_email,bo_2_name,bo_premise_address,onedrive_folder_id,aos').eq('id',email.project_id).single();
- if(pe||!p||p.user_id!=='3bd1f331-e8ce-477a-8a5d-c5dcdd901434')throw Error('Project unavailable or automatic response not authorised');
+ if(pe||!p||!email.owner_id||p.user_id!==email.owner_id)throw Error('Project unavailable or automatic response not authorised');
  if(p.role&&!['bo','building owner'].includes(String(p.role).toLowerCase()))throw Error('Not a building owner appointment');
  const aos=Array.isArray(p.aos)?p.aos:[];
  const surveyors=aos.filter(a=>[a.surv_email,a.surveyorEmail].some(v=>addr(v)===addr(email.sender_email)));
@@ -92,14 +94,18 @@ export default async function handler(req,res){
  const {data:emails,error}=await sb.from('emails').select('id,project_id,user_id,subject,body,sender_email,sender_name,received_at,direction').eq('direction','incoming').gte('received_at',since).order('received_at',{ascending:false}).limit(100);
  if(error)return res.status(500).json({error:error.message});
  const results=[];
+ // Per-subscriber permission: the administrator's grant AND the subscriber's own switches (all default off). A mailbox
+ // is only processed when its owner may send automatically; everything else is left alone (fails closed).
+ const perms=await loadAutoResponsePermissions(sb);
+ const {data:authData,error:authListError}=await listAllAuthUsers(sb);
+ if(authListError)return res.status(500).json({error:'Could not resolve mailbox owners'});
+ const idByEmail=new Map((authData?.users||[]).map(u=>[String(u.email||'').toLowerCase(),u.id]));
+ const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  for(const email of emails||[]){
-  // Temporary owner-only entitlement; fail closed for all other mailboxes.
-  const allowedOwner='3bd1f331-e8ce-477a-8a5d-c5dcdd901434';
-  const {data:ownerData,error:ownerError}=await sb.auth.admin.getUserById(allowedOwner);
-  if(ownerError||!ownerData?.user)continue;
-  if(String(email.user_id)!==allowedOwner && String(email.user_id).toLowerCase()!==String(ownerData.user.email||'').toLowerCase())continue;
-  const {data:settings,error:settingsError}=await sb.from('firm_settings').select('nora_auto_send').eq('user_id',allowedOwner).maybeSingle();
-  if(settingsError||settings?.nora_auto_send!==true)continue;
+  const raw=String(email.user_id||'');
+  const owner=UUID_RE.test(raw)?raw:(idByEmail.get(raw.toLowerCase())||null);
+  if(!owner||!perms.canSend(owner))continue;
+  email.owner_id=owner;
   if(results.length>=3)break;
   if(!/invoice|payment|fee|outstanding|overdue|reminder|settle/i.test(clean(email.subject+' '+email.body).slice(0,3000)))continue;
   const {data:existing}=await sb.from('aos_invoice_chase_jobs').select('*').eq('email_id',email.id).maybeSingle();
@@ -110,7 +116,7 @@ export default async function handler(req,res){
   try{
    let outcome;
    if(!email.project_id){
-    const {data:knownProjects}=await sb.from('projects').select('aos,user_id').eq('user_id',email.user_id).limit(200);
+    const {data:knownProjects}=await sb.from('projects').select('aos,user_id').eq('user_id',email.owner_id).limit(200);
     const knownSurveyor=(knownProjects||[]).some(p=>Array.isArray(p.aos)&&p.aos.some(a=>[a.surv_email,a.surveyorEmail].some(v=>addr(v)===addr(email.sender_email))));
     if(!knownSurveyor)throw Error('Unlinked sender is not a verified AOS; no automatic reply');
     const classification=await classify(email);

@@ -34,13 +34,14 @@ async function loadBrainLayers() {
   return Object.fromEntries(data.map(r => [r.name, r]));
 }
 
-async function loadUserBrain() {
+async function loadUserBrain(userId) {
+  if (!userId) return null;
   const sb = getSupabase();
   if (!sb) return null;
   const { data } = await sb
     .from('user_brain')
     .select('brain_content')
-    .eq('user_id', '3bd1f331-e8ce-477a-8a5d-c5dcdd901434')
+    .eq('user_id', userId)
     .single();
   return data?.brain_content || null;
 }
@@ -242,7 +243,7 @@ async function loadProjectEmailsForTest(projectId) {
   }).join('\n\n---\n\n');
 }
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -259,7 +260,7 @@ async function handler(req, res) {
     // Load all ingredients in parallel
     const [layers, userBrain, emailContext] = await Promise.all([
       loadBrainLayers(),
-      loadUserBrain(),
+      loadUserBrain(auth?.userId),
       project_id ? loadProjectEmailsForTest(project_id) : Promise.resolve(''),
     ]);
 

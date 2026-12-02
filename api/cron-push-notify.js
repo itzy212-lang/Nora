@@ -42,7 +42,7 @@ export default async function handler(req, res) {
 
   // Configure VAPID
   webpush.setVapidDetails(
-    process.env.VAPID_SUBJECT || 'mailto:help@sq1consulting.co.uk',
+    process.env.VAPID_SUBJECT || 'https://noraworks.co.uk',
     process.env.VAPID_PUBLIC_KEY,
     process.env.VAPID_PRIVATE_KEY,
   );

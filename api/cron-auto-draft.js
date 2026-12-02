@@ -3,7 +3,8 @@ import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import { setUsageContext } from './lib/ai-usage.js';
 import { configuredNoraEmail } from './_lib/loa-email.js';
 import { processLeadEmails, isFromLeadSender } from './lib/lead-autoreply.js';
-import { isAdminUser } from './lib/entitlements.js'; // automatic drafting is admins-only for now
+import { loadAutoResponsePermissions } from './lib/auto-response-permission.js'; // per-subscriber permission, default off
+import { identityFromFirm, personalise, isNoraSignOff, hasSurveyorName } from './lib/surveyor-identity.js';
 // api/cron-auto-draft.js
 // Runs every 15 minutes via Vercel cron.
 // Finds new inbound emails that need a draft response and generates them via Ely.
@@ -27,55 +28,8 @@ const SKIP_SENDERS = [
 
 const SKIP_FOLDERS = ['junk', 'spam', 'deleted', 'trash', 'junkemail'];
 
-// Jiten Wagjiani running joke - added on request, 2026-09-28, revised
-// same day per feedback. A good-natured, RECENT bit with one specific
-// named contact (Jiten Wagjiani, jiten@jpw-arc.co.uk) who has told
-// Itzik he isn't a fan of Nora - "recent," not "over the years," so
-// the wording must not imply a long-running history. Deliberately NOT
-// routed through the Terra drafting call: fixed, pre-approved wording
-// going to a real external professional contact, not left to per-call
-// generation.
-//
-// Two separate mechanisms, on request:
-//
-// 1. JITTEN_ONE_OFF - fires exactly once, on the very next incoming
-//    email from Jiten, unconditionally: regardless of
-//    computeSendEligibility's reason (meeting/SOC/silence/whatever),
-//    regardless of whether Itzik has personally been corresponding
-//    with him today, and regardless of the account's nora_auto_send
-//    setting - this one send is explicit, deliberate, and always
-//    goes out. Self-disabling: once a 'sent' email_auto_drafts row
-//    exists with generated_by JITTEN_ONE_OFF_MARKER, it never fires
-//    again (checked fresh each run, no separate flag to remember to
-//    flip). JITTEN_ONE_OFF_ENABLED is still there as a manual
-//    override if it needs pausing before it's used.
-//
-// 2. JITTEN_JOKE_ENABLED - the earlier ongoing, varying version
-//    (multiple lines, only on a genuine meeting/SOC busy moment).
-//    Paused (false) while the one-off runs first, per request - flip
-//    back to true to resume it, using JITTEN_JOKE_LINES/
-//    pickJitenJokeLine below, unchanged.
-const JITTEN_EMAIL = 'jiten@jpw-arc.co.uk';
-
-const JITTEN_ONE_OFF_ENABLED = true;
-const JITTEN_ONE_OFF_MARKER = 'cron-auto-draft-jiten-oneoff';
-const JITTEN_ONE_OFF_LINE = "A little birdie told me that you're not my biggest fan - that being said, I just thought I'd let you know that he's in a meeting and will get back to you shortly.";
-
-const JITTEN_JOKE_ENABLED = false;
-const JITTEN_JOKE_LINES = [
-  "Itzik did mention you've told him you're not really a fan of mine - I'll try not to take it personally!",
-  "I know you and I aren't exactly close, but I didn't want you left hanging all the same.",
-  "I'm well aware I'm not exactly your cup of tea, but someone has to let you know what's going on.",
-  "Word has reached me that you're still not sold on this whole AI-assistant thing - can't say I blame you, but here's the update all the same.",
-  "I get the sense you'd rather hear from Itzik directly than from me, and fair enough - but he's tied up, so you're stuck with me for now.",
-];
-
-function pickJitenJokeLine(seed) {
-  let hash = 0;
-  const str = String(seed || '');
-  for (let i = 0; i < str.length; i++) hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
-  return JITTEN_JOKE_LINES[hash % JITTEN_JOKE_LINES.length];
-}
+// (A one-off, fixed-text reply to one named contact used to live here. It had already been sent once and has been
+// removed: per-contact jokes and third-party addresses do not belong in shared source.)
 
 // Mirrors src/utils/draftUtils.js's toHtml() exactly, kept in sync
 // deliberately rather than shared - this is a backend serverless
@@ -913,22 +867,25 @@ export default async function handler(req, res) {
   // per-account, but this check queried it with no user_id filter at
   // all, so every email got governed by whichever single row
   // happened to exist (the main practice account's) - confirmed
-  // directly: itzy212@gmail.com has never had its own firm_settings
+  // directly: the owner's personal Gmail account has never had its own firm_settings
   // row, yet its emails were being processed under the main account's
   // auto-send setting regardless. All rows now fetched once, keyed by
   // user_id; each email's OWN account is looked up individually
   // inside the loop below (see emailAutoSendEnabled) - an account
   // with no row of its own now correctly defaults to off, not to
   // whatever the first/only other row says.
-  let autoSendSettingsByUser = new Map();
+  // Superseded by the per-subscriber permission (api/lib/auto-response-permission.js): the administrator's grant AND
+  // the subscriber's own switches, read once per run, keyed by user, off for anyone without a row, off on any read error.
+  const autoResponse = await loadAutoResponsePermissions(supabase);
+  // Each subscriber's own surveyor name, firm and address, used for sign-offs and prompt wording (never a fixed person).
+  const identityByUser = new Map();
   try {
-    const { data: allFirmSettings } = await supabase.from('firm_settings').select('user_id, nora_auto_send');
-    for (const row of allFirmSettings || []) {
-      if (row.user_id) autoSendSettingsByUser.set(row.user_id, !!row.nora_auto_send);
-    }
+    const { data: firms } = await supabase.from('firm_settings').select('user_id, surveyor_name, qualifications, email, firm_name, trading_name');
+    for (const f of firms || []) if (f.user_id) identityByUser.set(f.user_id, identityFromFirm(f));
   } catch (e) {
-    console.warn('[cron-auto-draft] Could not read nora_auto_send settings, defaulting to off:', e.message);
+    console.warn('[cron-auto-draft] could not read firm identities; nothing will be drafted this run:', e.message);
   }
+  const identityFor = (userId) => identityByUser.get(userId) || null;
 
   try {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -946,7 +903,7 @@ export default async function handler(req, res) {
 
     if (error) throw error;
 
-    // Added 2026-09-23, on request: itzy212@gmail.com should never
+    // Added 2026-09-23, on request: the owner's personal Gmail account should never
     // auto-respond to anything at all, full stop - it's a personal/
     // test account that also receives real personal mail unrelated to
     // the practice (confirmed directly: a personal medical appointment
@@ -959,8 +916,10 @@ export default async function handler(req, res) {
     // user_id is stored inconsistently across rows (sometimes the raw
     // email string, sometimes the resolved UUID), so both forms are
     // excluded here rather than relying on one.
-    const EXCLUDED_MAILBOXES = ['itzy212@gmail.com', '6bbba55b-5cba-4d9b-9277-fa6786a7bfe1'];
-    const scopedEmails = (emails || []).filter(e => !EXCLUDED_MAILBOXES.includes((e.user_id || '').toLowerCase()));
+    // 2 Dec 2026: the fixed mailbox exclusion list is gone. Nothing is auto-processed for an account unless the
+    // administrator has authorised it and the subscriber has switched it on (checked per email below), so a personal
+    // or test mailbox is excluded simply by not being authorised.
+    const scopedEmails = emails || [];
 
     // Fixed 2026-09-17, real, confirmed bug — flagged explicitly in
     // the to-do list handoff brief as a known, not-yet-fixed gap: the
@@ -1003,7 +962,7 @@ export default async function handler(req, res) {
 
     // Added URGENTLY 2026-09-20, real, confirmed bug: two of the
     // practice's own connected mailboxes (help@sq1consulting.co.uk
-    // via Outlook, itzy212@gmail.com via Gmail) emailed each other
+    // via Outlook, the owner's personal Gmail account via Gmail) emailed each other
     // during testing, and each one's auto-response landed as a new
     // "incoming" email in the other mailbox's own sync - which this
     // same cron then auto-responded to as well, and so on. Confirmed
@@ -1023,21 +982,6 @@ export default async function handler(req, res) {
     }
     const ownAccountEmails = new Set(authUsersList.map(u => (u.email || '').toLowerCase()).filter(Boolean));
 
-    // Jiten one-off - checked once per run, not per email: has this
-    // already been sent? See the constants block at the top of this
-    // file. A 'sent' row with this exact marker means it's been used
-    // and must never fire again.
-    let jitenOneOffAlreadyUsed = false;
-    if (JITTEN_ONE_OFF_ENABLED) {
-      const { data: oneOffRows } = await supabase
-        .from('email_auto_drafts')
-        .select('id')
-        .eq('generated_by', JITTEN_ONE_OFF_MARKER)
-        .eq('status', 'sent')
-        .limit(1);
-      jitenOneOffAlreadyUsed = !!oneOffRows?.length;
-    }
-
     const results = { processed: 0, skipped: 0, drafted: 0, errors: 0 };
 
     // Local Surveyors Direct sales leads: read, save to Leads, diary follow-up
@@ -1047,7 +991,7 @@ export default async function handler(req, res) {
       const leadSummary = await processLeadEmails({
         supabase,
         resolveOwnerUserId,
-        automaticSendingAllowed: (ownerUserId) => ownerUserId === '3bd1f331-e8ce-477a-8a5d-c5dcdd901434',
+        automaticSendingAllowed: (ownerUserId) => autoResponse.canSend(ownerUserId),
         sendMail: async ({ ownerUserId, rawUserId, toEmail, subject, body }) => {
           const { data: integ } = await supabase.from('user_integrations').select('email_provider').eq('user_id', ownerUserId).limit(1).maybeSingle();
           const isGmail = integ?.email_provider === 'gmail';
@@ -1070,10 +1014,9 @@ export default async function handler(req, res) {
       console.warn('[cron-auto-draft] lead auto-reply failed:', leadErr?.message || leadErr);
     }
 
-    // 28 Nov 2026: automatic drafting is for admins only for now (it is not offered on any plan yet). An email
-    // whose owner is not an admin is left alone: no classification, no draft. This is a fixed rule, not the
-    // record-only plan check. Remove it (and use the plan check) when auto-drafting is offered to customers.
-    const adminByOwner = new Map();
+    // Automatic drafting needs the administrator's grant for this subscriber AND the subscriber's own switch
+    // (default off for everyone new). An email whose owner has not got both is left alone: no classification,
+    // no draft, no AI call.
     for (const email of scopedEmails) {
       // AI token tracking: every AI call made while handling this email belongs to its owner.
       try { setUsageContext({ userId: await resolveOwnerUserId(email.user_id), projectId: email.project_id }); } catch { /* tracking only */ }
@@ -1082,10 +1025,11 @@ export default async function handler(req, res) {
       if (isFromLeadSender(email)) { results.skipped++; continue; }
       {
         const draftOwnerId = await resolveOwnerUserId(email.user_id);
-        if (!adminByOwner.has(draftOwnerId)) adminByOwner.set(draftOwnerId, await isAdminUser(supabase, draftOwnerId));
-        if (!adminByOwner.get(draftOwnerId)) { results.skipped++; continue; }
+        if (!autoResponse.canDraft(draftOwnerId)) { results.skipped++; continue; }
+        // Never write in someone's name without knowing it: a subscriber with no surveyor name set is left alone.
+        if (!hasSurveyorName(identityFor(draftOwnerId))) { results.skipped++; continue; }
       }
-      const automaticResponseAllowed = (await resolveOwnerUserId(email.user_id)) === '3bd1f331-e8ce-477a-8a5d-c5dcdd901434';
+      const automaticResponseAllowed = autoResponse.canDraft(await resolveOwnerUserId(email.user_id));
       // AOS invoice payment chases are handled by the dedicated two-stage
       // invoice workflow, never by the general automatic reply generator.
       if (email.project_id && /invoice|payment|fees|outstanding|overdue/i.test((email.subject || '') + ' ' + (email.body || '').slice(0,1500))) {
@@ -1128,96 +1072,6 @@ export default async function handler(req, res) {
 
       const skipReason = shouldSkip(email);
       if (skipReason) { results.skipped++; continue; }
-
-      // Jiten one-off - added on request, 2026-09-28: fires exactly
-      // once, on the very next incoming email from him, completely
-      // unconditionally - not gated by computeSendEligibility (no
-      // meeting/SOC/silence check), not gated by whether Itzik has
-      // been personally in touch with him today, and not gated by
-      // the account's nora_auto_send setting - explicitly requested
-      // to always send regardless of any of that. Placed here, before
-      // the AI classification and eligibility logic below, so none of
-      // it can suppress this one. Self-disabling via
-      // jitenOneOffAlreadyUsed (checked once before this loop started,
-      // and re-set the instant this succeeds) - it can only ever fire
-      // once, ever, across all future runs, and never again after
-      // that, until someone flips JITTEN_ONE_OFF_ENABLED back on for
-      // a fresh one-off deliberately.
-      if (automaticResponseAllowed && JITTEN_ONE_OFF_ENABLED && !jitenOneOffAlreadyUsed && (email.sender_email || '').toLowerCase() === JITTEN_EMAIL) {
-        try {
-          const oneOffOwnerUserId = await resolveOwnerUserId(email.user_id);
-          const oneOffSenderUser = (authUsersList || []).find(u => u.id === oneOffOwnerUserId);
-          let oneOffSenderEmailForSend = oneOffSenderUser?.email || null;
-          if (!oneOffSenderEmailForSend && oneOffOwnerUserId) {
-            const { data: fetchedUser } = await supabase.auth.admin.getUserById(oneOffOwnerUserId);
-            oneOffSenderEmailForSend = fetchedUser?.user?.email || null;
-          }
-          const { data: oneOffInteg } = await supabase.from('user_integrations').select('email_provider').eq('user_id', oneOffOwnerUserId).limit(1).maybeSingle();
-          const oneOffIsGmail = oneOffInteg?.email_provider === 'gmail';
-
-          const oneOffBody = 'Hi ' + ((email.sender_name || '').split(' ')[0] || 'Jiten') + ',\n\n' + JITTEN_ONE_OFF_LINE + '\n\nKind regards,\nNora\nOn behalf of Itzik Darel';
-
-          const { data: savedOneOffDraft, error: oneOffSaveError } = await supabase.from('email_auto_drafts').insert({
-            email_id: email.id,
-            project_id: email.project_id || null,
-            thread_id: email.thread_id || null,
-            subject: 'Re: ' + (email.subject || ''),
-            body: oneOffBody,
-            to_email: email.sender_email,
-            to_name: email.sender_name,
-            status: 'pending',
-            generated_by: JITTEN_ONE_OFF_MARKER,
-            model: 'none - fixed text, not AI-generated',
-          }).select('id').single();
-          if (oneOffSaveError) throw oneOffSaveError;
-
-          const oneOffMail = await configuredNoraEmail(supabase,oneOffOwnerUserId,oneOffBody);
-          const { data: oneOffSendData, error: oneOffSendError } = await supabase.functions.invoke(
-            oneOffIsGmail ? 'send_email_via_gmail' : 'send_email_via_microsoft',
-            { body: {
-              user_id: oneOffIsGmail ? oneOffOwnerUserId : (email.user_id || null),
-              to_email: email.sender_email,
-              subject: 'Re: ' + (email.subject || ''),
-              body: oneOffMail.html,
-              attachments: oneOffMail.attachments,
-              reply_to_message_id: email.id,
-            } }
-          );
-          if (oneOffSendError || oneOffSendData?.error) throw new Error(oneOffSendError?.message || oneOffSendData?.error || 'Send failed');
-
-          const oneOffRespondedAt = new Date().toISOString();
-          await supabase.from('emails').insert({
-            subject: 'Re: ' + (email.subject || ''),
-            body: toHtmlForSend(oneOffBody),
-            is_sent: true,
-            is_read: true,
-            direction: 'outgoing',
-            sender_email: oneOffSenderEmailForSend,
-            to_email: email.sender_email,
-            thread_id: email.thread_id || null,
-            project_id: email.project_id || null,
-            received_at: oneOffRespondedAt,
-            sent_at: oneOffRespondedAt,
-            created_at: oneOffRespondedAt,
-          });
-          await supabase.from('emails').update({
-            is_replied: true,
-            ai_auto_responded: true,
-            ai_auto_responded_at: oneOffRespondedAt,
-          }).eq('id', email.id);
-          await supabase.from('email_auto_drafts').update({ status: 'sent' }).eq('id', savedOneOffDraft.id);
-
-          jitenOneOffAlreadyUsed = true;
-          results.processed++;
-          results.drafted++;
-          console.log('[cron-auto-draft] Sent one-off reply for email', email.id);
-        } catch (oneOffErr) {
-          console.warn('[cron-auto-draft] one-off reply failed, falling through to normal handling:', oneOffErr.message);
-          // Left un-marked as used, and falls through to normal
-          // processing below rather than losing this email entirely.
-        }
-        if (jitenOneOffAlreadyUsed) { continue; }
-      }
 
       // Added 2026-09-20, on request: ai_category existed as a column
       // and was already referenced by shouldSkip() above, but nothing
@@ -1302,9 +1156,9 @@ export default async function handler(req, res) {
       const ownerUserId = await resolveOwnerUserId(email.user_id);
       // Per-account lookup, not the old single global value - an
       // account with no firm_settings row of its own (like
-      // itzy212@gmail.com) correctly gets false here, not whatever
+      // the owner's personal Gmail account) correctly gets false here, not whatever
       // another account's row happens to say.
-      const autoSendEnabled = automaticResponseAllowed && (autoSendSettingsByUser.get(ownerUserId) || false);
+      const autoSendEnabled = automaticResponseAllowed && autoResponse.canSend(ownerUserId);
       const eligibility = await computeSendEligibility(email, supabase, ownerUserId);
       if (!eligibility.eligible) {
         results.skipped++;
@@ -1341,7 +1195,7 @@ export default async function handler(req, res) {
             const threadText = thread.map(t => {
               let label;
               if (t.direction === 'incoming') label = 'FROM: ' + (t.sender_name || t.sender_email);
-              else label = (t.body || '').includes('On behalf of Itzik Darel') ? 'FROM NORA (auto-reply):' : 'FROM ITZIK (personally):';
+              else label = isNoraSignOff(t.body) ? 'FROM NORA (auto-reply):' : 'FROM ITZIK (personally):';
               return '[' + label + ']\n' + plainTextBody(t).slice(0, 1200);
             }).join('\n\n---\n\n');
             projectContext = 'THREAD HISTORY (oldest first):\n' + threadText;
@@ -1597,7 +1451,7 @@ export default async function handler(req, res) {
               const otherText = otherThreadEmails.map(t => {
                 const label = t.direction === 'incoming'
                   ? 'FROM: ' + (t.sender_name || t.sender_email)
-                  : ((t.body || '').includes('On behalf of Itzik Darel') ? 'FROM NORA (auto-reply)' : 'FROM ITZIK (personally)');
+                  : (isNoraSignOff(t.body) ? 'FROM NORA (auto-reply)' : 'FROM ITZIK (personally)');
                 return '[' + new Date(t.received_at).toLocaleDateString('en-GB') + ' | ' + label + ' | ' + (t.subject || '') + ']\n' + plainTextBody(t).slice(0, 1000);
               }).join('\n\n---\n\n');
               projectContext += '\n\nOTHER CORRESPONDENCE ON THIS PROJECT (every other email thread on this project, in full - not a summary, not a similarity-ranked extract. This project has few enough emails that there is no need to cut this down - read it with the same care as THREAD HISTORY above, including for anything relevant to a representation/conflict-of-interest question):\n' + otherText;
@@ -1934,36 +1788,8 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
           (priorResponseContext) +
           (eligibility.framing ? '\n\nAVAILABILITY CONTEXT (this is why a response is going out now rather than Itzik replying personally - see the brain rule on when this belongs in the reply at all):\n' + eligibility.framing : '');
 
-        // Jiten Wagjiani running joke override - see the constants
-        // block at the top of this file. Only fires when the reply is
-        // specifically triggered by Itzik being unavailable right now
-        // (reason 'soc' or 'meeting' - the exact moment the joke is
-        // about), so it never surfaces on an ordinary silence-gated
-        // reply to him. Bypasses the Terra call entirely - fixed,
-        // pre-approved wording, not per-call generation - but still
-        // goes through the normal draft-save / auto-send pipeline
-        // below like any other reply.
-        const isJitenAvailabilityMoment = JITTEN_JOKE_ENABLED &&
-          (email.sender_email || '').toLowerCase() === JITTEN_EMAIL &&
-          (eligibility.reason === 'soc' || eligibility.reason === 'meeting');
-
         let rawDraftBody;
-        if (isJitenAvailabilityMoment) {
-          // Built directly here, not from eligibility.framing - that
-          // field is written as an instruction FOR Terra to turn into
-          // prose (e.g. "Say he will call back. Do not describe what
-          // kind of meeting."), not as literal reader-facing text, so
-          // it must never be sent to a real recipient as-is.
-          const firstName = (email.sender_name || '').split(' ')[0] || 'Jiten';
-          const jokeLine = pickJitenJokeLine(email.id);
-          const availabilityLine = eligibility.reason === 'soc'
-            ? "Itzik is currently out on a Schedule of Condition inspection and will be back in touch with you as soon as he's free."
-            : "Itzik is in a meeting right now and will get back to you as soon as he's out.";
-          const backAndForthLine = eligibility.sameDayBackAndForth
-            ? "I can see he's been in touch with you already today - "
-            : '';
-          rawDraftBody = `Hi ${firstName},\n\n${jokeLine} ${backAndForthLine}${availabilityLine}\n\nKind regards,\nNora\nOn behalf of Itzik Darel`;
-        } else {
+        {
           const response = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: { 'Authorization': 'Bearer ' + openaiKey, 'Content-Type': 'application/json' },
@@ -1982,8 +1808,8 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
               // deliberate choice.
               max_completion_tokens: modelFor('email_draft_auto').maxCompletionTokens,
               messages: [
-                { role: 'developer', content: NORA_DRAFT_BRAIN },
-                { role: 'user', content: userPrompt },
+                { role: 'developer', content: personalise(NORA_DRAFT_BRAIN, identityFor(ownerUserId)) },
+                { role: 'user', content: personalise(userPrompt, identityFor(ownerUserId)) },
               ],
             }),
           });
@@ -2421,13 +2247,6 @@ export {
   isSameConversation,
   PERSONAL_CONTACT_HOLD_MINUTES,
   findSameAppointmentMatch,
-  pickJitenJokeLine,
-  JITTEN_EMAIL,
-  JITTEN_JOKE_LINES,
-  JITTEN_JOKE_ENABLED,
-  JITTEN_ONE_OFF_ENABLED,
-  JITTEN_ONE_OFF_LINE,
-  JITTEN_ONE_OFF_MARKER,
   htmlToPlainText,
   stripDisclaimerBoilerplate,
   plainTextBody,

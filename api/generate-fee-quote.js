@@ -5,6 +5,7 @@
 
 import './lib/log-guard.js';
 import { withUser } from './lib/api-auth.js';
+import { loadFirmProfile, joinParts } from './lib/firm-profile.js';
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
          AlignmentType, BorderStyle, WidthType, ShadingType, LevelFormat } from 'docx';
 
@@ -99,10 +100,11 @@ function generateQuoteRef() {
   return `SQ1-FQ-${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${Math.floor(Math.random()*900+100)}`;
 }
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
+    const firm = await loadFirmProfile(auth?.userId); // this subscriber's own letterhead, never another person's
     const body = req.body || {};
     const {
       client_name = '{{Client Name}}',
@@ -142,9 +144,9 @@ async function handler(req, res) {
         },
         children: [
           // HEADER
-          new Paragraph({ spacing: { before: 0, after: 0 }, children: [new TextRun({ text: "SQUARE ONE CONSULTING", bold: true, size: 24, color: NAVY, font: "Arial" })] }),
-          new Paragraph({ spacing: { before: 0, after: 0 }, children: [new TextRun({ text: "Party Wall Surveying | Construction Management | Dispute Resolution", size: 18, color: MID, font: "Arial" })] }),
-          new Paragraph({ spacing: { before: 0, after: 0 }, children: [new TextRun({ text: "help@sq1consulting.co.uk  |  07889 996 841  |  www.sq1consulting.co.uk", size: 18, color: MID, font: "Arial" })] }),
+          new Paragraph({ spacing: { before: 0, after: 0 }, children: [new TextRun({ text: (firm.firmName || firm.surveyorName || 'Party Wall Surveyor').toUpperCase(), bold: true, size: 24, color: NAVY, font: "Arial" })] }),
+          new Paragraph({ spacing: { before: 0, after: 0 }, children: [new TextRun({ text: "Party Wall Surveying", size: 18, color: MID, font: "Arial" })] }),
+          new Paragraph({ spacing: { before: 0, after: 0 }, children: [new TextRun({ text: joinParts([firm.email, firm.tel, firm.website]), size: 18, color: MID, font: "Arial" })] }),
           new Paragraph({ spacing: { before: 280, after: 0 }, border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: NAVY, space: 1 } }, children: [] }),
 
           // TITLE
@@ -241,7 +243,7 @@ async function handler(req, res) {
             alignment: AlignmentType.CENTER,
             border: { top: { style: BorderStyle.SINGLE, size: 4, color: "CCCCCC", space: 4 } },
             spacing: { before: 240 },
-            children: [new TextRun({ text: "Square One Consulting  |  help@sq1consulting.co.uk  |  07889 996 841", size: 17, font: "Arial", color: "#9ca3af" })]
+            children: [new TextRun({ text: joinParts([firm.firmName, firm.email, firm.tel]), size: 17, font: "Arial", color: "#9ca3af" })]
           }),
           new Paragraph({
             alignment: AlignmentType.CENTER,

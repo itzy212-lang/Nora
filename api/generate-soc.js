@@ -1,4 +1,5 @@
 import { withUser } from './lib/api-auth.js';
+import { loadFirmProfile } from './lib/firm-profile.js';
 import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import { setUsageContext } from './lib/ai-usage.js';
@@ -701,7 +702,7 @@ function parseJsonFromModel(raw = '') {
 // word associated with a different room.
 const SOC_GENERATOR_PROMPT = `You are a Senior Chartered Building Surveyor and Party Wall Surveyor with extensive experience preparing Schedule of Condition reports under the Party Wall etc. Act 1996.
 
-You are assisting Itzik Darel of Square One Consulting.
+You are assisting {{PREPARED_BY}}.
 
 Your task is to convert raw dictated field notes into a professional, complete Schedule of Condition dataset.
 
@@ -719,7 +720,7 @@ Building Owner property: {{BO_ADDRESS}}
 Adjoining Owner property: {{AO_ADDRESS}}
 Date of inspection: {{INSPECTION_DATE}}
 Proposed works: {{PROPOSED_WORKS}}
-Prepared by: Itzik Darel ACIArb MIPWS - Square One Consulting
+Prepared by: {{PREPARED_BY}}
 
 PROCESSING STEPS
 
@@ -1181,6 +1182,7 @@ export async function extractStructuredDataLegacy(message, projectMeta, apiKey, 
         .replace('{{AO_ADDRESS}}', projectMeta.ao_address || '')
         .replace('{{INSPECTION_DATE}}', projectMeta.inspection_date || 'DATE OF INSPECTION NOT RECORDED — PLEASE CONFIRM')
         .replace('{{PROPOSED_WORKS}}', projectMeta.proposed_works || '')
+        .split('{{PREPARED_BY}}').join(projectMeta.prepared_by || 'the surveyor')
         .replace('{{RAW_NOTES}}', message);
       const fbRes = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
@@ -1425,7 +1427,7 @@ async function handler(req, res, auth) {
       user_id,
     } = req.body || {};
 
-    // Real, confirmed bug: this previously hardcoded 'itzy212@gmail.com'
+    // Real, confirmed bug: this previously hardcoded 'the owner's personal Gmail account'
     // unconditionally for every ai_sessions/ai_messages row this
     // endpoint writes, regardless of who was actually generating the
     // SOC — every user's SOC chat activity was attributed to one
@@ -1457,6 +1459,7 @@ async function handler(req, res, auth) {
       });
     }
 
+    const socFirm = await loadFirmProfile(project.user_id, supabase);
     const selectedAO = pickAO(project, ao_id);
     const selectedAOAddress = ao_premise_address || ao_address || aoAddress(selectedAO);
     const selectedAONames = ao_names || ao_name || aoNames(selectedAO);
@@ -1466,7 +1469,8 @@ async function handler(req, res, auth) {
       bo_address: project.bo_premise_address || project.address || project.premise_address || '',
       bo_names: ownerNameFromProject(project),
       proposed_works: project.works || project.notifiable_works || '',
-      prepared_by: 'Itzik Darel ACIArb MIPWS - Square One Consulting',
+      // The project owner's own name and firm (their firm settings), never a fixed person.
+      prepared_by: (() => { const f = socFirm; return [f.surveyorFull, f.firmName].filter(Boolean).join(' - '); })(),
       ao_id: safeAoId || (selectedAO?.id && UUID_RE.test(String(selectedAO.id)) ? selectedAO.id : null),
       ao_names: selectedAONames || '',
       ao_address: selectedAOAddress || '',

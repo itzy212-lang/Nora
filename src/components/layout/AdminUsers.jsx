@@ -100,6 +100,16 @@ function UserCard({ u, me, onUsers }) {
       </div>
 
       <div style={box}>
+        <div style={lbl}>Automatic email responses</div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+          <input type="checkbox" checked={!!u.auto_response_authorised} disabled={!!busy}
+            onChange={e => run('autoresp', { action: 'set_auto_response', enabled: e.target.checked }, e.target.checked ? 'Automatic responses allowed. They stay off until the subscriber switches them on.' : 'Automatic responses switched off for this subscriber.')} />
+          Allow this subscriber to use automatic responses
+        </label>
+        <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 4 }}>Off for every new subscriber. Once allowed, they choose in Settings whether to use it.</div>
+      </div>
+
+      <div style={box}>
         <div style={lbl}>Free access (Core plus the bolt-ons ticked)</div>
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 8, fontSize: 13 }}>
           {[['none', 'None'], ['until', 'Until a date'], ['always', 'Indefinitely']].map(([id, text]) => (

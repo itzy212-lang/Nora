@@ -31,6 +31,7 @@ import MainChat from './components/chat/MainChat';
 import AwardReview from './components/awards/AwardReview';
 import BriefingChat from './components/layout/BriefingChat';
 import { registerPushNotifications } from './hooks/usePushNotifications';
+import { loadFirmIdentity } from './utils/firmIdentity';
 import Calendar from './components/calendar/Calendar';
 import Accounting from './components/accounting/Accounting';
 import InvoiceModal from './components/accounting/InvoiceModal';
@@ -212,6 +213,7 @@ export default function App() {
 
   useEffect(() => {
     if (currentUser) {
+      loadFirmIdentity(); // this subscriber's own surveyor name and firm, for documents and sign-offs
       loadProjects();
       // Fixed 2026-08-17: real, confirmed bug — this fired a
       // completely separate, older, simpler loadEmails (from

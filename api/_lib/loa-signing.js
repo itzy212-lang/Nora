@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { ring as ringKeys } from '../lib/secret-ring.js';
 
 export const loaHash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const loaToken = () => randomBytes(24).toString('base64url');
@@ -15,11 +16,14 @@ export const loaTokenHash = token => loaHash(Buffer.from(token));
  * the original email, so there is never an old link and a new link in
  * circulation. Nobody without the server secret can work a link out.
  */
+const loaDerive = (key, signerId) => createHmac('sha256', key).update('loa-signer-link:' + signerId).digest('base64url').slice(0, 32);
 export const loaSignerToken = signerId => {
-  const key = process.env.LOA_LINK_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = ringKeys('LOA_LINK_SECRET')[0];
   if (!key) throw Error('Signing link secret not configured');
-  return createHmac('sha256', key).update('loa-signer-link:' + signerId).digest('base64url').slice(0, 32);
+  return loaDerive(key, signerId);
 };
+/** Every link this signer could already have been sent (newest secret first), so a reminder can resend the original. */
+export const loaSignerTokenCandidates = signerId => ringKeys('LOA_LINK_SECRET').map(k => loaDerive(k, signerId));
 
 /** A signer is invited only after the previous signer has verified their email. */
 export function nextLOASigner(signers) {

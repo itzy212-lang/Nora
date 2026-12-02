@@ -2,7 +2,8 @@
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
-import { authenticate, userOwnsProject, rateLimited } from './lib/api-auth.js';
+import { authenticate, userOwnsProject } from './lib/api-auth.js';
+import { throttled } from './lib/public-link-guard.js';
 import { signPortalSession } from './lib/portal-session.js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -60,10 +61,8 @@ export default async function handler(req, res) {
       if (!pid || !(await userOwnsProject(auth, pid, supabase))) return res.status(404).json({ error: 'Not found' });
     } else if (['login', 'activate', 'request_reset', 'reset_password'].includes(action)) {
       // Public by design (the portal user is not a Nora subscriber). Throttle guessing.
-      const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
-      if (rateLimited(`portal:${action}:${ip}`, 20, 15 * 60 * 1000) || rateLimited(`portal:${action}:${String(req.body?.email || req.body?.token || '').toLowerCase().slice(0, 80)}`, 8, 15 * 60 * 1000)) {
-        return res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
-      }
+      // Persistent (shared across serverless instances), per source address and per account/token.
+      if (await throttled(req, res, `portal-${action}`, { perIp: 20, perToken: 8, token: String(req.body?.email || req.body?.token || '').toLowerCase().slice(0, 200), windowMs: 15 * 60 * 1000 })) return;
     }
 
     // ── Account owner: invite a client or subcontractor to the portal ────────

@@ -75,15 +75,17 @@ function mergeSettings(invoice, firm = {}, invoiceSettings = {}) {
   ].filter(Boolean).join(', ');
 
   return {
-    firmName: invoice.firm_name || firm.firm_name || firm.trading_name || 'Square One Consulting',
-    firmAddress: invoice.firm_address || firmAddress || 'Suite 28, 708a High Road, London, N12 9QL',
-    firmPhone: invoice.firm_phone || firm.tel || firm.phone || '07889996841',
-    firmEmail: invoice.firm_email || firm.email || 'help@sq1consulting.co.uk',
-    bankName: invoice.bank_name || invoice.account_name || invoiceSettings.account_name || invoiceSettings.bank_name || firm.bank_name || 'Itzik Ltd',
-    sortCode: invoice.sort_code || invoiceSettings.sort_code || firm.sort_code || '04-03-33',
-    accountNo: invoice.account_number || invoice.account_no || invoiceSettings.account_number || firm.account_number || '67644868',
+    // Every value comes from this subscriber's own settings. There are deliberately no fallbacks to anyone else's
+    // name, address or bank details: a missing value is left blank rather than showing another person's.
+    firmName: invoice.firm_name || firm.firm_name || firm.trading_name || '',
+    firmAddress: invoice.firm_address || firmAddress || '',
+    firmPhone: invoice.firm_phone || firm.tel || firm.phone || '',
+    firmEmail: invoice.firm_email || firm.email || '',
+    bankName: invoice.bank_name || invoice.account_name || invoiceSettings.account_name || invoiceSettings.bank_name || firm.bank_name || '',
+    sortCode: invoice.sort_code || invoiceSettings.sort_code || firm.sort_code || '',
+    accountNo: invoice.account_number || invoice.account_no || invoiceSettings.account_number || firm.account_number || '',
     thankYou: invoice.invoice_notes || invoiceSettings.invoice_notes || 'Thank you for your business.',
-    footer: invoice.footer_text || firm.footer_text || 'Square One Consulting is a trading division of Itzik Ltd | Registered in England & Wales',
+    footer: invoice.footer_text || firm.footer_text || '',
   };
 }
 

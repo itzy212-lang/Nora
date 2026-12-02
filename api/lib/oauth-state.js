@@ -5,8 +5,11 @@
 // 15 minutes and carries an HMAC, so it cannot be made up or reused for another user.
 import { createHmac, timingSafeEqual } from 'crypto';
 
-const key = () => createHmac('sha256', 'nora-oauth-state-v1').update(process.env.OAUTH_STATE_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || '').digest();
-const mac = p => createHmac('sha256', key()).update(p).digest();
+import { ring } from './secret-ring.js';
+
+const keys = () => (ring('OAUTH_STATE_SECRET').length ? ring('OAUTH_STATE_SECRET') : ['']).map(s => createHmac('sha256', 'nora-oauth-state-v1').update(s).digest());
+const macWith = (k, p) => createHmac('sha256', k).update(p).digest();
+const mac = p => macWith(keys()[0], p);
 
 export function signOAuthState(identity, minutes = 15) {
   const p = Buffer.from(JSON.stringify({ i: String(identity), e: Date.now() + minutes * 60000 })).toString('base64url');
@@ -18,8 +21,8 @@ export function verifyOAuthState(state) {
   try {
     const [p, m] = String(state || '').split('.');
     if (!p || !m) return null;
-    const want = mac(p); const got = Buffer.from(m, 'base64url');
-    if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+    const got = Buffer.from(m, 'base64url');
+    if (!keys().some(k => { const want = macWith(k, p); return got.length === want.length && timingSafeEqual(got, want); })) return null;
     const d = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
     return d.i && Date.now() <= d.e ? String(d.i) : null;
   } catch { return null; }

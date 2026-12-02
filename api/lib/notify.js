@@ -23,7 +23,7 @@ export async function notifyUser(sb, userId, { kind, title, body = '', url = '/'
     // push_subscriptions.user_id holds the user's plain email address (see usePushNotifications.js)
     const { data: subs } = await sb.from('push_subscriptions').select('*').eq('is_active', true).ilike('user_id', email);
     if (!subs?.length) return { saved, pushed };
-    webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:help@sq1consulting.co.uk', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+    webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'https://noraworks.co.uk', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
     const payload = JSON.stringify({ title, body, tag: `${kind}-${Date.now()}`, url, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png' });
     for (const sub of subs) {
       try {

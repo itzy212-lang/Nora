@@ -1,5 +1,6 @@
 import { noticeExpiryFromNow } from './lib/public-link-guard.js';
 import { sealToken } from './lib/notice-token-vault.js';
+import { ring } from './lib/secret-ring.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHmac,createHash } from 'node:crypto';
@@ -39,12 +40,19 @@ export default async function handler(req,res){
    if(error)throw error;
    notice=data;
   }
-  const secret=process.env.NOTICE_RESPONSE_LINK_SECRET||process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const secrets=ring('NOTICE_RESPONSE_LINK_SECRET');
+  const secret=secrets[0];
   if(!secret)throw Error('Response link signing key missing');
-  // One unguessable, stable link per adjoining owner within a project.
-  const token=createHmac('sha256',secret).update(JSON.stringify([user.id,projectId,aoId])).digest('base64url').slice(0,32);
-  const {data:existing,error:lookupError}=await sb.from('notice_response_links').select('id').eq('token_hash',hash(token)).is('revoked_at',null).maybeSingle();
+  // One unguessable, stable link per adjoining owner within a project. The link is worked out with the newest secret,
+  // but a link already issued under an older secret (or the service key) is found and reused, so changing or rotating
+  // the secret never creates a second link for the same adjoining owner.
+  const derive=s=>createHmac('sha256',s).update(JSON.stringify([user.id,projectId,aoId])).digest('base64url').slice(0,32);
+  const candidates=secrets.map(s=>({secret:s,token:derive(s)}));
+  const {data:found,error:lookupError}=await sb.from('notice_response_links').select('token_hash').in('token_hash',candidates.map(c=>hash(c.token))).is('revoked_at',null);
   if(lookupError)throw lookupError;
+  const match=candidates.find(c=>(found||[]).some(f=>f.token_hash===hash(c.token)));
+  const token=(match||candidates[0]).token;
+  const existing=match?{}:null;
   if(!existing){
    const {error:linkError}=await sb.from('notice_response_links').insert({notice_id:notice.id,user_id:user.id,token_hash:hash(token),expires_at:noticeExpiryFromNow()});
    if(linkError&&linkError.code!=='23505')throw linkError;
@@ -57,7 +65,7 @@ export default async function handler(req,res){
   const postcode=(address.match(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i)||[])[0]||'';
   const door=(address.match(/\b\d+[A-Za-z]?\b/)||[])[0]||String(ao?.num||'AO');
   const readable=(door+'-'+(postcode.replace(/\s+/g,'')||'NOTICE')).toUpperCase().replace(/[^A-Z0-9-]/g,'');
-  const suffix=createHmac('sha256',secret).update('short:'+token).digest('hex').slice(0,10).toUpperCase();
+  const suffix=createHmac('sha256',(match||candidates[0]).secret).update('short:'+token).digest('hex').slice(0,10).toUpperCase();
   const slug=(readable+'-'+suffix).slice(0,90);
   const {data:previous,error:previousError}=await sb.from('notice_response_short_links').select('slug').eq('token_hash',hash(token)).maybeSingle();
   if(previousError)throw previousError;

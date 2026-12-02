@@ -5,6 +5,7 @@
 
 import './lib/log-guard.js';
 import { withUser } from './lib/api-auth.js';
+import { loadFirmProfile } from './lib/firm-profile.js';
 const DARK   = '#1f2d3d';
 const MID    = '#e8ecf0';
 const LIGHT  = '#f7f8fa';
@@ -53,10 +54,11 @@ function optionRow(num, title, fee, perProp, notes, shade, discountPct) {
   </tr>`;
 }
 
-async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
+    const firm = await loadFirmProfile(auth?.userId); // this subscriber's own letterhead, never another person's
     const body = req.body || {};
     const {
       client_name = '',
@@ -107,7 +109,7 @@ async function handler(req, res) {
 <table style="margin-bottom:10px;">
   ${coverRow('Building Owner', client_name, 'Date', today())}
   ${coverRow("Building Owner's Property", property_address, 'Reference', ref)}
-  ${coverRow('Proposed Works', works_description, 'Prepared By', 'Itzik Darel ACIArb MIPWS')}
+  ${coverRow('Proposed Works', works_description, 'Prepared By', esc(firm.surveyorFull))}
   ${coverRow('Adjoining Owner(s)', numAOs + ' Adjoining Owner' + (numAOs !== 1 ? 's' : '') + ' identified', '', '')}
 </table>
 
@@ -145,7 +147,7 @@ async function handler(req, res) {
   </tr>
   ${optionRow('1', 'Consent — No Further Action', 'No additional fee', 'per property', 'The Adjoining Owner consents to the works without conditions. No further action required. The notice fee above covers all work at this stage.', false, discountPct)}
   ${optionRow('2', 'Consent Subject to Schedule of Conditions', fmt(fee_soc), 'per property', 'A photographic Schedule of Conditions is prepared prior to works commencing, recording the existing state of the Adjoining Owner\'s property as a baseline for any future claims.', true, discountPct)}
-  ${optionRow('3', 'Dissent — Appoint Itzik Darel as Agreed Surveyor', fmt(fee_agreed), 'per appointment', 'A Party Wall Award is prepared acting as Agreed Surveyor for both parties. Fee is fixed regardless of the number of notices served.', false, discountPct)}
+  ${optionRow('3', 'Dissent — Appoint ' + esc(firm.surveyorName || 'the surveyor') + ' as Agreed Surveyor', fmt(fee_agreed), 'per appointment', 'A Party Wall Award is prepared acting as Agreed Surveyor for both parties. Fee is fixed regardless of the number of notices served.', false, discountPct)}
   ${optionRow('4', 'Dissent — Appoint Own Surveyor', fmt(fee_separate), 'per appointment', 'The Adjoining Owner appoints their own surveyor. I act as the Building Owner\'s Appointed Surveyor. Each party bears their own surveyor\'s fees separately.', true, discountPct)}
 </table>
 <p style="font-size:7pt;color:${GREY};font-style:italic;margin-bottom:10px;">
@@ -165,7 +167,7 @@ async function handler(req, res) {
 <hr style="border:none;border-top:0.5px solid ${BORDER};margin-bottom:6px;"/>
 <div style="text-align:center;font-size:7pt;color:${GREY};">
   This fee proposal is valid for 14 days from the date above.&nbsp;&nbsp;|&nbsp;&nbsp;
-  Square One Consulting&nbsp;&nbsp;|&nbsp;&nbsp;help@sq1consulting.co.uk&nbsp;&nbsp;|&nbsp;&nbsp;Itzik Darel ACIArb MIPWS
+  ${[firm.firmName, firm.email, firm.surveyorFull].filter(Boolean).map(esc).join('&nbsp;&nbsp;|&nbsp;&nbsp;')}
 </div>
 
 </body>
