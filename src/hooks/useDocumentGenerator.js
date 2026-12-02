@@ -189,20 +189,15 @@ export default function useDocumentGenerator() {
         throw new Error('PDF conversion failed. Check API2PDF_API_KEY is set in Vercel.');
       }
 
-      // Preserve Firma.dev as the default and reversible fallback.
-      // In-house signing is opt-in via the Vite environment configuration.
-      const selectedProvider = window.localStorage.getItem('nora_loa_signing_provider') || 'nora';
-      const inHouse = selectedProvider === 'nora';
-      let accessToken = null;
-      if (inHouse) {
-        const { sb } = await import('../supabaseClient');
-        const { data: { session } } = await sb.auth.getSession();
-        accessToken = session?.access_token;
-        if (!accessToken) throw new Error('Please sign in to Nora before sending an LOA.');
-      }
-      const sigResponse = await fetch(inHouse ? '/api/loa-create' : '/api/send-loa', {
+      // Letters of Appointment are signed with Nora's own electronic signing (api/loa-create). Firma.dev is no longer
+      // used for new requests; its historical records are kept (api/firma-webhook.js still files late signatures).
+      const { sb } = await import('../supabaseClient');
+      const { data: { session } } = await sb.auth.getSession();
+      const accessToken = session?.access_token;
+      if (!accessToken) throw new Error('Please sign in to Nora before sending an LOA.');
+      const sigResponse = await fetch('/api/loa-create', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}) },
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessToken },
         body: JSON.stringify({
           project_id: projectId,
           appointment_type: appointmentType,

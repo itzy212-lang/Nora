@@ -1,5 +1,7 @@
 // api/firma-webhook.js
-// Receives webhook events from Firma.dev when LOA signing events occur
+// Receives webhook events from Firma.dev when LOA signing events occur.
+// Firma is no longer used for NEW requests (api/send-loa.js was removed 2 Dec 2026). This stays only so that signatures
+// on requests already sent through Firma can still be filed; remove it once those are signed or abandoned.
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
