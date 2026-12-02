@@ -2,6 +2,8 @@
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
+import { authenticate, userOwnsProject, rateLimited } from './lib/api-auth.js';
+import { signPortalSession } from './lib/portal-session.js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
@@ -45,6 +47,25 @@ export default async function handler(req, res) {
 
     const { action } = req.body || {};
 
+    // ── Surveyor-side actions need a signed-in Nora user who owns the project ──
+    // (2 Dec 2026: these were open to anyone, and list_users returned every portal invite token.)
+    const OWNER_ACTIONS = ['invite', 'list_users', 'revoke', 'create_approval', 'list_approvals', 'delete_approval'];
+    if (OWNER_ACTIONS.includes(action)) {
+      const auth = await authenticate(req);
+      if (!auth || auth.internal) return res.status(401).json({ error: 'Please sign in' });
+      const b = req.body || {};
+      let pid = b.project_id;
+      if (action === 'revoke') pid = (await supabase.from('portal_users').select('project_id').eq('id', b.portal_user_id).maybeSingle()).data?.project_id;
+      if (action === 'delete_approval') pid = (await supabase.from('portal_approvals').select('project_id').eq('id', b.approval_id).maybeSingle()).data?.project_id;
+      if (!pid || !(await userOwnsProject(auth, pid, supabase))) return res.status(404).json({ error: 'Not found' });
+    } else if (['login', 'activate', 'request_reset', 'reset_password'].includes(action)) {
+      // Public by design (the portal user is not a Nora subscriber). Throttle guessing.
+      const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
+      if (rateLimited(`portal:${action}:${ip}`, 20, 15 * 60 * 1000) || rateLimited(`portal:${action}:${String(req.body?.email || req.body?.token || '').toLowerCase().slice(0, 80)}`, 8, 15 * 60 * 1000)) {
+        return res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+      }
+    }
+
     // ── Account owner: invite a client or subcontractor to the portal ────────
     if (action === 'invite') {
       const { project_id, email, name, user_type, subcontractor_id } = req.body;
@@ -80,20 +101,21 @@ export default async function handler(req, res) {
           `<p>This link is unique to you — please don't share it.</p>`,
       });
 
-      return res.status(200).json({ portal_user: data, invite_url: inviteUrl, email_sent: emailSent });
+      const { invite_token: _t, password_hash: _p, ...safeUser } = data;
+      return res.status(200).json({ portal_user: safeUser, invite_url: inviteUrl, email_sent: emailSent });
     }
 
     // ── List portal users for a project (account owner side) ─────────────────
     if (action === 'list_users') {
       const { project_id } = req.body;
-      const { data } = await supabase.from('portal_users').select('*').eq('project_id', project_id).order('invited_at', { ascending: false });
+      const { data } = await supabase.from('portal_users').select('id, project_id, email, name, user_type, subcontractor_id, invite_status, invited_at, activated_at, last_login_at').eq('project_id', project_id).order('invited_at', { ascending: false });
       return res.status(200).json({ users: data || [] });
     }
 
     // ── Revoke a portal user's access ─────────────────────────────────────────
     if (action === 'revoke') {
       const { portal_user_id } = req.body;
-      const { data } = await supabase.from('portal_users').update({ invite_status: 'revoked' }).eq('id', portal_user_id).select('*').single();
+      const { data } = await supabase.from('portal_users').update({ invite_status: 'revoked', invite_token: null }).eq('id', portal_user_id).select('id, project_id, email, name, user_type, invite_status').single();
       return res.status(200).json({ user: data });
     }
 
@@ -192,10 +214,8 @@ export default async function handler(req, res) {
 
       await supabase.from('portal_users').update({ last_login_at: new Date().toISOString() }).eq('id', user.id);
 
-      // Simple session token — signed with a server secret, includes user id + expiry
-      const sessionToken = Buffer.from(JSON.stringify({
-        uid: user.id, pid: user.project_id, exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
-      })).toString('base64');
+      // HMAC-signed session token (api/lib/portal-session.js); the old unsigned token could be forged.
+      const sessionToken = signPortalSession({ uid: user.id, pid: user.project_id });
 
       return res.status(200).json({
         session_token: sessionToken,

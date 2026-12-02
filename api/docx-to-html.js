@@ -3,7 +3,8 @@
 // Used by NoticeReviewModal to render editable notice content
 
 import './lib/log-guard.js';
-export default async function handler(req, res) {
+import { withUser } from './lib/api-auth.js';
+async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const { docx_b64 } = req.body;
@@ -31,3 +32,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+
+// Signed-in subscribers only (no stored records are read; the content arrives in the request).
+export default withUser(handler);

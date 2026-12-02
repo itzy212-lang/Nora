@@ -3,13 +3,14 @@
 // No external API calls — pure in-process Node.js.
 
 import './lib/log-guard.js';
+import { withUser } from './lib/api-auth.js';
 import { PDFDocument } from 'pdf-lib';
 
 export const config = {
   api: { bodyParser: { sizeLimit: '30mb' } },
 };
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const { pdf_b64, filename = 'document.pdf' } = req.body;
@@ -40,3 +41,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+
+// Signed-in subscribers only (no stored records are read; the content arrives in the request).
+export default withUser(handler);

@@ -4,9 +4,10 @@
 // Remove once payload is captured.
 
 import './lib/log-guard.js';
+import { withUser } from './lib/api-auth.js';
 import { createClient } from '@supabase/supabase-js';
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
 
   const sb = createClient(
@@ -38,3 +39,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ ok: false, error: err.message });
   }
 }
+
+// Developer / diagnostic tool: administrators and Nora's own server only.
+export default withUser(handler, { admin: true, allowInternal: true });

@@ -1,4 +1,5 @@
 import './lib/log-guard.js';
+import { withUser } from './lib/api-auth.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 /**
  * /api/drafting-test
@@ -67,7 +68,7 @@ async function callOpenAI({ messages, temperature = 0.62, label }) {
   };
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'POST only' });
   }
@@ -155,3 +156,6 @@ Begin with the greeting. End with Kind regards,`;
     results: [resultA, resultB, resultC],
   });
 }
+
+// Developer / diagnostic tool: administrators and Nora's own server only.
+export default withUser(handler, { admin: true, allowInternal: true });

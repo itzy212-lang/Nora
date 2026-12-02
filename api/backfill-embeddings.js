@@ -1,4 +1,5 @@
 import './lib/log-guard.js';
+import { withUser } from './lib/api-auth.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 // api/backfill-embeddings.js
 // One-time backfill of missing embeddings in project_memory
@@ -8,7 +9,7 @@ export const config = { maxDuration: 120 };
 import { createClient } from '@supabase/supabase-js';
 import { allowedOwnerKeys, allowedProjectIds } from './lib/plan-owners.js';
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.headers['x-nora-manual'] !== 'true') return res.status(401).json({ error: 'Unauthorized' });
 
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -43,3 +44,6 @@ export default async function handler(req, res) {
 
   return res.status(200).json({ ok: true, done, failed, total: rows?.length || 0 });
 }
+
+// Developer / diagnostic tool: administrators and Nora's own server only.
+export default withUser(handler, { admin: true, allowInternal: true });

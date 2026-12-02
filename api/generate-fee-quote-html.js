@@ -4,6 +4,7 @@
 //          fee_notice (per AO), fee_soc, fee_agreed, fee_separate, quote_ref, bo_email
 
 import './lib/log-guard.js';
+import { withUser } from './lib/api-auth.js';
 const DARK   = '#1f2d3d';
 const MID    = '#e8ecf0';
 const LIGHT  = '#f7f8fa';
@@ -52,7 +53,7 @@ function optionRow(num, title, fee, perProp, notes, shade, discountPct) {
   </tr>`;
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
@@ -182,3 +183,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+
+// Signed-in subscribers only (no stored records are read; the content arrives in the request).
+export default withUser(handler);

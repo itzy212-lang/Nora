@@ -2,6 +2,7 @@
 // Project chat upload route. Uploads files to Supabase, extracts readable text from PDFs/DOCX/TXT/CSV,
 // and stores the extracted text in project_memory so Ely can use uploaded documents in project chat.
 
+import { withUser, requireSelf, requireProject } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import formidable from 'formidable';
@@ -112,7 +113,7 @@ async function extractText({ buffer, fileName, mimeType }) {
   }
 }
 
-export default async function handler(req, res) {
+async function handler(req, res, auth) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -142,6 +143,9 @@ export default async function handler(req, res) {
     if (!userId) {
       return res.status(400).json({ error: 'user_id is required' });
     }
+    // The form arrives as multipart, so identity and project are checked here, after it is read, not trusted.
+    if (!requireSelf(auth, res, { email: userId })) return;
+    if (projectId && !(await requireProject(auth, res, projectId))) return;
     const projectRef = firstField(fields.project_ref, '');
     const originalName = uploaded.originalFilename || 'uploaded-file';
     const mimeType = uploaded.mimetype || 'application/octet-stream';
@@ -253,3 +257,5 @@ export default async function handler(req, res) {
     });
   }
 }
+
+export default withUser(handler);

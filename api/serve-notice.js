@@ -1,5 +1,6 @@
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
+import { withUser } from './lib/api-auth.js';
 
 function getSupabase() {
   return createClient(
@@ -43,8 +44,7 @@ async function safeInsert(supabase, table, payload) {
   throw lastError || new Error(`Could not insert ${table}`);
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -141,3 +141,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ success: false, error: err.message || 'Could not record served notice' });
   }
 }
+
+// Records a served notice: signed-in subscriber, and the project must be theirs.
+export default withUser(handler, { project: req => req.body?.project_id || undefined });

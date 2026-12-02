@@ -1,6 +1,7 @@
 // api/briefing.js
 // Returns structured per-AO briefing cards for the morning briefing chat view
 
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { daysSinceProgress } from './lib/aoProgress.js';
@@ -106,8 +107,7 @@ function buildActions(ao, level) {
   return actions;
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+async function handler(req, res, auth) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
@@ -118,6 +118,7 @@ export default async function handler(req, res) {
     const { data: projects, error: projErr } = await sb
       .from('projects')
       .select('id, ref, bo_premise_address, status, created_at, aos, fee, fee_invoiced')
+      .eq('user_id', auth.userId) // only the signed-in user's own projects
       .neq('status', 'complete')
       .neq('status', 'closed')
       .neq('status', 'award_served')
@@ -152,6 +153,7 @@ export default async function handler(req, res) {
       .not('folder', 'eq', 'sent')
       .or('is_sent.is.null,is_sent.eq.false')
       .or('is_draft.is.null,is_draft.eq.false')
+      .or(`user_id.eq."${auth.userId}",user_id.eq."${auth.email}"`) // only the signed-in user's own mail
       .eq('is_replied', false)
       .gte('received_at', since60)
       .order('received_at', { ascending: false })
@@ -355,3 +357,5 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+
+export default withUser(handler);

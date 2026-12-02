@@ -1,19 +1,12 @@
 // api/portal-data.js
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
+import { verifyPortalSession } from './lib/portal-session.js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
-function verifySession(sessionToken) {
-  try {
-    const decoded = JSON.parse(Buffer.from(sessionToken, 'base64').toString('utf8'));
-    if (!decoded.uid || !decoded.pid || !decoded.exp) return null;
-    if (Date.now() > decoded.exp) return null;
-    return decoded;
-  } catch {
-    return null;
-  }
-}
+// Signed tokens only (api/lib/portal-session.js). Unsigned or tampered tokens are rejected.
+const verifySession = verifyPortalSession;
 
 // Given a portal user's identity, return the visibility filter condition to apply
 function buildVisibilityFilter(user) {

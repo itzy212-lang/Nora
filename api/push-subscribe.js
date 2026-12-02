@@ -1,6 +1,7 @@
 // api/push-subscribe.js
 // Saves or removes a Web Push subscription for the current user
 
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -10,10 +11,9 @@ function getSupabase() {
   });
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+async function handler(req, res, auth) {
   res.setHeader('Access-Control-Allow-Methods', 'POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   const sb = getSupabase();
@@ -22,7 +22,8 @@ export default async function handler(req, res) {
   if (!subscription?.endpoint) return res.status(400).json({ error: 'No subscription endpoint' });
 
   if (req.method === 'DELETE') {
-    await sb.from('push_subscriptions').delete().eq('endpoint', subscription.endpoint);
+    // Only the signed-in user's own subscription can be removed.
+    await sb.from('push_subscriptions').delete().eq('endpoint', subscription.endpoint).in('user_id', [String(auth.userId), String(auth.email)]);
     return res.status(200).json({ ok: true });
   }
 
@@ -59,3 +60,5 @@ export default async function handler(req, res) {
 
   return res.status(405).json({ error: 'Method not allowed' });
 }
+
+export default withUser(handler, { claim: req => ({ email: req.body?.user_id || undefined }) });

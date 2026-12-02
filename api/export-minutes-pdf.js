@@ -1,5 +1,6 @@
 // api/export-minutes-pdf.js
 import './lib/log-guard.js';
+import { withUser } from './lib/api-auth.js';
 const API2PDF_ENDPOINT = 'https://v2.api2pdf.com/chrome/pdf/html';
 
 function getApiKey() {
@@ -32,7 +33,7 @@ function injectPdfCss(html = '') {
   return `<!DOCTYPE html><html><head>${css}</head><body>${html}</body></html>`;
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   try {
     if (req.method !== 'POST') {
       return res.status(405).json({ error: 'Method not allowed' });
@@ -103,3 +104,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message || 'Minutes PDF export failed' });
   }
 }
+
+// Signed-in subscribers only (no stored records are read; the content arrives in the request).
+export default withUser(handler);

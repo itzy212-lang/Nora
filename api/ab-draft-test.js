@@ -1,4 +1,5 @@
 import './lib/log-guard.js';
+import { withUser } from './lib/api-auth.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 // api/ab-draft-test.js
 // Controlled A/B comparison: full current prompt vs pre-brain-split prompt
@@ -241,7 +242,7 @@ async function loadProjectEmailsForTest(projectId) {
   }).join('\n\n---\n\n');
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -339,3 +340,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+
+// Developer / diagnostic tool: administrators and Nora's own server only.
+export default withUser(handler, { admin: true, allowInternal: true });

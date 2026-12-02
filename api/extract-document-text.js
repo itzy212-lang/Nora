@@ -5,6 +5,7 @@
 // being able to paste text in by hand.
 
 import './lib/log-guard.js';
+import { withUser } from './lib/api-auth.js';
 import mammoth from 'mammoth';
 import pdfParse from 'pdf-parse';
 
@@ -12,7 +13,7 @@ export const config = {
   api: { bodyParser: { sizeLimit: '20mb' } },
 };
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
@@ -46,3 +47,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message || 'Text extraction failed' });
   }
 }
+
+// Signed-in subscribers only (no stored records are read; the content arrives in the request).
+export default withUser(handler);

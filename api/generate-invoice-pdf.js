@@ -1,5 +1,6 @@
 // api/generate-invoice-pdf.js
 
+import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { uploadToOneDrive, getProjectFolderInfo } from './onedrive-helper.js';
@@ -366,7 +367,7 @@ async function loadInvoiceSettings(sb) {
   }
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -506,3 +507,6 @@ export default async function handler(req, res) {
     });
   }
 }
+
+// Signed-in subscribers only; the user and project named in the request must be theirs.
+export default withUser(handler, { allowInternal: true, claim: req => ({ email: req.body?.user_id || undefined }), project: req => (req.body?.project_id || req.body?.invoice?.project_id || undefined) });

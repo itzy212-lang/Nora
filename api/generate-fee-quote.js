@@ -4,6 +4,7 @@
 //          fee_notice, fee_soc, fee_agreed, fee_separate, quote_ref
 
 import './lib/log-guard.js';
+import { withUser } from './lib/api-auth.js';
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
          AlignmentType, BorderStyle, WidthType, ShadingType, LevelFormat } from 'docx';
 
@@ -98,7 +99,7 @@ function generateQuoteRef() {
   return `SQ1-FQ-${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${Math.floor(Math.random()*900+100)}`;
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
@@ -266,3 +267,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 }
+
+// Signed-in subscribers only (no stored records are read; the content arrives in the request).
+export default withUser(handler);
