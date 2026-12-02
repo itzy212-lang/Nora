@@ -1,3 +1,4 @@
+import { openaiChat } from './lib/openai-call.js';
 import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
@@ -16,8 +17,7 @@ async function handler(req, res, auth) {
   const { project_id } = req.body || {};
   if (!project_id) return res.status(400).json({ error: 'Missing project_id' });
 
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
-  if (!anthropicKey) return res.status(500).json({ error: 'Missing ANTHROPIC_API_KEY' });
+  if (!process.env.OPENAI_API_KEY) return res.status(500).json({ error: 'Missing OPENAI_API_KEY' });
 
   try {
     // Get all non-summary entries for this project, oldest first
@@ -84,25 +84,10 @@ Write in clear professional bullet points organised chronologically. Preserve sp
 Entries to summarise:
 ${entriesText}`;
 
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': anthropicKey,
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'claude-opus-4-6',
-        max_tokens: 2048,
-        system: 'You are a professional party wall surveying assistant. Create concise, factual summaries that preserve all important dates, names, and facts.',
-        messages: [{ role: 'user', content: prompt }],
-      }),
+    const { text: summaryText } = await openaiChat('project_brain_summary', {
+      system: 'You are a professional party wall surveying assistant. Create concise, factual summaries that preserve all important dates, names, and facts.',
+      user: prompt,
     });
-
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload?.error?.message || 'Summarisation failed');
-
-    const summaryText = payload.content?.[0]?.text || '';
     if (!summaryText) throw new Error('Empty summary returned');
 
     // Delete old summary if exists, then insert new one

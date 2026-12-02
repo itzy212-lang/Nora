@@ -1,3 +1,4 @@
+import { openaiChat, textPart, imagePart, pdfPart, stripFences } from './lib/openai-call.js';
 import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
@@ -30,7 +31,7 @@ function aoServiceAddress(ao = {}) {
 
 // ── AI extraction ──────────────────────────────────────────────────────────
 
-async function extractStructuredData(message, projectMeta, uploadedFiles, apiKey) {
+async function extractStructuredData(message, projectMeta, uploadedFiles) {
   const fileDescriptions = (uploadedFiles || []).map(f => `[Uploaded: ${f.name}]`).join('\n');
 
   const prompt = `You are an expert Party Wall Surveyor preparing a formal Party Agreement document. Always use British English spelling and legal terminology throughout.
@@ -93,46 +94,27 @@ ${fileDescriptions ? `Uploaded documents:\n${fileDescriptions}\n` : ''}
 Dictated notes:
 ${message || '(Generate based on project context)'}`;
 
-  const messages = [{ role: 'user', content: prompt }];
-
+  let content = prompt;
   if (uploadedFiles && uploadedFiles.length > 0) {
-    const contentParts = [{ type: 'text', text: prompt }];
+    const contentParts = [textPart(prompt)];
     for (const file of uploadedFiles) {
-      if (file.type === 'application/pdf' || file.type?.startsWith('image/')) {
-        contentParts.push({
-          type: file.type === 'application/pdf' ? 'document' : 'image',
-          source: { type: 'base64', media_type: file.type, data: file.base64 },
-        });
-      }
+      if (file.type === 'application/pdf') contentParts.push(pdfPart(file.name || 'document.pdf', file.base64));
+      else if (file.type?.startsWith('image/')) contentParts.push(imagePart(file.type, file.base64));
     }
-    messages[0] = { role: 'user', content: contentParts };
+    content = contentParts;
   }
 
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'claude-opus-4-6',
-      max_tokens: 4096,
-      system: 'You are an expert Party Wall Surveyor. Return only valid JSON. Use British English and formal legal register.',
-      messages,
-    }),
+  const { text } = await openaiChat('dispute_agreement', {
+    system: 'You are an expert Party Wall Surveyor. Return only valid JSON. Use British English and formal legal register.',
+    content,
+    json: true,
   });
-
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload?.error?.message || 'Claude extraction failed');
-
-  const raw = payload.content?.[0]?.text || '';
-  return JSON.parse(raw.replace(/```json|```/g, '').trim());
+  return JSON.parse(stripFences(text));
 }
 
 // ── Refine ─────────────────────────────────────────────────────────────────
 
-async function refineStructuredData(instruction, existingData, projectMeta, apiKey) {
+async function refineStructuredData(instruction, existingData, projectMeta) {
   const prompt = `You are an expert Party Wall Surveyor. Apply the following instruction to the existing Party Agreement JSON and return the COMPLETE updated JSON. Return ONLY valid JSON, no markdown.
 
 Instruction: ${instruction}
@@ -144,26 +126,12 @@ Project context:
 Building Owner: ${projectMeta.bo_names || ''}
 Building Owner address: ${projectMeta.bo_address || ''}`;
 
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'claude-opus-4-6',
-      max_tokens: 4096,
-      system: 'You are an expert Party Wall Surveyor. Apply the requested change and return complete updated JSON only.',
-      messages: [{ role: 'user', content: prompt }],
-    }),
+  const { text } = await openaiChat('dispute_agreement', {
+    system: 'You are an expert Party Wall Surveyor. Apply the requested change and return complete updated JSON only.',
+    user: prompt,
+    json: true,
   });
-
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload?.error?.message || 'Refinement failed');
-
-  const raw = payload.content?.[0]?.text || '';
-  return JSON.parse(raw.replace(/```json|```/g, '').trim());
+  return JSON.parse(stripFences(text));
 }
 
 // ── HTML renderer ──────────────────────────────────────────────────────────
@@ -418,8 +386,7 @@ async function handler(req, res, auth) {
       ao_service_address: aoServiceAddress(primaryAO),
     };
 
-    const anthropicKey = process.env.ANTHROPIC_API_KEY;
-    if (!anthropicKey) return res.status(500).json({ error: 'Missing ANTHROPIC_API_KEY' });
+    if (!process.env.OPENAI_API_KEY) return res.status(500).json({ error: 'Missing OPENAI_API_KEY' });
 
     // ── PDF export ──
     if (export_pdf && preview_html) {
@@ -436,7 +403,7 @@ async function handler(req, res, auth) {
 
     // ── Refinement ──
     if (refinement_instruction && existing_structured_data) {
-      const updatedData = await refineStructuredData(refinement_instruction, existing_structured_data, projectMeta, anthropicKey);
+      const updatedData = await refineStructuredData(refinement_instruction, existing_structured_data, projectMeta);
       const html = renderAgreementHtml(updatedData, projectMeta);
       return res.status(200).json({ preview_html: html, structured_data: updatedData });
     }
@@ -446,7 +413,7 @@ async function handler(req, res, auth) {
       return res.status(400).json({ error: 'Missing message or uploaded files' });
     }
 
-    const data = await extractStructuredData(message || '', projectMeta, uploaded_files || [], anthropicKey);
+    const data = await extractStructuredData(message || '', projectMeta, uploaded_files || []);
     const html = renderAgreementHtml(data, projectMeta);
 
     return res.status(200).json({ preview_html: html, structured_data: data });

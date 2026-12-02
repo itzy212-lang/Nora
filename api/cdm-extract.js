@@ -1,10 +1,9 @@
 // CDM 2015 Variable Extractor - Nora API
 // Receives pre-extracted document text from cdm-build
-// Just calls Claude and returns structured JSON - no file parsing here
+// Just calls the model (OpenAI, function cdm_extract in api/lib/model-config.js) and returns structured JSON - no file parsing here
 
 import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
-const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY
 
 const CDM_VARIABLES = [
   'PROJECT_DESCRIPTION','PROJECT_DESCRIPTION_FULL','PROGRAMME_DURATION',
@@ -85,9 +84,9 @@ async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  if (!ANTHROPIC_KEY) {
-    console.error('[cdm-extract] ANTHROPIC_API_KEY is not set')
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY is not configured on this server' })
+  if (!process.env.OPENAI_API_KEY) {
+    console.error('[cdm-extract] OPENAI_API_KEY is not set')
+    return res.status(500).json({ error: 'OPENAI_API_KEY is not configured on this server' })
   }
 
   try {
@@ -102,30 +101,14 @@ async function handler(req, res) {
     const variableList = CDM_VARIABLES.join('\n')
     const userMessage = `Extract these variables from the construction documents below.\n\nVARIABLES:\n${variableList}\n\nDOCUMENTS:\n${document_text}\n\nReturn ONLY the JSON object.`
 
-    const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': ANTHROPIC_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-opus-4-6',
-        max_tokens: 4000,
-        system: SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: userMessage }],
-      }),
-    })
-
-    if (!apiRes.ok) {
-      const errBody = await apiRes.text()
-      console.error('[cdm-extract] Anthropic error status:', apiRes.status, 'body length:', errBody.length)
-      return res.status(500).json({ error: `Anthropic API error ${apiRes.status}` })
+    let rawText = ''
+    try {
+      ;({ text: rawText } = await openaiChat('cdm_extract', { system: SYSTEM_PROMPT, user: userMessage, json: true }))
+    } catch (e) {
+      console.error('[cdm-extract] OpenAI error status:', e.status || 'n/a')
+      return res.status(500).json({ error: `AI service error ${e.status || ''}`.trim() })
     }
-
-    const apiData = await apiRes.json()
-    const rawText = apiData.content?.[0]?.text || ''
-    console.log('[cdm-extract] Claude raw response length:', rawText.length)
+    console.log('[cdm-extract] raw response length:', rawText.length)
 
     let extracted
     try {
@@ -133,7 +116,7 @@ async function handler(req, res) {
       extracted = JSON.parse(clean)
     } catch (e) {
       console.error('[cdm-extract] JSON parse failed; output length', rawText.length)
-      return res.status(500).json({ error: 'Claude returned invalid JSON' })
+      return res.status(500).json({ error: 'The model returned invalid JSON' })
     }
 
     // Merge company profile

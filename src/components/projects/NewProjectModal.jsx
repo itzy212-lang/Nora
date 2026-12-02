@@ -577,7 +577,7 @@ export default function NewProjectModal({ onClose, onCreated, defaultStage = 'li
                     {extracting ? (
                       <div>
                         <div style={{ fontSize: 14, color: '#3b82f6', fontWeight: 600 }}>🔍 Reading documents...</div>
-                        <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>Claude is extracting project details and scope of works</div>
+                        <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>Nora is extracting project details and scope of works</div>
                       </div>
                     ) : uploadFiles.length > 0 ? (
                       <div>

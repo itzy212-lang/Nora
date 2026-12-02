@@ -22,6 +22,7 @@ import { loadStatutoryReference } from './lib/statutory-reference.js';
 import { withUserKnowledge } from './lib/user-knowledge.js';
 import { buildConversationSearchQuery, excludeCurrentSessionChat, extractLiteralTerms, snippetsAroundTerms, extractCalendarDays, dayEmailItems } from './lib/retrieval-queries.js';
 import { buildStage1Context } from './lib/stage1-context.js';
+import { openaiChat, textPart, pdfPart } from './lib/openai-call.js';
 import { validateBriefShape } from './lib/stage1-schema.js';
 import { applyDependencyValidation } from './lib/stage1-dependency-graph.js';
 import { resolveStage1State, computeBriefForInjection, STAGE1_STATE } from './lib/stage1-state.js';
@@ -34,7 +35,6 @@ import { resolveStage1State, computeBriefForInjection, STAGE1_STATE } from './li
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const OPENAI_KEY = process.env.OPENAI_API_KEY;
-const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
 
 function getSupabase() {
   if (!SUPABASE_URL || !SUPABASE_KEY) return null;
@@ -2495,33 +2495,15 @@ async function fetchEmailAttachments(emailId) {
       if (isPdf) {
         try {
           const base64 = buffer.toString('base64');
-          const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-api-key': process.env.ANTHROPIC_API_KEY,
-              'anthropic-version': '2023-06-01',
-              'anthropic-beta': 'pdfs-2024-09-25',
-            },
-            body: JSON.stringify({
-              model: 'claude-sonnet-4-6',
-              max_tokens: 2000,
-              messages: [{
-                role: 'user',
-                content: [
-                  { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } },
-                  { type: 'text', text: 'This is an architectural drawing or construction document for a party wall survey. Please extract and describe: (1) What type of document is this? (2) What floor/area does it cover? (3) Key dimensions, room names, spaces shown. (4) Any party walls, shared walls, or boundary walls marked. (5) Any proposed structural works — excavations, underpinning, beams, extensions. (6) Symbol legend if present. (7) Any written notes or specifications. Be concise but thorough.' }
-                ]
-              }]
-            })
+          // Reads the attached drawing/PDF with the vision-capable model set for function attachment_vision
+          // (api/lib/model-config.js); this used to call Anthropic.
+          const { text: visionText } = await openaiChat('attachment_vision', {
+            content: [pdfPart(fname || 'attachment.pdf', base64), textPart('This is an architectural drawing or construction document for a party wall survey. Please extract and describe: (1) What type of document is this? (2) What floor/area does it cover? (3) Key dimensions, room names, spaces shown. (4) Any party walls, shared walls, or boundary walls marked. (5) Any proposed structural works — excavations, underpinning, beams, extensions. (6) Symbol legend if present. (7) Any written notes or specifications. Be concise but thorough.')],
           });
-          if (claudeRes.ok) {
-            const claudeData = await claudeRes.json();
-            extractedText = claudeData?.content?.[0]?.text || '';
-            console.log('[ely-smart] Claude Vision extracted', extractedText.length, 'chars');
-          }
+          extractedText = visionText || '';
+          console.log('[ely-smart] Vision extracted', extractedText.length, 'chars');
         } catch (visionErr) {
-          console.warn('[ely-smart] Claude Vision failed:', visionErr.name);
+          console.warn('[ely-smart] Vision failed:', visionErr.name);
         }
       } else if (isDocx) {
         try {

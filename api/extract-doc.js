@@ -1,10 +1,11 @@
+import { openaiChat, textPart, imagePart, pdfPart } from './lib/openai-call.js';
 import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 // api/extract-doc.js
 // Accepts multipart file upload — handles:
-// - .docx/.doc: mammoth text extraction → Claude text analysis
-// - .pdf: rendered as base64 → Claude Vision
-// - .jpg/.jpeg/.png: base64 → Claude Vision (drawings)
+// - .docx/.doc: mammoth text extraction → text analysis (OpenAI, function doc_extract)
+// - .pdf: base64 → vision (OpenAI, function doc_extract)
+// - .jpg/.jpeg/.png: base64 → vision (drawings)
 // Returns structured JSON: project details + scope items
 
 import formidable from 'formidable';
@@ -13,7 +14,6 @@ import path from 'path';
 
 export const config = { api: { bodyParser: false } };
 
-const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
 const OPENAI_KEY = process.env.OPENAI_API_KEY;
 
 // Extract text from docx using mammoth
@@ -25,7 +25,7 @@ async function extractDocxText(bufferOrPath) {
   return result.value;
 }
 
-// Get media type for Claude Vision
+// Get media type for the vision call
 function getMediaType(fileName) {
   const ext = path.extname(fileName).toLowerCase();
   if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
@@ -253,57 +253,22 @@ async function handler(req, res) {
     let rawJson = '';
 
     if (isDrawing || isPdf) {
-      // Vision mode — drawings/PDFs go to GPT-5.6 Luna (cheap, capable multimodal
-      // extraction — pattern/structure extraction from a drawing doesn't need
-      // frontier reasoning depth). This is the ONLY branch routed to OpenAI —
-      // text/docx extraction below stays on Claude.
+      // Vision mode: drawings and PDFs go to the model set for function doc_extract in api/lib/model-config.js
+      // (the light tier, the same model this path already used). PDFs go as 'file' parts (text and page images are
+      // read server-side), plain images as 'image_url'; they are NOT interchangeable.
       const base64Data = fileBuffer.toString('base64');
       const mediaType = getMediaType(fileName);
-      const dataUrl = `data:${mediaType};base64,${base64Data}`;
-
-      // GPT-4o accepts PDFs natively via the 'file' content type (extracts both
-      // text and page images server-side). Plain images (jpg/png) use 'image_url'.
-      // These are NOT interchangeable — sending a PDF as image_url silently
-      // produces poor/garbled results rather than a clear error.
       const contentParts = isPdf
-        ? [
-            { type: 'text', text: selectedPrompt },
-            { type: 'file', file: { filename: fileName || 'drawing.pdf', file_data: dataUrl } },
-          ]
-        : [
-            { type: 'text', text: selectedPrompt },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ];
-
-      const gptRes = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${OPENAI_KEY}`,
-        },
-        body: JSON.stringify({
-          model: 'gpt-5.6-luna',
-          max_completion_tokens: 4000,
-          messages: [{
-            role: 'user',
-            content: contentParts,
-          }],
-        }),
-      });
-
-      if (!gptRes.ok) {
-        const err = await gptRes.text();
-        return res.status(500).json({ error: 'Luna drawing extraction failed', detail: err });
+        ? [textPart(selectedPrompt), pdfPart(fileName || 'drawing.pdf', base64Data)]
+        : [textPart(selectedPrompt), imagePart(mediaType, base64Data)];
+      try {
+        ({ text: rawJson } = await openaiChat('doc_extract', { content: contentParts, json: true }));
+      } catch (e) {
+        console.error('[extract-doc] drawing extraction failed:', e.status || e.message);
+        return res.status(500).json({ error: 'Drawing extraction failed' });
       }
-
-      const gptData = await gptRes.json();
-      rawJson = gptData?.choices?.[0]?.message?.content || '';
     } else {
-      // Text mode — extract text first, then send to a model for structuring.
-      // Toggle: EXTRACT_TEXT_USE_CLAUDE=true routes this to Claude Opus (higher
-      // cost, was the original default). Unset/false = Luna (default as of
-      // 19 July 2026 — cheaper, single-provider, testing quality before re-enabling
-      // Claude as an option).
+      // Text mode: extract the text first, then ask the same configured model to structure it.
       let rawText = '';
       if (isDocx) {
         rawText = await extractDocxText(fileBuffer);
@@ -314,57 +279,11 @@ async function handler(req, res) {
       }
 
       const truncated = rawText.slice(0, 40000);
-      const useClaude = process.env.EXTRACT_TEXT_USE_CLAUDE === 'true';
-
-      if (useClaude) {
-        const claudeMessages = [{
-          role: 'user',
-          content: `${TEXT_PROMPT}\n\nDOCUMENT:\n${truncated}`
-        }];
-
-        const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': ANTHROPIC_KEY,
-            'anthropic-version': '2023-06-01',
-            'anthropic-beta': 'pdfs-2024-09-25', // enable PDF support
-          },
-          body: JSON.stringify({
-            model: 'claude-opus-4-6',
-            max_tokens: 4000,
-            messages: claudeMessages,
-          }),
-        });
-
-        if (!claudeRes.ok) {
-          const err = await claudeRes.text();
-          return res.status(500).json({ error: 'Claude extraction failed', detail: err });
-        }
-
-        const claudeData = await claudeRes.json();
-        rawJson = claudeData?.content?.[0]?.text || '';
-      } else {
-        const lunaRes = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${OPENAI_KEY}`,
-          },
-          body: JSON.stringify({
-            model: 'gpt-5.6-luna',
-            max_completion_tokens: 4000,
-            messages: [{ role: 'user', content: `${TEXT_PROMPT}\n\nDOCUMENT:\n${truncated}` }],
-          }),
-        });
-
-        if (!lunaRes.ok) {
-          const err = await lunaRes.text();
-          return res.status(500).json({ error: 'Luna text extraction failed', detail: err });
-        }
-
-        const lunaData = await lunaRes.json();
-        rawJson = lunaData?.choices?.[0]?.message?.content || '';
+      try {
+        ({ text: rawJson } = await openaiChat('doc_extract', { user: `${TEXT_PROMPT}\n\nDOCUMENT:\n${truncated}`, json: true }));
+      } catch (e) {
+        console.error('[extract-doc] text extraction failed:', e.status || e.message);
+        return res.status(500).json({ error: 'Text extraction failed' });
       }
     }
 
@@ -374,7 +293,7 @@ async function handler(req, res) {
     try {
       extracted = JSON.parse(clean);
     } catch {
-      return res.status(500).json({ error: 'Could not parse Claude response', raw: clean });
+      return res.status(500).json({ error: 'Could not parse the extraction response' });
     }
 
     // Flag drawing-sourced items

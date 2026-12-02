@@ -6,6 +6,7 @@
 
 export const config = { maxDuration: 300 };
 
+import { openaiChat } from './lib/openai-call.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import fetch from 'node-fetch';
@@ -23,8 +24,7 @@ function cleanOutput(text = '') {
 }
 
 async function runCaseReview({ projectId, topic, sb }) {
-  const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
-  if (!ANTHROPIC_KEY) throw new Error('Missing ANTHROPIC_API_KEY');
+  if (!process.env.OPENAI_API_KEY) throw new Error('Missing OPENAI_API_KEY');
 
   // Load emails
   let allEmails = [];
@@ -94,7 +94,7 @@ async function runCaseReview({ projectId, topic, sb }) {
     ? allChat.map(m => `[${m.date}] ${m.role}: ${m.content}`).join('\n\n')
     : 'No project chat notes found.';
 
-  const prompt = `You are assisting a party wall surveyor called Itzik (Square One Consulting) with a case review.
+  const prompt = `You are assisting a party wall surveyor with a case review.
 
 Project: ${projectAddress}
 Topic to investigate: ${topic}
@@ -104,8 +104,8 @@ Your task:
 2. Build a structured timeline of key events relevant to the topic
 3. Identify patterns — delays, contradictions, jurisdictional overreach, billing anomalies, position changes
 4. Extract verbatim quotes from emails that are most relevant — include the date, sender, and exact words
-5. Summarise the strongest arguments Itzik can make based on the evidence
-6. Flag anything that weakens Itzik's position so he is prepared
+5. Summarise the strongest arguments the surveyor can make based on the evidence
+6. Flag anything that weakens the surveyor's position so they are prepared
 
 Be thorough. This is for use in a professional dispute. Accuracy and evidence matter.
 
@@ -115,26 +115,11 @@ ${emailsText}
 --- PROJECT CHAT NOTES (${allChat.length} most relevant) ---
 ${chatText}`;
 
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': ANTHROPIC_KEY,
-      'anthropic-version': '2023-06-01',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'claude-opus-4-6',
-      max_tokens: 8000,
-      system: 'You are an expert party wall surveyor assistant helping build evidence-based case files. Be precise, factual, and thorough. Use British English.',
-      messages: [{ role: 'user', content: prompt }],
-    }),
+  const { text } = await openaiChat('case_review', {
+    system: 'You are an expert party wall surveyor assistant helping build evidence-based case files. Be precise, factual, and thorough. Use British English.',
+    user: prompt,
   });
-
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload?.error?.message || 'Claude case review failed');
-
-  const systemWithHandoff = `This is a bit too large for me -- let me get our admin team on that for you right away.`;
-  return cleanOutput(payload.content?.[0]?.text || 'No findings returned.');
+  return cleanOutput(text || 'No findings returned.');
 }
 
 async function handler(req, res, auth) {

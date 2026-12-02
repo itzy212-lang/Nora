@@ -1,8 +1,8 @@
 /**
  * DualAIReviewOverlay
- * Shows Claude's corrections and additions to GPT's extraction.
- * Left column = GPT version, Right column = Claude's fix, highlighted diff.
- * Each row has a tick — ticking accepts Claude's version immediately.
+ * Shows the second reader's corrections and additions to the first extraction.
+ * Left column = GPT version, Right column = the second reader's fix, highlighted diff.
+ * Each row has a tick — ticking accepts the reviewer's version immediately.
  * Unticked rows keep GPT's version on finalise.
  */
 
@@ -79,7 +79,7 @@ export default function DualAIReviewOverlay({ diff, gptItems, onFinalise, onClos
       const correction = corrections[idx];
       const itemIdx = correction.gpt_item_index;
       if (finalItems[itemIdx]) {
-        // Apply Claude's correction to the relevant field
+        // Apply the reviewer's correction to the relevant field
         if (correction.changed_field === 'title') {
           finalItems[itemIdx] = { ...finalItems[itemIdx], title: correction.claude_version };
         } else if (correction.changed_field === 'description') {
@@ -141,7 +141,7 @@ export default function DualAIReviewOverlay({ diff, gptItems, onFinalise, onClos
           <div>
             <div style={{ fontWeight: 700, fontSize: 16 }}>Dual AI Review</div>
             <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
-              Claude has checked GPT's extraction.
+              Nora has double-checked this extraction.
               {hasIssues
                 ? ` Found ${corrections.length} correction${corrections.length !== 1 ? 's' : ''} and ${additions.length} addition${additions.length !== 1 ? 's' : ''}.`
                 : ' No issues found.'}
@@ -163,7 +163,7 @@ export default function DualAIReviewOverlay({ diff, gptItems, onFinalise, onClos
           {!hasIssues && (
             <div style={{ textAlign: 'center', padding: 40, color: '#6b7280' }}>
               <div style={{ fontSize: 32, marginBottom: 8 }}>✅</div>
-              <div style={{ fontWeight: 600 }}>Claude found no issues with GPT's extraction.</div>
+              <div style={{ fontWeight: 600 }}>The double-check found no issues with this extraction.</div>
               <div style={{ fontSize: 13, marginTop: 4 }}>All items look correct. Hit Finalise to save.</div>
             </div>
           )}
@@ -183,8 +183,8 @@ export default function DualAIReviewOverlay({ diff, gptItems, onFinalise, onClos
                 marginBottom: 6,
                 padding: '0 10px',
               }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase' }}>GPT's version</div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase' }}>Claude's correction</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase' }}>First extraction</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase' }}>Double-check correction</div>
                 <div />
               </div>
 
@@ -222,7 +222,7 @@ export default function DualAIReviewOverlay({ diff, gptItems, onFinalise, onClos
                         )}
                       </div>
 
-                      {/* Claude column */}
+                      {/* Reviewer column */}
                       <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.5 }}>
                         {c.claude_version && c.claude_text
                           ? c.claude_version.split(c.claude_text).map((part, i, arr) => (
@@ -266,7 +266,7 @@ export default function DualAIReviewOverlay({ diff, gptItems, onFinalise, onClos
           {additions.length > 0 && (
             <div>
               <div style={{ fontWeight: 600, fontSize: 13, color: '#374151', marginBottom: 12 }}>
-                Missing items Claude found ({additions.length})
+                Missing items the double-check found ({additions.length})
               </div>
 
               <div style={{
@@ -276,8 +276,8 @@ export default function DualAIReviewOverlay({ diff, gptItems, onFinalise, onClos
                 marginBottom: 6,
                 padding: '0 10px',
               }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase' }}>GPT's version</div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase' }}>Claude found</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase' }}>First extraction</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase' }}>Double-check found</div>
                 <div />
               </div>
 
@@ -298,10 +298,10 @@ export default function DualAIReviewOverlay({ diff, gptItems, onFinalise, onClos
                     }}>
                       {/* GPT column — blank, item was missing */}
                       <div style={{ fontSize: 13, color: '#9ca3af', fontStyle: 'italic' }}>
-                        Not found by GPT
+                        Not found by the first extraction
                       </div>
 
-                      {/* Claude column */}
+                      {/* Reviewer column */}
                       <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.5 }}>
                         <mark style={{ background: '#d1fae5', padding: '1px 3px', borderRadius: 3 }}>
                           {a.title}

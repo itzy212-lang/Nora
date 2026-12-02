@@ -1,8 +1,9 @@
 // api/verify-extraction.js
 // Takes GPT-4o's extraction result + the original file/drawing
-// Claude's job: mark GPT's work — find mistakes and missing items only
+// The second reader's job (OpenAI, function extraction_verify in api/lib/model-config.js): mark the first extraction's work — find mistakes and missing items only
 // Returns a structured diff: corrections + additions
 
+import { openaiChat, textPart, imagePart, pdfPart, stripFences } from './lib/openai-call.js';
 import './lib/log-guard.js';
 import formidable from 'formidable';
 import fs from 'fs';
@@ -10,7 +11,6 @@ import path from 'path';
 
 export const config = { api: { bodyParser: false } };
 
-const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
 
 function fileToBase64(filePath) {
   return fs.readFileSync(filePath).toString('base64');
@@ -99,46 +99,25 @@ async function handler(req, res) {
 
     const base64Data = fileToBase64(file.filepath);
     const mediaType = getMediaType(fileName);
-    const dataUrl = `data:${mediaType};base64,${base64Data}`;
 
     const contentParts = isPdf
-      ? [
-          { type: 'text', text: VERIFY_PROMPT(gptExtraction) },
-          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64Data } },
-        ]
-      : [
-          { type: 'text', text: VERIFY_PROMPT(gptExtraction) },
-          { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64Data } },
-        ];
+      ? [textPart(VERIFY_PROMPT(gptExtraction)), pdfPart(fileName, base64Data)]
+      : [textPart(VERIFY_PROMPT(gptExtraction)), imagePart(mediaType, base64Data)];
 
-    const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': ANTHROPIC_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 3000,
-        messages: [{ role: 'user', content: contentParts }],
-      }),
-    });
-
-    if (!claudeRes.ok) {
-      const err = await claudeRes.text();
-      return res.status(500).json({ error: 'Claude verification failed', detail: err });
+    let rawJson = '';
+    try {
+      ({ text: rawJson } = await openaiChat('extraction_verify', { content: contentParts, json: true }));
+    } catch (e) {
+      console.error('[verify-extraction] model call failed:', e.status || e.message);
+      return res.status(500).json({ error: 'Verification failed' });
     }
-
-    const claudeData = await claudeRes.json();
-    const rawJson = claudeData?.content?.[0]?.text || '';
-    const clean = rawJson.replace(/```json|```/g, '').trim();
+    const clean = stripFences(rawJson);
 
     let diff;
     try {
       diff = JSON.parse(clean);
     } catch {
-      return res.status(500).json({ error: 'Could not parse Claude verification response', raw: clean });
+      return res.status(500).json({ error: 'Could not parse the verification response' });
     }
 
     try { fs.unlinkSync(file.filepath); } catch {}

@@ -11,7 +11,7 @@ export default function QAReviewOverlay({
   subtitle,
   recommendations = [],
   notes = '',
-  reviewerName = 'Claude',
+  reviewerName = 'Nora QA',
   primaryAuthorName = 'GPT',
   onFinalise,
   onClose,

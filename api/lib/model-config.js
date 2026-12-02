@@ -47,6 +47,15 @@ export const FUNCTIONS = {
   // Moved to core on 26 Nov 2026 after the live-note comparison (Sol made no factual slips; gpt-4o did).
   soc_live:             { tier: 'core', effort: 'low', maxCompletionTokens: 8000, note: 'SOC live note processing, runs on every dictated note' },
   minutes_extract:      { tier: 'core', effort: null, maxCompletionTokens: 6000, note: 'Meeting minutes extraction' },
+  // Moved from Anthropic to OpenAI on 2 Dec 2026 (limits include hidden reasoning, so they carry headroom).
+  soc_verify:           { tier: 'core', effort: null,     maxCompletionTokens: 12000, note: 'SOC independent QA review of the generated schedule (verify-soc; currently switched off in the code)' },
+  cdm_extract:          { tier: 'core', effort: null,     maxCompletionTokens: 12000, note: 'CDM 2015 variable extraction from construction documents (cdm-extract)' },
+  doc_extract:          { tier: 'light', effort: null,    maxCompletionTokens: 12000, note: 'Reading uploaded drawings / PDFs / images into structured data (extract-doc, vision)' },
+  extraction_verify:    { tier: 'core', effort: null,     maxCompletionTokens: 8000,  note: 'Second-reader check of a document extraction (verify-extraction)' },
+  dispute_agreement:    { tier: 'core', effort: null,     maxCompletionTokens: 16000, note: 'Dispute agreement structured data: extract and refine (generate-dispute-agreement)' },
+  project_brain_summary:{ tier: 'core', effort: null,     maxCompletionTokens: 8000,  note: 'Project memory summary (summarise-project-brain)' },
+  case_review:          { tier: 'core', effort: 'medium', maxCompletionTokens: 16000, note: 'Case-law review of a project topic (case-review)' },
+  attachment_vision:    { tier: 'core', effort: null,     maxCompletionTokens: 6000,  note: 'Describing an attached drawing/PDF for chat (ely-smart)' },
 };
 
 const REASONING_MODEL = /^(gpt-5|gpt-6|o\d)/i;
