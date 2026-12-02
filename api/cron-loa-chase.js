@@ -60,7 +60,7 @@ export async function runLoaChase(sb, { now = new Date(), send = sendLOAEmail } 
         const { error: te } = await sb.from('loa_signers').update({ token_hash: loaTokenHash(token) }).eq('id', s.id);
         if (te) throw te;
       }
-      const link = host + '/loa/sign/' + token;
+      const link = host + '/loa/sign/#' + token;
       const sent = await send({ userId: request.user_id, to: [s.email], subject: 'Reminder: please sign your ' + label(request.appointment_type), text: activeMessage(s, request, link, replaced) });
       if (!sent?.sent) throw Error('reminder not delivered');
       out.chased++; out.requests++;

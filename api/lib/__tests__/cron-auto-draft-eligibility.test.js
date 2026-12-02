@@ -55,7 +55,7 @@ function makeMockSupabase(responses) {
 }
 
 describe('cron-auto-draft eligibility — read gate', () => {
-  it('an email Itzik has already opened is never eligible, regardless of anything else', async () => {
+  it('an email that has already been opened is not blocked by a read gate (reading is not an opt-out)', async () => {
     const supabase = makeMockSupabase({});
     const result = await computeSendEligibility(
       { is_read: true, thread_id: 'thread-1' },
@@ -63,7 +63,7 @@ describe('cron-auto-draft eligibility — read gate', () => {
       'owner-1'
     );
     expect(result.eligible).toBe(false);
-    expect(result.reason).toBe('read');
+    expect(result.reason).not.toBe('read'); // it is stopped, if at all, by a later rule (here: no project link)
   });
 
   it('an unread email is not blocked by the read gate itself', async () => {
@@ -529,9 +529,10 @@ describe('manual no-reply switch and timed diary entries', () => {
     const r = await computeSendEligibility({ id: 'e1', is_read: false, nora_no_reply: true, project_id: 'p1' }, {}, 'u1');
     expect(r).toMatchObject({ eligible: false, reason: 'muted' });
   });
-  it('never replies to an email that has been opened', async () => {
-    const r = await computeSendEligibility({ id: 'e1', is_read: true, project_id: 'p1' }, {}, 'u1');
-    expect(r).toMatchObject({ eligible: false, reason: 'read' });
+  it('opening an email is not an opt-out (the no-reply switch is); an opened email with the switch on stays muted', async () => {
+    // The old "read gate" was removed on purpose (see computeSendEligibility, step 0: "Reading is not an opt-out").
+    const r = await computeSendEligibility({ id: 'e1', is_read: true, nora_no_reply: true, project_id: 'p1' }, {}, 'u1');
+    expect(r).toMatchObject({ eligible: false, reason: 'muted' });
   });
   it('uses the real finish time of a meeting when one is set', () => {
     const t = { time: '10:00', end_time: '13:00' };

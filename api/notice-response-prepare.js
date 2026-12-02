@@ -1,3 +1,4 @@
+import { noticeExpiryFromNow } from './lib/public-link-guard.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHmac,createHash } from 'node:crypto';
@@ -44,7 +45,7 @@ export default async function handler(req,res){
   const {data:existing,error:lookupError}=await sb.from('notice_response_links').select('id').eq('token_hash',hash(token)).is('revoked_at',null).maybeSingle();
   if(lookupError)throw lookupError;
   if(!existing){
-   const {error:linkError}=await sb.from('notice_response_links').insert({notice_id:notice.id,user_id:user.id,token_hash:hash(token)});
+   const {error:linkError}=await sb.from('notice_response_links').insert({notice_id:notice.id,user_id:user.id,token_hash:hash(token),expires_at:noticeExpiryFromNow()});
    if(linkError&&linkError.code!=='23505')throw linkError;
   }
   const {data:settings,error:settingsError}=await sb.from('firm_settings').select('notice_response_domain,notice_response_domain_verified').eq('user_id',user.id).maybeSingle();

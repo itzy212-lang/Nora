@@ -1,3 +1,4 @@
+import { throttled, loaRequestExpired } from './lib/public-link-guard.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { randomInt } from 'node:crypto';
@@ -9,8 +10,10 @@ export default async function handler(req,res){
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  try{
   const {token,signature,signedDate,authorised}=req.body||{};
+  if(throttled(req,res,'loa-submit',{perIp:30,perToken:10,token}))return;
   if(typeof token!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(token)||authorised!==true||typeof signature!=='string'||signature.trim().length<2||signature.length>180||!/^\d{4}-\d{2}-\d{2}$/.test(signedDate||'')||!Number.isFinite(Date.parse(signedDate)))return res.status(400).json({error:'Enter your signature, date and confirm your authority'});
-  const sb=db(),{data:s}=await sb.from('loa_signers').select('id,request_id,position,name,email,status,otp_expires_at,loa_signing_requests(user_id,status)').eq('token_hash',loaTokenHash(token)).maybeSingle();
+  const sb=db(),{data:s}=await sb.from('loa_signers').select('id,request_id,position,name,email,status,otp_expires_at,loa_signing_requests(user_id,status,created_at)').eq('token_hash',loaTokenHash(token)).maybeSingle();
+  if(s&&loaRequestExpired(s.loa_signing_requests))return res.status(410).json({error:'This signing link has expired. Please ask the surveyor to send a new one.'});
   if(!s||!['invited','pending_verification'].includes(s.status)||s.loa_signing_requests?.status!=='pending')return res.status(409).json({error:'This invitation is not available for signing'});
   // A code is valid for 10 minutes; do not send another within the first minute (stops the page being used to flood an inbox).
   if(s.status==='pending_verification'&&s.otp_expires_at&&Date.parse(s.otp_expires_at)-Date.now()>9*60_000)return res.status(429).json({error:'A verification code was just sent. Please wait a minute before requesting another.'});

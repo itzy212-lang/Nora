@@ -103,7 +103,8 @@ describe('backfill-email-embeddings.js — structural security guarantees (sourc
   });
 
   it('a row is only marked complete by successfully writing its embedding — failed rows stay eligible for retry', () => {
-    expect(source).toMatch(/if \(embedding\) \{\s*await supabase\.from\('emails'\)\.update\(\{ embedding \}\)/);
+    // The write's error is checked and thrown, so a failed write is counted as a failed row (it stays NULL and is retried).
+    expect(source).toMatch(/if \(embedding\) \{\s*const \{ ?error: ?writeError ?\} ?= ?await supabase\.from\('emails'\)\.update\(\{ embedding \}\)[^\n]*\n\s*if ?\(writeError\) ?throw writeError;/);
   });
 
   it('one failed row cannot terminate the whole batch — per-row try/catch inside the loop', () => {

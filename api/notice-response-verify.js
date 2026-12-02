@@ -1,3 +1,4 @@
+import { noticeLinkUnusable, throttled } from './lib/public-link-guard.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -16,9 +17,9 @@ export default async function handler(req,res){
  try{
   const sb=createClient(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL,
    process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-  const {data:link}=await sb.from('notice_response_links').select('id,user_id,revoked_at,expires_at')
+  const {data:link}=await sb.from('notice_response_links').select('id,user_id,revoked_at,expires_at,created_at')
    .eq('token_hash',sha(token)).maybeSingle();
-  if(!link||link.revoked_at||(link.expires_at&&Date.parse(link.expires_at)<Date.now()))
+  if(!link||noticeLinkUnusable(link))
    return respond(res,404,{error:'Notice unavailable'});
   const {data:submission}=await sb.from('notice_response_submissions')
    .select('id,link_id,choice,surveyor,signer_email,verification_hash,verification_expires_at,verification_attempts,status,audit')

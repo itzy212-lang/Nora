@@ -1,3 +1,4 @@
+import { throttled, noticeLinkUnusable } from './lib/public-link-guard.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomInt } from 'node:crypto';
@@ -13,15 +14,16 @@ function db(){
 }
 async function getLink(sb,token){
  const {data,error}=await sb.from('notice_response_links')
- .select('id,notice_id,user_id,revoked_at,expires_at,notices(section_1,section_2,section_3,section_6,section_10,status)')
+ .select('id,notice_id,user_id,revoked_at,expires_at,created_at,notices(section_1,section_2,section_3,section_6,section_10,status)')
  .eq('token_hash',sha(token)).maybeSingle();
- if(error||!data||data.revoked_at||(data.expires_at&&Date.parse(data.expires_at)<Date.now())||data.notices?.status!=='served')return null;
+ if(error||!data||noticeLinkUnusable(data)||data.notices?.status!=='served')return null;
  return data;
 }
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return reply(res,405,{error:'Method not allowed'});
  try{
+  if(throttled(req,res,'notice-submit',{perIp:30,perToken:10,token:req.body?.token}))return;
   const {token,choice,astrideConsent,name,email,phone,surveyor,appointServingSurveyor,authorised}=req.body||{};
   const signerPhone=typeof phone==='string'?phone.replace(/[^\d+()\-\s]/g,'').trim().slice(0,40):'';
   if(typeof token!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(token))return reply(res,404,{error:'Notice unavailable'});

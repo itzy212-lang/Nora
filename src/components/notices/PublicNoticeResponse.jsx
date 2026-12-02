@@ -1,3 +1,4 @@
+import { readLinkToken } from '../../utils/linkToken';
 import React, { useState, useEffect } from 'react';
 
 /**
@@ -22,7 +23,7 @@ export default function PublicNoticeResponse({ notice, onSubmit }) {
   useEffect(()=>{
     if(!['dissent_own','dissent_agreed'].includes(choice) || surveyor.name.trim().length<2 || selectedContact){setSuggestions([]);return;}
     const controller=new AbortController();
-    const token=window.location.pathname.split('/').filter(Boolean)[1];
+    const token=readLinkToken();
     const timer=setTimeout(()=>fetch('/api/notice-response-public?surveyorSearch='+encodeURIComponent(surveyor.name),{signal:controller.signal,headers:{'X-Link-Token':token}})
       .then(r=>{if(!r.ok)throw Error('Contact search unavailable');return r.json();}).then(data=>{setSuggestions(data.surveyors||[]);setSuggestionError(false);}).catch(e=>{if(e.name!=='AbortError')setSuggestionError(true);}),220);
     return ()=>{clearTimeout(timer);controller.abort();};

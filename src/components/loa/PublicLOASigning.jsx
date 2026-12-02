@@ -1,3 +1,4 @@
+import { readLinkToken } from '../../utils/linkToken';
 import React,{useEffect,useState} from 'react';
 import '@fontsource/allura/latin-400.css';
 function InlineLOAPdf({token,revision}){
@@ -37,7 +38,7 @@ function InlineLOAPdf({token,revision}){
 }
 
 export default function PublicLOASigning(){
- const token=window.location.pathname.split('/').filter(Boolean).pop();
+ const token=readLinkToken();
  const [revision,setRevision]=useState(0);
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[step,setStep]=useState('sign'),[signature,setSignature]=useState(''),[date,setDate]=useState(new Date().toISOString().slice(0,10)),[authorised,setAuthorised]=useState(false),[code,setCode]=useState('');
  useEffect(()=>{fetch('/api/loa-public',{headers:{'X-Link-Token':token}}).then(async r=>{const x=await r.json();if(!r.ok)throw Error(x.error);setData(x);if(x.status==='verified')setStep('done');}).catch(e=>setError(e.message));},[token]);
@@ -51,7 +52,7 @@ export default function PublicLOASigning(){
  {error&&<div role="alert" style={{background:'#fff1f0',padding:15,marginBottom:16,borderRadius:8,color:'#a11'}}>{error}</div>}
  {!data&&!error&&<p>Loading your appointment…</p>}
  {data&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,440px),1fr))',gap:16}}>
- <section style={{background:'white',padding:12,borderRadius:10,minHeight:570,overflow:'hidden'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap',margin:'8px 10px'}}><h3 style={{margin:0}}>Review your appointment</h3><a href={'/api/loa-public?pdf=1&download=1&token='+encodeURIComponent(token)} download="Letter-of-Appointment.pdf" style={{padding:'8px 16px',border:'1px solid #173b68',borderRadius:8,color:'#173b68',fontWeight:600,fontSize:14,textDecoration:'none'}}>Download PDF</a></div><InlineLOAPdf token={token} revision={revision}/></section>
+ <section style={{background:'white',padding:12,borderRadius:10,minHeight:570,overflow:'hidden'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap',margin:'8px 10px'}}><h3 style={{margin:0}}>Review your appointment</h3><a href="#" onClick={async e=>{e.preventDefault();try{const r=await fetch('/api/loa-public?pdf=1&download=1',{cache:'no-store',headers:{'X-Link-Token':token}});if(!r.ok)throw Error();const u=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=u;a.download='Letter-of-Appointment.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);}catch{setError('Could not download the PDF. Please try again.');}}} style={{padding:'8px 16px',border:'1px solid #173b68',borderRadius:8,color:'#173b68',fontWeight:600,fontSize:14,textDecoration:'none'}}>Download PDF</a></div><InlineLOAPdf token={token} revision={revision}/></section>
  <section style={{background:'white',padding:24,borderRadius:10,alignSelf:'start'}}>
  <h2>{step==='done'?'Signature confirmed':step==='verify'?'Verify your email':'Sign your Letter of Appointment'}</h2>
  <p><strong>{data.name}</strong></p>

@@ -1,3 +1,4 @@
+import { throttled, noticeLinkUnusable } from './lib/public-link-guard.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
@@ -15,15 +16,16 @@ export default async function handler(req,res) {
  if (req.method !== 'GET') return respond(res,405,{error:'Method not allowed'});
  // The link token is sent in a header so it stays out of Vercel's request logs; the query-string form is kept
  // only so that pages already open in a browser keep working.
+ if(throttled(req,res,'notice-public',{perIp:120}))return;
  const token = req.headers['x-link-token'] || req.query.token;
  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(token))
    return respond(res,404,{error:'Notice unavailable'});
  try {
   const sb=client();
   const {data:link,error}=await sb.from('notice_response_links')
-   .select('id,user_id,notice_id,pdf_bucket,pdf_path,original_pdf_sha256,expires_at,revoked_at,notices(id,section_1,section_2,section_3,section_6,section_10,status)')
+   .select('id,user_id,notice_id,pdf_bucket,pdf_path,original_pdf_sha256,expires_at,revoked_at,created_at,notices(id,section_1,section_2,section_3,section_6,section_10,status)')
    .eq('token_hash',sha256(token)).maybeSingle();
-  if(error || !link || link.revoked_at || (link.expires_at && new Date(link.expires_at)<new Date()))
+  if(error || noticeLinkUnusable(link))
     return respond(res,404,{error:'Notice unavailable'});
   const {data:archives,error:archiveError}=await sb.from('notice_response_archives')
    .select('notice_id,pdf_bucket,pdf_path,pdf_sha256,archived_at,notices(id,status,section_1,section_2,section_3,section_6,section_10)')

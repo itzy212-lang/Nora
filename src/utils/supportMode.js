@@ -8,6 +8,7 @@
 const FLAG = 'nora_support_mode';
 
 function readHashToken() {
+  if (typeof window === 'undefined') return null; // imported outside a browser (unit tests, server): no support session
   const m = String(window.location.hash || '').match(/[#&]support=([^&]+)/);
   return m ? decodeURIComponent(m[1]) : null;
 }

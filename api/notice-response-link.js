@@ -1,3 +1,4 @@
+import { noticeExpiryFromNow } from './lib/public-link-guard.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -44,12 +45,12 @@ export default async function handler(req, res) {
     if (existing) return json(res, 409, { error: 'A link already exists for this exact served notice. Reuse its previously issued URL or revoke the old link first.' });
     const token = randomBytes(24).toString('base64url');
     const { error: insertError } = await sb.from('notice_response_links').insert({
-      notice_id: noticeId, user_id: user.id, token_hash: hash(token),
+      notice_id: noticeId, user_id: user.id, token_hash: hash(token), expires_at: noticeExpiryFromNow(),
       pdf_bucket: bucket, pdf_path: path, original_pdf_sha256: digest, original_pdf_bytes: bytes.length
     });
     if (insertError) throw insertError;
     return json(res, 201, {
-      url: 'https://notices.sq1consulting.co.uk/respond/' + token,
+      url: 'https://notices.sq1consulting.co.uk/respond/#' + token,
       noticeId, pdfSha256: digest
     });
   } catch (e) {

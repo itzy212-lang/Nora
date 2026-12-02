@@ -46,7 +46,7 @@ describe('LOA chaser', () => {
     expect(r.chased).toBe(1);
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toEqual(['sam@example.com']);
-    expect(sent[0].text).toMatch(/\/loa\/sign\/[A-Za-z0-9_-]{32}/);
+    expect(sent[0].text).toMatch(/\/loa\/sign\/#?[A-Za-z0-9_-]{32}/);
     expect(sent[0].text).toContain('replaces the one sent before'); // older random link
     expect(t.loa_signers[0].token_hash).not.toBe('old');
     expect(t.loa_signers[0].chased_at).toBeTruthy();
@@ -55,7 +55,7 @@ describe('LOA chaser', () => {
   it('resends exactly the same link when the original can be worked out', async () => {
     const t = setup(); t.loa_signers[0].token_hash = loaTokenHash(loaSignerToken('s1')); const sent = [];
     await runLoaChase(fakeDb(t), { now: NOW, send: async (m) => { sent.push(m); return { sent: true }; } });
-    expect(sent[0].text).toContain('/loa/sign/' + loaSignerToken('s1'));
+    expect(sent[0].text).toContain('/loa/sign/#' + loaSignerToken('s1'));
     expect(sent[0].text).toContain('same secure link as before');
     expect(t.loa_signers[0].token_hash).toBe(loaTokenHash(loaSignerToken('s1'))); // unchanged
   });

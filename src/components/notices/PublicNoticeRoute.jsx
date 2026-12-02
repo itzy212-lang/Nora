@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import PublicNoticeResponse from './PublicNoticeResponse';
+import { readLinkToken } from '../../utils/linkToken';
 
 export default function PublicNoticeRoute() {
- const token = window.location.pathname.split('/').filter(Boolean)[1] || '';
+ const token = readLinkToken();
  const [state,setState]=useState({loading:true,notice:null,error:''});
  const [pending,setPending]=useState(null);
  const [code,setCode]=useState('');

@@ -1,3 +1,4 @@
+import { throttled, loaRequestExpired } from './lib/public-link-guard.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { timingSafeEqual } from 'node:crypto';
@@ -13,8 +14,10 @@ export default async function handler(req,res){
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  try{
   const {token,code}=req.body||{};
+  if(throttled(req,res,'loa-verify',{perIp:30,perToken:12,token}))return;
   if(typeof token!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(token)||typeof code!=='string'||!/^\d{6}$/.test(code))return res.status(400).json({error:'Invalid verification code'});
   const sb=db(),{data:s}=await sb.from('loa_signers').select('*,loa_signing_requests(*)').eq('token_hash',loaTokenHash(token)).maybeSingle();
+  if(s&&loaRequestExpired(s.loa_signing_requests))return res.status(410).json({error:'This signing link has expired. Please ask the surveyor to send a new one.'});
   if(!s||s.status!=='pending_verification'||s.loa_signing_requests?.status!=='pending'||!s.otp_hash||s.otp_attempts>=5||Date.parse(s.otp_expires_at)<Date.now())return res.status(409).json({error:'Verification code expired or invitation unavailable'});
   const a=Buffer.from(s.otp_hash,'hex'),b=Buffer.from(loaHash(Buffer.from(s.id+':'+s.email+':'+code)),'hex');
   if(!timingSafeEqual(a,b)){
@@ -78,7 +81,7 @@ export default async function handler(req,res){
   const previous=signers.find(x=>x.position===next.position-1);
   if(previous){const {data:np}=await sb.from('projects').select('id,bo_premise_address,address,ref,aos').eq('id',request.project_id).maybeSingle();const n=loaNotification({project:np,ao:findAoBySigners(np,signers),appointmentType:request.appointment_type,signed:signers.filter(x=>x.status==='verified').map(x=>x.name),waitingFor:next.name});await notifyUser(sb,request.user_id,{kind:'loa_part_signed',...n,url:'/?project='+encodeURIComponent(request.project_id)});}
   const nextName=next.name;
-  const nextMessage='Hi '+nextName.split(' ')[0]+',\n\nPlease click the link below to review and sign the '+appointmentLabel+':\n'+host+'/loa/sign/'+nextToken;
+  const nextMessage='Hi '+nextName.split(' ')[0]+',\n\nPlease click the link below to review and sign the '+appointmentLabel+':\n'+host+'/loa/sign/#'+nextToken;
   const messages=await Promise.allSettled([
    sendLOAEmail({userId:request.user_id,to:[next.email],subject:'Please sign your '+appointmentLabel,text:nextMessage}),
    ...(previous?[sendLOAEmail({userId:request.user_id,to:[previous.email],subject:'Thank you for signing the '+appointmentLabel,text:'Hi '+previous.name.split(' ')[0]+',\n\nThank you for signing the '+appointmentLabel+'.\n\nAs soon as '+nextName+' signs, you will receive a copy of the completed signed document.'})]:[])
