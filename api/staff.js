@@ -29,6 +29,7 @@ import { applyAdminAction } from './lib/admin-actions.js';
 import { buildStatements, subscriptionNetPence, subscriptionPeriods, vatOn } from './lib/billing-view.js';
 import { invoicePdf } from './lib/invoice-pdf.js';
 import { ACCESS_MINUTES, CODE_MINUTES, MAX_ATTEMPTS, activeGrant, effectiveStatus, newCode, sameCode } from './lib/staff-access.js';
+import { throttled } from './lib/public-link-guard.js';
 import { SESSION_HOURS, clearCookie, newSecret, newToken, otpauthUri, readCookie, sessionCookie, sha256, staffFromRequest, verifyTotp } from './lib/staff-auth.js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -423,6 +424,10 @@ export default async function handler(req, res) {
   const op = String(req.query?.op || '');
   try {
     if (req.method === 'POST' && !String(req.headers['content-type'] || '').includes('application/json')) return res.status(415).json({ error: 'JSON only' });
+    // Sign-in and enrolment are the only routes reachable without a session: limit them per source address (shared, persistent).
+    if ((op === 'login' && req.method === 'POST') || (op === 'setup_info' && req.method === 'GET') || (op === 'setup_confirm' && req.method === 'POST')) {
+      if (await throttled(req, res, 'staff-auth', { perIp: 20, windowMs: 15 * 60000 })) return;
+    }
     if (op === 'login' && req.method === 'POST') return await login(req, res);
     if (op === 'setup_info' && req.method === 'GET') return await setupInfo(req, res);
     if (op === 'setup_confirm' && req.method === 'POST') return await setupConfirm(req, res);

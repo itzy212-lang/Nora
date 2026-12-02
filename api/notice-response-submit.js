@@ -23,7 +23,7 @@ export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return reply(res,405,{error:'Method not allowed'});
  try{
-  if(throttled(req,res,'notice-submit',{perIp:30,perToken:10,token:req.body?.token}))return;
+  if(await throttled(req,res,'notice-submit',{perIp:30,perToken:10,token:req.body?.token}))return;
   const {token,choice,astrideConsent,name,email,phone,surveyor,appointServingSurveyor,authorised}=req.body||{};
   const signerPhone=typeof phone==='string'?phone.replace(/[^\d+()\-\s]/g,'').trim().slice(0,40):'';
   if(typeof token!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(token))return reply(res,404,{error:'Notice unavailable'});

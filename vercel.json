@@ -75,10 +75,6 @@
       "destination": "/api/notice-short-redirect?slug=:slug"
     },
     {
-      "source": "/api/ely-ai",
-      "destination": "https://uttrmbmbmjszzfiftvco.supabase.co/functions/v1/ai_router"
-    },
-    {
       "source": "/api/send-email",
       "destination": "https://uttrmbmbmjszzfiftvco.supabase.co/functions/v1/send_email_via_microsoft"
     },

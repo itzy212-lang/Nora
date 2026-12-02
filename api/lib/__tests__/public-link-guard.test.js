@@ -25,9 +25,9 @@ describe('LOA requests', () => {
   });
 });
 describe('throttled', () => {
-  it('answers 429 once a source goes over its limit', () => {
+  it('answers 429 once a source goes over its limit', async () => {
     const req = { headers: { 'x-forwarded-for': '203.0.113.' + Math.floor(Math.random() * 200) } };
-    for (let i = 0; i < 3; i++) expect(throttled(req, res(), 'unit', { perIp: 3 })).toBe(false);
-    const r = res(); expect(throttled(req, r, 'unit', { perIp: 3 })).toBe(true); expect(r.code).toBe(429);
+    for (let i = 0; i < 3; i++) expect(await throttled(req, res(), 'unit', { perIp: 3 })).toBe(false);
+    const r = res(); expect(await throttled(req, r, 'unit', { perIp: 3 })).toBe(true); expect(r.code).toBe(429);
   });
 });

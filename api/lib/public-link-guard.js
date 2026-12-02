@@ -7,6 +7,7 @@
 //    and cancelled requests are handled as before).
 // Rate limiting is per serverless instance (see api-auth.js rateLimited); it stops guessing and loops from one source,
 // the Vercel firewall is the right tool for a distributed attack.
+import { createClient } from '@supabase/supabase-js';
 import { rateLimited } from './api-auth.js';
 
 export const NOTICE_LINK_DAYS = 120;
@@ -16,9 +17,26 @@ const DAY = 86400000;
 
 export const clientIp = req => String(req?.headers?.['x-forwarded-for'] || '').split(',')[0].trim() || String(req?.headers?.['x-real-ip'] || 'unknown');
 
-/** Sends 429 and returns true when this caller is going too fast. Keys: per IP, and (optionally) per link. */
-export function throttled(req, res, bucket, { perIp = 60, perToken = 0, token = '', windowMs = 10 * 60000 } = {}) {
-  const hit = rateLimited(`${bucket}:ip:${clientIp(req)}`, perIp, windowMs) || (perToken && token && rateLimited(`${bucket}:tok:${String(token).slice(0, 12)}`, perToken, windowMs));
+let limiterDb = null;
+/** Shared, persistent counter (table api_rate_limits via api_rate_check): holds across serverless instances and restarts.
+ *  Fails open (returns false) if the database is unreachable or not configured, so a database fault never locks people out;
+ *  the per-instance check above still applies. */
+async function persistentLimited(key, limit, windowMs) {
+  try {
+    if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return false;
+    limiterDb ||= createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data, error } = await limiterDb.rpc('api_rate_check', { p_key: key, p_limit: limit, p_window_seconds: Math.max(1, Math.round(windowMs / 1000)) });
+    return !error && data === false;
+  } catch { return false; }
+}
+
+/** Sends 429 and returns true when this caller is going too fast. Keys: per IP, and (optionally) per link.
+ *  Async: callers must `await` it. */
+export async function throttled(req, res, bucket, { perIp = 60, perToken = 0, token = '', windowMs = 10 * 60000 } = {}) {
+  const ipKey = `${bucket}:ip:${clientIp(req)}`;
+  const tokKey = perToken && token ? `${bucket}:tok:${String(token).slice(0, 12)}` : '';
+  const hit = rateLimited(ipKey, perIp, windowMs) || (tokKey && rateLimited(tokKey, perToken, windowMs))
+    || (await persistentLimited(ipKey, perIp, windowMs)) || (tokKey && (await persistentLimited(tokKey, perToken, windowMs)));
   if (hit) { res.setHeader('Retry-After', '60'); res.status(429).json({ error: 'Too many requests. Please wait a few minutes and try again.' }); return true; }
   return false;
 }

@@ -1,4 +1,5 @@
 import { noticeExpiryFromNow } from './lib/public-link-guard.js';
+import { sealToken } from './lib/notice-token-vault.js';
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHmac,createHash } from 'node:crypto';
@@ -61,7 +62,7 @@ export default async function handler(req,res){
   const {data:previous,error:previousError}=await sb.from('notice_response_short_links').select('slug').eq('token_hash',hash(token)).maybeSingle();
   if(previousError)throw previousError;
   if(!previous){
-   const {error:aliasError}=await sb.from('notice_response_short_links').insert({slug,token_hash:hash(token),response_token:token,user_id:user.id});
+   const {error:aliasError}=await sb.from('notice_response_short_links').insert({slug,token_hash:hash(token),response_token:sealToken(token),user_id:user.id});
    if(aliasError&&aliasError.code!=='23505')throw aliasError;
   }
   return res.status(201).json({noticeId:notice.id,url:'https://'+domain+'/n/'+(previous?.slug||slug),token});

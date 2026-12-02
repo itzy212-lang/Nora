@@ -1,4 +1,5 @@
 import './lib/log-guard.js';
+import { findAuthUserByEmail } from './lib/auth-users.js';
 export default async function handler(req, res) {
   const { code } = req.query;
   if (!code) return res.redirect('/?auth=google&status=error&msg=no_code');
@@ -46,10 +47,8 @@ export default async function handler(req, res) {
     }
 
     // Find user in Nora
-    const { data: usersData, error: listError } = await supabase.auth.admin.listUsers();
+    const { user, error: listError } = await findAuthUserByEmail(supabase, userInfo.email);
     if (listError) throw listError;
-
-    const user = usersData.users.find(u => u.email === userInfo.email);
     if (!user) throw new Error(`No Nora user found for ${userInfo.email}`);
 
     // Save tokens

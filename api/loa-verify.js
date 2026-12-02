@@ -14,7 +14,7 @@ export default async function handler(req,res){
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  try{
   const {token,code}=req.body||{};
-  if(throttled(req,res,'loa-verify',{perIp:30,perToken:12,token}))return;
+  if(await throttled(req,res,'loa-verify',{perIp:30,perToken:12,token}))return;
   if(typeof token!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(token)||typeof code!=='string'||!/^\d{6}$/.test(code))return res.status(400).json({error:'Invalid verification code'});
   const sb=db(),{data:s}=await sb.from('loa_signers').select('*,loa_signing_requests(*)').eq('token_hash',loaTokenHash(token)).maybeSingle();
   if(s&&loaRequestExpired(s.loa_signing_requests))return res.status(410).json({error:'This signing link has expired. Please ask the surveyor to send a new one.'});

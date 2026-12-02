@@ -13,6 +13,7 @@ export const config = { maxDuration: 120 };
 import { createClient } from '@supabase/supabase-js';
 import { appointmentTitle } from './lib/appointment-title.js';
 import { modelFor } from './lib/model-config.js';
+import { listAllAuthUsers } from './lib/auth-users.js';
 
 const SKIP_SENDERS = [
   'noreply', 'no-reply', 'donotreply', 'do-not-reply',
@@ -990,7 +991,7 @@ export default async function handler(req, res) {
       if (UUID_RE.test(rawUserId)) return rawUserId;
       if (ownerIdCache.has(rawUserId)) return ownerIdCache.get(rawUserId);
       if (!authUsersList) {
-        const { data, error: listErr } = await supabase.auth.admin.listUsers();
+        const { data, error: listErr } = await listAllAuthUsers(supabase);
         if (listErr) { console.warn('[cron-auto-draft] Could not list users to resolve owner:', listErr.message); return null; }
         authUsersList = data?.users || [];
       }
@@ -1016,7 +1017,7 @@ export default async function handler(req, res) {
     // of the practice's own accounts - regardless of which mailbox it
     // arrived in.
     if (!authUsersList) {
-      const { data: allUsers, error: listErr } = await supabase.auth.admin.listUsers();
+      const { data: allUsers, error: listErr } = await listAllAuthUsers(supabase);
       if (listErr) console.warn('[cron-auto-draft] Could not list users for self-correspondence check:', listErr.message);
       authUsersList = allUsers?.users || [];
     }

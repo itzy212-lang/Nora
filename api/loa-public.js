@@ -8,7 +8,7 @@ export default async function handler(req,res){
  if(req.method!=='GET')return res.status(405).json({error:'Method not allowed'});
  // The link token is sent in a header so it stays out of Vercel's request logs; the query-string form is kept
  // only so that pages already open in a browser keep working.
- if(throttled(req,res,'loa-public',{perIp:120}))return;
+ if(await throttled(req,res,'loa-public',{perIp:120}))return;
  const token=String(req.headers['x-link-token']||req.query.token||'');
  if(!/^[A-Za-z0-9_-]{32}$/.test(token))return res.status(404).json({error:'Link unavailable'});
  try{

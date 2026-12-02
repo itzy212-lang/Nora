@@ -31,12 +31,5 @@ export default defineConfig({
   },
   server: {
     port: 3000,
-    proxy: {
-      '/api/ely-ai': {
-        target: 'https://uttrmbmbmjszzfiftvco.supabase.co/functions/v1/ai_router',
-        changeOrigin: true,
-        rewrite: () => '',
-      },
-    },
   },
 });
