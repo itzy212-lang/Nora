@@ -1,8 +1,33 @@
 // Splits an assistant chat message into intro / draft email / outro.
 // Lives in its own module so it can be tested (ProjectDetail.jsx is too large to import in tests).
 
+const DRAFT_START = '<<<DRAFT>>>';
+const DRAFT_END = '<<<END_DRAFT>>>';
+
+/**
+ * One chat message that carries both Nora's short note and the draft, with the draft between the fixed markers
+ * the server uses, so the page never has to guess where the draft starts. 3 Dec 2026: Project Chat used to keep
+ * only the note when a note existed and drop the draft.
+ */
+export function combineReplyAndDraft(reply = '', draft = '') {
+  const d = String(draft || '').trim();
+  const r = String(reply || '').trim();
+  if (!d) return r;
+  return `${r ? r + '\n\n' : ''}${DRAFT_START}\n${d}\n${DRAFT_END}`;
+}
+
 export function splitDraftMessage(content = '') {
   let text = String(content || '').trim();
+
+  // A message built by combineReplyAndDraft: the markers say exactly where the draft is.
+  const mStart = text.indexOf(DRAFT_START);
+  const mEnd = text.indexOf(DRAFT_END);
+  if (mStart !== -1 && mEnd > mStart) {
+    const draft = text.slice(mStart + DRAFT_START.length, mEnd).trim();
+    const before = text.slice(0, mStart).trim();
+    const after = text.slice(mEnd + DRAFT_END.length).trim();
+    if (draft) return { intro: before, draft, outro: after, aoSubjectRef: '' };
+  }
 
   // Extract and strip AO_SUBJECT_REF tag before any other processing
   let aoSubjectRef = '';

@@ -2,6 +2,7 @@
 // Pulls project, email, and chat context from app state on every Ely call.
 // v2 adds persistent AI sessions, project-linked chats, session restore, and project chat history helpers.
 
+import { combineReplyAndDraft } from '../components/projects/splitDraftMessage.js';
 import { useState, useCallback, useEffect } from 'react';
 import { callEly } from '../api/elyRouter';
 import { useApp } from '../state/appStore';
@@ -697,12 +698,16 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
         dispatch({ type: 'SET_MEMORY_SAVE_PROPOSAL', payload: result.memory_save_proposal });
       }
 
+      // Project Chat keeps its note and its draft in one saved message (see combineReplyAndDraft), so a reloaded chat
+      // still shows the draft and the model sees its own working draft in the history.
       const assistantText =
-        result.reply ||
+        (surface === 'project_chat' && result.draft)
+          ? combineReplyAndDraft(result.reply || result.replyText, result.draft)
+          : (result.reply ||
         result.replyText ||
         result.documentText ||
         result.draft ||
-        '';
+        '');
 
       if (actualSessionId && assistantText) {
         const savedAssistantMsg = await saveAiMessage({
@@ -744,7 +749,7 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
       setChatHistory(prev => [
         ...prev,
         userMsg,
-        { role: 'assistant', content: result.reply || result.replyText || assistantText || '' },
+        { role: 'assistant', content: (surface === 'project_chat' && result.draft) ? assistantText : (result.reply || result.replyText || assistantText || '') },
       ].slice(-30));
 
       if (effectiveProjectId) {

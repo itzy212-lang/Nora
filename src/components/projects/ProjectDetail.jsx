@@ -27,7 +27,7 @@ import { createAOFolder, uploadDocument } from '../../utils/providers';
 import PizZip from 'pizzip';
 import ChatInputBar from '../shared/ChatInputBar';
 import { daysSinceProgress } from '../../utils/aoProgress';
-import { splitDraftMessage } from './splitDraftMessage.js';
+import { splitDraftMessage, combineReplyAndDraft } from './splitDraftMessage.js';
 import AOTrail from './AOTrail';
 
 function useWindowWidth() {
@@ -2478,7 +2478,9 @@ function ProjectChat({ project, onOpenComposer }) {
           // this same file already used the wider fallback below,
           // so the correct content was always there, just not on
           // this first, narrower render.
-          content: result.reply || result.draft || result.documentText || result.replyText || 'Done.',
+          // 3 Dec 2026: when there is a draft, keep it WITH the note. The old `reply || draft` dropped the draft whenever
+          // Nora also wrote a note outside it.
+          content: result.draft ? combineReplyAndDraft(result.reply, result.draft) : (result.reply || result.documentText || result.replyText || 'Done.'),
         },
       ]);
 
