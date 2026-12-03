@@ -68,7 +68,7 @@ describe('buildSurfaceContract', () => {
   it('produces Project Chat\'s own, separate draft contract, not the generic Draft with Nora one', () => {
     const contract = buildSurfaceContract('project_chat', 'draft');
     expect(contract).toMatch(/SURFACE: Project Chat, draft mode/);
-    expect(contract).toMatch(/actively pull in and use real project facts/);
+    expect(contract).toMatch(/Use project facts to verify and complete the requested content, not to expand it/);
     expect(contract).not.toMatch(/^SURFACE: Draft with Nora/);
   });
 
