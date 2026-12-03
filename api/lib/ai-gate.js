@@ -14,6 +14,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { ADDON_NAMES, FEATURES, checkFeature, isEnforcing } from './entitlements.js';
 import { setUsageContext } from './ai-usage.js';
+import { isServiceRoleToken } from './api-auth.js';
 
 let client;
 const sb = () => (client ||= createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY));
@@ -30,7 +31,7 @@ export async function aiGate(req, res, feature) {
     // internal secret (or, from a Supabase function, the service key) and names the user it is acting for; the check then applies to that user. With no user
     // named there is nobody to check, so the call goes through.
     // The Supabase functions (for example the Outlook sync) prove themselves with the service key they already hold.
-    const isInternal = !!token && ((process.env.CRON_SECRET && token === process.env.CRON_SECRET) || (process.env.SUPABASE_SERVICE_ROLE_KEY && token === process.env.SUPABASE_SERVICE_ROLE_KEY));
+    const isInternal = !!token && ((process.env.CRON_SECRET && token === process.env.CRON_SECRET) || (process.env.SUPABASE_SERVICE_ROLE_KEY && token === process.env.SUPABASE_SERVICE_ROLE_KEY) || (await isServiceRoleToken(token)));
     if (isInternal) {
       const named = String(req.headers?.['x-nora-user'] || '').trim();
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(named)) return { ok: true, userId: null };

@@ -13,7 +13,7 @@
 // key and are only accepted by endpoints that opt in with { allowInternal: true }. Internal callers name the user
 // they act for in the x-nora-user header or the body, exactly as before.
 import { createClient } from '@supabase/supabase-js';
-import { timingSafeEqual } from 'crypto';
+import { timingSafeEqual, createHash } from 'crypto';
 
 let client;
 const sb = () => (client ||= createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } }));
@@ -30,6 +30,29 @@ function same(a, b) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+const serviceOk = new Map(); // token fingerprint -> expiry (positive results only, 60 s)
+/** True for a genuine Supabase service-role key even if it is not the same string as this server's own copy
+ *  (Supabase functions hold their own copy, and after a key rotation the two can differ for a while). Supabase itself
+ *  is asked (an admin-only call), so a revoked or forged key is refused. Ordinary user tokens never reach the network call. */
+export async function isServiceRoleToken(token) {
+  try {
+    if (!token) return false;
+    let looks = token.startsWith('sb_secret_');
+    if (!looks) {
+      const part = token.split('.')[1];
+      if (!part) return false;
+      looks = JSON.parse(Buffer.from(part.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')).role === 'service_role';
+    }
+    if (!looks) return false;
+    const fp = createHash('sha256').update(token).digest('hex');
+    if ((serviceOk.get(fp) || 0) > Date.now()) return true;
+    const r = await fetch(`${process.env.SUPABASE_URL}/auth/v1/admin/users?per_page=1`, { headers: { apikey: token, Authorization: `Bearer ${token}` } });
+    await r.body?.cancel?.();
+    if (r.ok) { serviceOk.set(fp, Date.now() + 60000); return true; }
+    return false;
+  } catch { return false; }
+}
+
 export function isInternalToken(token) {
   return !!token && (same(token, process.env.CRON_SECRET) || same(token, process.env.SUPABASE_SERVICE_ROLE_KEY));
 }
@@ -39,7 +62,7 @@ export async function authenticate(req, supabase = null) {
   try {
     const token = bearerToken(req);
     if (!token) return null;
-    if (isInternalToken(token)) {
+    if (isInternalToken(token) || (await isServiceRoleToken(token))) {
       const named = String(req.headers?.['x-nora-user'] || '').trim();
       return { internal: true, userId: UUID_RE.test(named) ? named : null, email: null, token };
     }
