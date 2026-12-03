@@ -1910,7 +1910,12 @@ function hasExplicitDraftRequest(prompt = '') {
     /\blet'?s (draft|write|prepare|compose)\b/i.test(p) ||
     /\bjust (draft|write|give me a draft)\b/i.test(p) ||
     /\bgive me (a |the )?(draft|email)\b/i.test(p) ||
-    /\bproduce (a |the )?(draft|email|letter)\b/i.test(p);
+    /\bproduce (a |the )?(draft|email|letter)\b/i.test(p) ||
+    // First-person instruction to send a reply ("I want to respond to Mark's email…", "I need to reply to…") is a
+    // drafting request whatever its length — the user is telling Nora what to say. "Let's respond…" (joint, collaborative)
+    // stays under the length gate below, and an explicit ask to talk it through still wins.
+    (/\bi\s*(?:want|need|would like|'d like|am going|'m going)\s+to\s+(?:respond|reply|write back)\b/i.test(p) &&
+      !/\b(what do you think|let'?s discuss|talk me through|help me form|chat through|thoughts\?)/i.test(p));
 
   if (unambiguousDraft) return true;
 
@@ -2025,6 +2030,22 @@ function looksLikeAmendmentInstruction(prompt = '') {
   );
 }
 
+// The working draft Nora produced earlier in this conversation. Normally sent as context.previousDraft; Project Chat
+// saves each draft inside its reply between <<<DRAFT>>> markers and sends that history back, so the last assistant
+// message carrying a marked draft is also a confirmed draft (never inferred from length or wording).
+function confirmedDraftFromBody(body = {}) {
+  const sent = body.context?.previousDraft || body.previousDraft || null;
+  if (sent) return sent;
+  const history = Array.isArray(body.chatHistory) ? body.chatHistory : [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i];
+    if (m?.role !== 'assistant' || typeof m.content !== 'string') continue;
+    const found = m.content.match(/<<<DRAFT>>>([\s\S]*?)<<<END_DRAFT>>>/);
+    return found && found[1].trim() ? found[1].trim() : null; // only the most recent assistant message counts
+  }
+  return null;
+}
+
 function inferIntent({ surface = '', prompt = '', body = {} } = {}) {
   const explicitMode = String(body.mode || body.workflowStage || '').toLowerCase();
   const p = normalisePromptForIntent(prompt);
@@ -2051,7 +2072,7 @@ function inferIntent({ surface = '', prompt = '', body = {} } = {}) {
   // backend response's own `draft` field — never inferred from length,
   // email presence, or keyword content) before an amendment-shaped
   // phrase is treated as amendment mode at all.
-  const confirmedDraft = body.context?.previousDraft || body.previousDraft || null;
+  const confirmedDraft = confirmedDraftFromBody(body);
   if (confirmedDraft && looksLikeAmendmentInstruction(p)) {
     return 'draft';
   }
@@ -3760,7 +3781,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
           scopedEmailContext,
           hasExplicitEmailSelection: !!(suppliedEmailContext || body.threadId || body.emailId || body.emailContext?.threadId || body.emailContext?.id),
           chatHistory: body.chatHistory || [],
-          confirmedDraftText: body.context?.previousDraft || body.previousDraft || null,
+          confirmedDraftText: confirmedDraftFromBody(body),
           draftingExamples,
           domainKnowledgeText: [brain?.knowledge_layer?.system_prompt || '', statutoryReferenceText || ''].filter(Boolean).join('\n\n') || null,
           contactsContext,
@@ -3801,4 +3822,4 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
 // Does not change production behaviour — the default export (the Vercel
 // handler) is unchanged. Exposed only so Phase 2A's Stage 1 logic can be
 // unit-tested without mocking the entire request pipeline.
-export { parseBookingIntent, extractEmailSenderFromPrompt, generateStage1Brief, emptyRetrievedAuthority, STAGE1_VALIDATION_RESULT, semanticSearchProject, runStage1ShadowTask, STAGE1_COMPLETION_TOKEN_LIMIT };
+export { hasExplicitDraftRequest, confirmedDraftFromBody, inferModeHint, parseBookingIntent, extractEmailSenderFromPrompt, generateStage1Brief, emptyRetrievedAuthority, STAGE1_VALIDATION_RESULT, semanticSearchProject, runStage1ShadowTask, STAGE1_COMPLETION_TOKEN_LIMIT };

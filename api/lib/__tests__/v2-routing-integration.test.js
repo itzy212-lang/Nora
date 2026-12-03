@@ -210,7 +210,7 @@ describe('hasLiveDraftInstruction — distinguishes a live drafting instruction 
 
 describe('looksLikeAmendmentInstruction gate — requires a confirmed draft, not just an attached email (state-integrity correction, 2026-08-07)', () => {
   it('the gate now checks confirmedDraft, not emailContext/threadId/emailId presence', () => {
-    const idx = source.indexOf("const confirmedDraft = body.context?.previousDraft");
+    const idx = source.indexOf("const confirmedDraft = confirmedDraftFromBody(body)");
     expect(idx).toBeGreaterThan(-1);
     const block = source.slice(idx, idx + 300);
     expect(block).toContain('if (confirmedDraft && looksLikeAmendmentInstruction(p))');
@@ -248,10 +248,10 @@ describe('looksLikeAmendmentInstruction gate — requires a confirmed draft, not
 
   it('spec test 10: frontend and backend derive the confirmed-draft signal from the identical source', () => {
     // Backend reads body.context.previousDraft
-    const backendIdx = source.indexOf('body.context?.previousDraft || body.previousDraft || null');
+    const backendIdx = source.indexOf('const sent = body.context?.previousDraft || body.previousDraft || null');
     expect(backendIdx).toBeGreaterThan(-1);
     // Frontend sends context.previousDraft, itself set only from a real result.draft
-    const feCallIdx = source.indexOf("confirmedDraftText: body.context?.previousDraft");
+    const feCallIdx = source.indexOf("confirmedDraftText: confirmedDraftFromBody(body)");
     expect(feCallIdx).toBeGreaterThan(-1);
   });
 });

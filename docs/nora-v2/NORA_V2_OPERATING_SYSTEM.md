@@ -68,6 +68,8 @@ Fixed, per §1. Dynamic Working Memory is assembled **before** the Terra call, n
 
 - Draft bubble and note bubble (3 Dec 2026): the model sometimes wrote its note to the user inside the draft markers after the sign-off, so Copy and Open in email composer would have taken the note into the email. Two mechanical guards, neither judging content: `splitDraftFromCommentary` ends the draft at its sign-off line (the voice profile says nothing follows it) or at a labelled note, and moves the rest into the commentary; Project Chat shows a message that holds both as two bubbles, the draft alone with its buttons and the note as a standalone message underneath (`expandNoteAndDraft`). Rollback: revert the commit.
 
+> **Amendment 2026-12-03 (draft-mode detection).** Mode classification (`inferModeHint`, in `api/ely-smart.js`) remains the single owner of draft vs discuss. Two corrections, no new layer: (1) a first-person instruction to reply ("I want to / I need to respond to X…") is a drafting request whatever its length; "Let's respond…" stays collaborative above 40 words, and an explicit ask to talk it through still wins. (2) A working draft saved earlier in Project Chat between `<<<DRAFT>>>` markers counts as a confirmed draft (`confirmedDraftFromBody`), so a correction is treated as an amendment in draft mode. Draft mode is what loads the user's gold standard example, the draft markers, the guaranteed-draft repair and the separate note. Rollback: revert the commit.
+
 ## 6. Amendment rules
 
 A change to Nora's behaviour, prompts, retrieval, memory, reasoning, or assembly must, before implementation:
