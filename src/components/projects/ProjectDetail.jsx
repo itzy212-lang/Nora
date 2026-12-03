@@ -1,5 +1,6 @@
 import { aoNoNoticeDays } from '../../utils/aoAttention';
 import { triggerAoResponseEmail } from '../../utils/autoEmail';
+import { completionCheck } from '../../utils/projectCompletion.js';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import NoraTyping from '../shared/NoraTyping';
 import { useApp } from '../../state/appStore';
@@ -3283,6 +3284,15 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
   );
   const [project, setProject] = useState(initialProject);
   const [showProjectEdit, setShowProjectEdit] = useState(false);
+  const [projMenuOpen, setProjMenuOpen] = useState(false);
+  const projMenuRef = useRef(null);
+  useEffect(() => {
+    if (!projMenuOpen) return undefined;
+    const close = e => { if (projMenuRef.current && !projMenuRef.current.contains(e.target)) setProjMenuOpen(false); };
+    const esc = e => { if (e.key === 'Escape') setProjMenuOpen(false); };
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [projMenuOpen]);
   const [editingAO, setEditingAO] = useState(null);
   const [showAddAO, setShowAddAO] = useState(false);
   const [s104bAO, setS104bAO] = useState(null);
@@ -4896,11 +4906,20 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
     // "award served" mark on the owner's card - that surveyor decides when their
     // own job is finished. Only the building-owner side is held to the check.
     const actingForAO = role === 'AO';
-    const unservedAOs = actingForAO ? [] : aos.filter(ao => !(ao.award_served_date || ao.awardServedDate || ['complete', 'award_served', 'consent'].includes((ao.status || '').toLowerCase())));
-    if (unservedAOs.length > 0) {
-      const names = unservedAOs.map(ao => ao.name || 'an adjoining owner').join(', ');
-      window.alert(`Not every adjoining owner has had their award served yet: ${names}. Use the "Award Served" button on each AO's own card first — this marks the whole project served and moves it out of the active list, so it should only be used once every AO is actually done.`);
-      return;
+    if (!actingForAO) {
+      // Rules (3 Dec 2026): outright consent can complete; consent subject to a Schedule of Condition
+      // needs the SoC generated; the dissent routes need the award served. See utils/projectCompletion.js.
+      let reports = [];
+      try {
+        const { data: { session } } = await sb.auth.getSession();
+        const r = await fetch(`/api/soc-generated?project_id=${encodeURIComponent(project.id)}`, { headers: { Authorization: `Bearer ${session?.access_token}` } });
+        if (r.ok) reports = (await r.json()).reports || [];
+      } catch { /* treated as none generated */ }
+      const check = completionCheck(aos, reports);
+      if (!check.ok) {
+        window.alert('This project cannot be completed yet:\n\n' + check.blockers.map(x => `• ${x.name} — ${x.reason}`).join('\n'));
+        return;
+      }
     }
     if (!window.confirm('Mark this project as complete? It will move out of the active project list.')) return;
     try {
@@ -5203,126 +5222,6 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
         ))}
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '4px 0 12px', marginBottom: 10, borderBottom: '1px solid var(--border)' }}>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'stretch' }}>
-          {(!project.paused_until || new Date(project.paused_until) <= new Date()) && project.status !== 'award_served' && project.status !== 'complete' && (
-              <button
-                onClick={handlePauseProject}
-                style={{
-                  cursor: 'pointer',
-                  flex: 1,
-                  borderRadius: 99,
-                  padding: '4px 12px',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  minHeight: 30,
-                  background: '#fffbeb',
-                  color: '#b45309',
-                  border: '1px solid #fde68a',
-                }}
-              >
-                ⏸ Pause
-              </button>
-            )}
-
-            {project.paused_until && new Date(project.paused_until) > new Date() && (
-              <button
-                onClick={handleUnpauseProject}
-                style={{
-                  cursor: 'pointer',
-                  flex: 1,
-                  borderRadius: 99,
-                  padding: '4px 12px',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  minHeight: 30,
-                  background: '#fffbeb',
-                  color: '#b45309',
-                  border: '1px solid #fde68a',
-                }}
-              >
-                ▶ Paused until {new Date(project.paused_until).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} — resume
-              </button>
-            )}
-
-          <button
-            className="btn btn-sm btn-ghost"
-            onClick={handleDeleteProject}
-            style={{
-              cursor: 'pointer',
-              flex: 1,
-              color: 'var(--red)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center',
-              borderRadius: 99,
-              padding: '4px 10px',
-              fontSize: 12,
-              minHeight: 30,
-              border: '1px solid var(--border)',
-            }}
-          >
-            Delete
-          </button>
-
-          <button style={{
-            flex: 1,
-            padding: '4px 11px',
-            borderRadius: 99,
-            fontSize: 12,
-            fontWeight: 600,
-            cursor: 'pointer',
-            background: 'var(--amber-bg)',
-            color: 'var(--amber)',
-            border: '1px solid var(--amber)',
-            minHeight: 30,
-            display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center',
-          }}>
-            🔒 Close project
-          </button>
-        </div>
-
-        {/* "Award Served" was renamed "Project Complete" on 2026-09-15; same action and status
-            value (award_served). Now full width and green, under the row of three. */}
-        {project.status !== 'award_served' && project.status !== 'complete' && (
-          <button
-            onClick={handleMarkAwardServed}
-            style={{
-              cursor: 'pointer',
-              width: '100%',
-              borderRadius: 99,
-              padding: '8px 12px',
-              fontSize: 13.5,
-              fontWeight: 700,
-              minHeight: 38,
-              background: '#16a34a',
-              color: '#fff',
-              border: 'none',
-            }}
-          >
-            ✓ Project Complete
-          </button>
-        )}
-
-        {project.status === 'award_served' && (
-          <button
-            onClick={handleReactivateProject}
-            style={{
-              cursor: 'pointer',
-              width: '100%',
-              borderRadius: 99,
-              padding: '8px 12px',
-              fontSize: 13,
-              fontWeight: 500,
-              minHeight: 38,
-              background: 'var(--bg2)',
-              color: 'var(--text2)',
-              border: '1px solid var(--border)',
-            }}
-          >
-            ↩ Reactivate
-          </button>
-        )}
-      </div>
-
       {tab === 'details' && (
         <div style={{
           display: 'grid',
@@ -5360,16 +5259,38 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
                     {titleAddress}
                   </div>
                 )}
-                <button className="btn btn-sm btn-ghost" onClick={() => setShowProjectEdit(true)} style={{
-                  cursor: 'pointer',
-                  borderRadius: 99,
-                  padding: '4px 10px',
-                  fontSize: 12,
-                  minHeight: 30,
-                  flexShrink: 0,
-                }}>
-                  Edit
-                </button>
+                <div ref={projMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    aria-label="Project actions"
+                    aria-haspopup="menu"
+                    aria-expanded={projMenuOpen}
+                    onClick={() => setProjMenuOpen(o => !o)}
+                    style={{ cursor: 'pointer', borderRadius: 99, padding: '2px 10px', fontSize: 20, lineHeight: 1, minHeight: 30, letterSpacing: 1 }}
+                  >
+                    ⋯
+                  </button>
+                  {projMenuOpen && (
+                    <div role="menu" style={{ position: 'absolute', right: 0, top: 36, zIndex: 30, minWidth: 190, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,0.14)', padding: 6, display: 'flex', flexDirection: 'column' }}>
+                      {(() => {
+                        const item = (label, onClick, extra = {}) => (
+                          <button key={label} role="menuitem" onClick={() => { setProjMenuOpen(false); onClick(); }} style={{ cursor: 'pointer', textAlign: 'left', background: 'transparent', border: 'none', borderRadius: 8, padding: '9px 12px', fontSize: 13.5, color: 'var(--text)', ...extra }}>{label}</button>
+                        );
+                        const paused = (project.paused_until && new Date(project.paused_until) > new Date());
+                        const done = (project.status === 'award_served' || project.status === 'complete');
+                        return (
+                          <>
+                            {item('Edit', () => setShowProjectEdit(true))}
+                            {!done && (paused ? item('Resume project', handleUnpauseProject) : item('Pause project', handlePauseProject))}
+                            {done ? item('Reactivate', handleReactivateProject) : item('Project complete', handleMarkAwardServed, { color: '#16a34a', fontWeight: 600 })}
+                            <div style={{ height: 1, background: 'var(--border)', margin: '4px 0' }} />
+                            {item('Delete project', handleDeleteProject, { color: 'var(--red)' })}
+                          </>
+                        );
+                      })()}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 20px', marginBottom: 12 }}>
@@ -5396,6 +5317,11 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
                   <span style={{ fontSize: 13, fontWeight: 600, color: projColour }}>
                     {project.status || 'active'}
                   </span>
+                  {project.paused_until && new Date(project.paused_until) > new Date() && (
+                    <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 99, background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}>
+                      Paused until {new Date(project.paused_until).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                    </span>
+                  )}
                 </div>
 
                 <div>
