@@ -21,11 +21,11 @@ export function sealSecret(secret) {
 }
 
 /** { secret, current } - secret is null when no key opens it. current is true for plaintext-free, primary-key values only. */
-export function openSecretInfo(stored) {
+export function openSecretInfo(stored, { primaryOnly = false } = {}) {
   if (!stored) return { secret: null, current: false };
   if (!isEncrypted(stored)) return { secret: String(stored), current: false }; // legacy plaintext
   const [iv, tag, ct] = stored.slice(PREFIX.length).split('.').map((s) => Buffer.from(s, 'base64url'));
-  const keys = ring('STAFF_TOTP_SECRET');
+  const keys = primaryOnly ? ring('STAFF_TOTP_SECRET').slice(0, 1) : ring('STAFF_TOTP_SECRET');
   for (let i = 0; i < keys.length; i++) {
     try {
       const d = createDecipheriv('aes-256-gcm', keyFor(keys[i]), iv);
@@ -36,4 +36,4 @@ export function openSecretInfo(stored) {
   return { secret: null, current: false };
 }
 
-export const openSecret = (stored) => openSecretInfo(stored).secret;
+export const openSecret = (stored, opts) => openSecretInfo(stored, opts).secret;

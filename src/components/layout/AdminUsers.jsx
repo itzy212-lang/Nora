@@ -158,6 +158,36 @@ function UserCard({ u, me, onUsers }) {
   );
 }
 
+function SecurityRekey() {
+  const [out, setOut] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const go = async (action) => {
+    setBusy(action); setErr('');
+    try { setOut({ action, ...(await call('POST', { action })) }); } catch (e) { setErr(e.message); }
+    setBusy('');
+  };
+  const btn = (action, label) => (
+    <button className="btn" disabled={!!busy} onClick={() => go(action)}>{busy === action ? 'Working…' : label}</button>
+  );
+  return (
+    <div className="card" style={{ marginTop: 14, fontSize: 13 }}>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>Security re-key (before revoking the old Supabase key)</div>
+      <div style={{ color: 'var(--text2)', marginBottom: 8 }}>
+        Moves sealed links and staff authenticator secrets onto the new dedicated secrets. Safe to repeat. Shows counts only.
+        Order: 1 Check, 2 Convert, 3 Verify (verify must say clear).
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {btn('rekey_plan', '1. Check')}
+        {btn('rekey_run', '2. Convert')}
+        {btn('rekey_verify', '3. Verify')}
+      </div>
+      {err && <div style={{ color: 'var(--red)', marginTop: 8 }}>{err}</div>}
+      {out && <pre style={{ marginTop: 8, whiteSpace: 'pre-wrap', fontSize: 12 }}>{JSON.stringify(out, null, 2)}</pre>}
+    </div>
+  );
+}
+
 export default function AdminUsers() {
   const [users, setUsers] = useState(null);
   const [error, setError] = useState('');
@@ -184,6 +214,7 @@ export default function AdminUsers() {
       {error && <div style={{ color: 'var(--red)', fontSize: 13 }}>{error}</div>}
       {!users && !error && <div style={{ color: 'var(--text3)', fontSize: 13 }}>Loading…</div>}
       {users && users.map(u => <UserCard key={u.user_id} u={u} me={me} onUsers={setUsers} />)}
+      <SecurityRekey />
     </div>
   );
 }

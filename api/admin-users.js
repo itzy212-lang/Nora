@@ -13,6 +13,7 @@ import { createClient } from '@supabase/supabase-js';
 import { describeAccess } from './lib/entitlements.js';
 import { extrasBalances } from './lib/extras.js';
 import { applyAdminAction } from './lib/admin-actions.js';
+import { rekey, verifyRekey } from './lib/rekey.js';
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
@@ -66,6 +67,9 @@ export default async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
     const { user_id: userId, action } = req.body || {};
+    // Security re-key (not about one user): plan / run / verify. Counts only, never a secret. See api/lib/rekey.js.
+    if (action === 'rekey_plan' || action === 'rekey_run') return res.status(200).json(await rekey(supabase, action === 'rekey_run' ? 'run' : 'plan'));
+    if (action === 'rekey_verify') return res.status(200).json(await verifyRekey(supabase));
     if (!userId) return res.status(400).json({ error: 'No user given' });
     const result = await applyAdminAction(supabase, { actorId: adminId, userId, action, body: req.body || {} });
     if (result.status !== 200) return res.status(result.status).json(result.body);

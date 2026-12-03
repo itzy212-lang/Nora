@@ -24,11 +24,11 @@ export function sealToken(token) {
 }
 
 /** { token, current } - current is true only for a value sealed with the primary key. token is null when unreadable. */
-export function openTokenInfo(stored) {
+export function openTokenInfo(stored, { primaryOnly = false } = {}) {
   if (!stored) return { token: null, current: false };
   if (!isSealed(stored)) return { token: String(stored), current: false }; // legacy row: raw token
   const [iv, tag, ct] = stored.slice(PREFIX.length).split('.').map((s) => Buffer.from(s, 'base64url'));
-  const keys = ring('NOTICE_RESPONSE_LINK_SECRET');
+  const keys = primaryOnly ? ring('NOTICE_RESPONSE_LINK_SECRET').slice(0, 1) : ring('NOTICE_RESPONSE_LINK_SECRET');
   for (let i = 0; i < keys.length; i++) {
     try {
       const decipher = createDecipheriv('aes-256-gcm', keyFor(keys[i]), iv);
@@ -39,6 +39,6 @@ export function openTokenInfo(stored) {
   return { token: null, current: false }; // no key opens it: treat the link as unavailable
 }
 
-export function openToken(stored) {
-  return openTokenInfo(stored).token;
+export function openToken(stored, opts) {
+  return openTokenInfo(stored, opts).token;
 }

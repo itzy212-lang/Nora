@@ -12,6 +12,7 @@ import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { loaToken, loaTokenHash, loaSignerToken, loaSignerTokenCandidates } from './_lib/loa-signing.js';
 import { sendLOAEmail } from './_lib/loa-email.js';
+import { openToken } from './lib/notice-token-vault.js';
 
 export const config = { maxDuration: 120 };
 
@@ -33,7 +34,7 @@ export function activeMessage(signer, request, link, replaced = false) {
 export async function runLoaChase(sb, { now = new Date(), send = sendLOAEmail } = {}) {
   const cutoff = new Date(now.getTime() - CHASE_AFTER_DAYS * 86400000).toISOString();
   const { data: overdue, error } = await sb.from('loa_signers')
-    .select('id,request_id,position,name,email,status,invited_at,chased_at,token_hash')
+    .select('id,request_id,position,name,email,status,invited_at,chased_at,token_hash,link_token_sealed')
     .in('status', ['invited', 'pending_verification']).is('chased_at', null).lt('invited_at', cutoff);
   if (error) throw error;
 
@@ -52,7 +53,10 @@ export async function runLoaChase(sb, { now = new Date(), send = sendLOAEmail } 
     // Resend the very same link as the original email whenever it can be worked
     // out (every LOA created from now on). Links made before that were random and
     // are only stored as a hash, so those few get a fresh link that replaces the old.
-    let token = loaSignerTokenCandidates(s.id).find(c => loaTokenHash(c) === s.token_hash) || loaSignerToken(s.id);
+    // 1) the sealed copy kept by the re-key step, 2) recalculated from the secrets, 3) otherwise a fresh replacement link.
+    const sealed = s.link_token_sealed ? openToken(s.link_token_sealed) : null;
+    let token = (sealed && loaTokenHash(sealed) === s.token_hash ? sealed : null)
+      || loaSignerTokenCandidates(s.id).find(c => loaTokenHash(c) === s.token_hash) || loaSignerToken(s.id);
     const replaced = !s.token_hash || loaTokenHash(token) !== s.token_hash;
     try {
       if (replaced) {
