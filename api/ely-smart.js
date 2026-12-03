@@ -15,7 +15,7 @@ import { waitUntil } from '@vercel/functions';
 import { resolveArchitectureVersion, buildDiagnosticsEnvelope } from './lib/v2-operating-system.js';
 import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-resolution.js';
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
-import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal } from './lib/v2-prompt-assembly.js';
+import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 // PHASE 2A — Stage 1 strategic reasoning modules (Phase 1 deliverables, unmodified).
 import { findNamedCorrespondentAddresses, formatRecipients, dedupeNearDuplicateEmails, emailEvidenceHeader } from './lib/named-correspondent.js';
 import { loadStatutoryReference } from './lib/statutory-reference.js';
@@ -1350,7 +1350,7 @@ async function runV2Pipeline({
   let fallbackOccurred = false;
   let replyText = '';
 
-  try {
+  const callModel = async (messages) => {
     const OPENAI_KEY = process.env.OPENAI_API_KEY;
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -1358,23 +1358,42 @@ async function runV2Pipeline({
       body: JSON.stringify({
         model: mainModelConfig.model,
         ...tokenParams(mainModelConfig.model, { maxTokens: mainModelConfig.maxCompletionTokens, reasoningEffort: requestedReasoningEffort }),
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: prompt },
-        ],
+        messages,
       }),
     });
-    if (res.ok) {
-      const data = await res.json();
-      replyText = data.choices?.[0]?.message?.content || '';
-      modelReturned = data.model || mainModelConfig.model;
-      observedReasoningTokens = data.usage?.completion_tokens_details?.reasoning_tokens ?? null;
-    } else {
+    if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       throw new Error(errBody.error?.message || `HTTP ${res.status}`);
     }
+    const data = await res.json();
+    modelReturned = data.model || mainModelConfig.model;
+    observedReasoningTokens = data.usage?.completion_tokens_details?.reasoning_tokens ?? null;
+    return data.choices?.[0]?.message?.content || '';
+  };
+
+  try {
+    const baseMessages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: prompt },
+    ];
+    replyText = await callModel(baseMessages);
+    // 3 Dec 2026: a drafting request must always end with an actual draft. If the reply has no draft between the
+    // fixed markers (the model only commented, skipped the markers, or spent its whole budget thinking), ask once
+    // more, in the same conversation, for just the draft. Mechanical: it checks for the markers, never judges the
+    // draft. See "Guaranteed draft" in docs/nora-v2/NORA_V2_OPERATING_SYSTEM.md.
+    if (modeHint === 'draft' && !splitDraftFromCommentary(replyText).draft) {
+      console.warn('[nora-v2] draft requested but none returned; asking once more');
+      const repairMessages = [
+        ...baseMessages,
+        ...(replyText ? [{ role: 'assistant', content: replyText }] : []),
+        { role: 'user', content: DRAFT_REPAIR_INSTRUCTION },
+      ];
+      const repaired = await callModel(repairMessages);
+      // The first reply (commentary with no draft) is dropped: it would only repeat or contradict the draft.
+      replyText = splitDraftFromCommentary(repaired).draft ? repaired : (replyText || repaired);
+    }
   } catch (err) {
-    console.warn('[nora-v2] Terra call failed, no fallback model used:', err.message);
+    console.warn('[nora-v2] model call failed, no fallback model used:', err.message);
     fallbackOccurred = false; // explicitly: this codebase never silently falls back to another model for V2
     throw err;
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END } from '../v2-prompt-assembly.js';
+import { assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, DRAFT_REPAIR_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END } from '../v2-prompt-assembly.js';
 
 describe('assembleV2Prompt — section order', () => {
   it('orders sections: universal brain, representation, voice, gold standard, domain, working memory, surface contract, final validation', () => {
@@ -68,14 +68,14 @@ describe('buildSurfaceContract', () => {
   it('produces Project Chat\'s own, separate draft contract, not the generic Draft with Nora one', () => {
     const contract = buildSurfaceContract('project_chat', 'draft');
     expect(contract).toMatch(/SURFACE: Project Chat, draft mode/);
-    expect(contract).toMatch(/Use project facts to verify and complete the requested content, not to expand it/);
+    expect(contract).toMatch(/governed by the Universal Brain/);
     expect(contract).not.toMatch(/^SURFACE: Draft with Nora/);
   });
 
   it('produces the generic Draft with Nora contract for inbox_draft specifically', () => {
     const contract = buildSurfaceContract('inbox_draft', 'draft');
     expect(contract).toMatch(/SURFACE: Draft with Nora/);
-    expect(contract).toMatch(/DRAFTING PRIORITY/);
+    expect(contract).toMatch(/governed by the Universal Brain/);
   });
 
   it('falls back to a generic contract for an unrecognised surface', () => {
@@ -145,5 +145,17 @@ describe('buildSurfaceContract — draft mode instructs the delimiter format', (
   it('does not instruct delimiters in discuss mode', () => {
     const contract = buildSurfaceContract('project_chat', 'discuss');
     expect(contract).not.toContain(DRAFT_DELIMITER_START);
+  });
+});
+
+describe('guaranteed draft', () => {
+  it('commentary with no markers yields no draft, so the one repair request is triggered', () => {
+    expect(splitDraftFromCommentary("I've rewritten the email to match your terms.").draft).toBeNull();
+    expect(splitDraftFromCommentary('<<<DRAFT>>>\n<<<END_DRAFT>>>').draft).toBeNull();
+  });
+  it('the repair instruction asks for the draft between the same markers', () => {
+    expect(DRAFT_REPAIR_INSTRUCTION).toContain('<<<DRAFT>>>');
+    expect(DRAFT_REPAIR_INSTRUCTION).toContain('<<<END_DRAFT>>>');
+    expect(splitDraftFromCommentary('<<<DRAFT>>>\nHi Charles\n<<<END_DRAFT>>>\nNote.').draft).toBe('Hi Charles');
   });
 });
