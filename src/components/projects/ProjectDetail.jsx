@@ -5197,7 +5197,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
         borderBottom: '1px solid var(--border)',
         boxShadow: '0 1px 6px rgba(0,0,0,0.05)',
         display: 'flex',
-        gap: 3,
+        gap: 6,
         overflowX: 'auto',
       }}>
         {TABS.map(t => (
@@ -5208,9 +5208,9 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
               flex: 1,
               padding: '8px 12px',
               fontSize: 13,
-              border: 'none',
+              border: tab === t.id ? '1.5px solid var(--blue)' : '1.5px solid var(--border)',
               cursor: 'pointer',
-              background: tab === t.id ? 'var(--blue-bg)' : 'transparent',
+              background: tab === t.id ? 'var(--blue-bg)' : 'var(--bg)',
               fontWeight: tab === t.id ? 700 : 500,
               color: tab === t.id ? 'var(--blue)' : 'var(--text2)',
               borderRadius: 99,
