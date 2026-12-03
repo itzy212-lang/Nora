@@ -9,10 +9,10 @@ export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  try{
-  const match=/^Bearer (.+)$/i.exec(req.headers.authorization||'');
-  if(!match)return res.status(401).json({error:'Sign in required'});
+  const bearer=/^Bearer (.+)$/i.exec(req.headers.authorization||'');
+  if(!bearer)return res.status(401).json({error:'Sign in required'});
   const sb=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY);
-  const {data:{user},error:authError}=await sb.auth.getUser(match[1]);
+  const {data:{user},error:authError}=await sb.auth.getUser(bearer[1]);
   if(authError||!user)return res.status(401).json({error:'Invalid session'});
   const {projectId,aoId,sections,noticeDate,noticeId}=req.body||{};
   if(typeof projectId!=='string'||typeof aoId!=='string'||!Array.isArray(sections)||!sections.length||
