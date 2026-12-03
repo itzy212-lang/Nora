@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { splitDraftMessage, combineReplyAndDraft } from '../splitDraftMessage.js';
+import { splitDraftMessage, combineReplyAndDraft, expandNoteAndDraft } from '../splitDraftMessage.js';
 
 const BODY = 'Hi,\n\nI am currently waiting for availability from the two appointed surveyors.\n\nKind regards,';
 
@@ -36,5 +36,21 @@ describe('note and draft in one message', () => {
   });
   it('no draft returns the note unchanged', () => {
     expect(combineReplyAndDraft('Just a note', '')).toBe('Just a note');
+  });
+});
+
+describe('draft and note in separate bubbles', () => {
+  it('splits one saved message into the draft alone, then the note', () => {
+    const out = expandNoteAndDraft({ id: 'm1', role: 'ely', content: combineReplyAndDraft('**Note for you:** earlier email said X.', 'Hi Stephen,\n\nPlease see the invoice.\n\nKind regards,') });
+    expect(out).toHaveLength(2);
+    expect(splitDraftMessage(out[0].content).draft).toMatch(/^Hi Stephen/);
+    expect(splitDraftMessage(out[0].content).intro).toBe('');
+    expect(out[1].noteOnly).toBe(true);
+    expect(out[1].content).toBe('Note for you: earlier email said X.');
+  });
+  it('leaves a draft with no note, a plain reply and user messages as they are', () => {
+    expect(expandNoteAndDraft({ id: 'a', role: 'ely', content: combineReplyAndDraft('', 'Hi A,\n\nHello there.\n\nKind regards,') })).toHaveLength(1);
+    expect(expandNoteAndDraft({ id: 'b', role: 'ely', content: 'Just a note.' })).toHaveLength(1);
+    expect(expandNoteAndDraft({ id: 'c', role: 'user', content: 'Hi' })).toHaveLength(1);
   });
 });

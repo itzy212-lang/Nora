@@ -27,7 +27,7 @@ import { createAOFolder, uploadDocument } from '../../utils/providers';
 import PizZip from 'pizzip';
 import ChatInputBar from '../shared/ChatInputBar';
 import { daysSinceProgress } from '../../utils/aoProgress';
-import { splitDraftMessage, combineReplyAndDraft } from './splitDraftMessage.js';
+import { splitDraftMessage, combineReplyAndDraft, expandNoteAndDraft } from './splitDraftMessage.js';
 import AOTrail from './AOTrail';
 
 function useWindowWidth() {
@@ -2732,8 +2732,10 @@ function ProjectChat({ project, onOpenComposer }) {
           
 
 
-{messages.map(msg => {
-  const split = msg.role !== 'user'
+{messages.flatMap(expandNoteAndDraft).map(msg => {
+  const split = msg.noteOnly
+    ? { intro: msg.content, draft: '', outro: '', aoSubjectRef: '' }
+    : msg.role !== 'user'
     ? splitDraftMessage(msg.content)
     : { intro: msg.content, draft: '', outro: '' };
 
@@ -2824,7 +2826,7 @@ function ProjectChat({ project, onOpenComposer }) {
 
       {/* Every assistant reply gets Copy + Email, even when no draft was
           detected in it. */}
-      {msg.role !== 'user' && !split.draft && split.intro && (
+      {msg.role !== 'user' && !msg.noteOnly && !split.draft && split.intro && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignSelf: 'flex-start' }}>
           <button
             type="button"

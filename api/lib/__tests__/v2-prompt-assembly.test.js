@@ -159,3 +159,21 @@ describe('guaranteed draft', () => {
     expect(splitDraftFromCommentary('<<<DRAFT>>>\nHi Charles\n<<<END_DRAFT>>>\nNote.').draft).toBe('Hi Charles');
   });
 });
+
+describe('a note written inside the draft markers never stays in the draft', () => {
+  const email = 'Hi Stephen,\n\nPlease see the attached invoice.\n\nKind regards,';
+  it('moves a labelled note after the sign-off out of the draft', () => {
+    const r = splitDraftFromCommentary(`<<<DRAFT>>>\n${email}\n\n**Note for you:** In your 20 November email you said otherwise. Keep it?\n<<<END_DRAFT>>>`);
+    expect(r.draft).toBe(email);
+    expect(r.reply).toMatch(/20 November/);
+  });
+  it('moves any unlabelled text after the sign-off out of the draft', () => {
+    const r = splitDraftFromCommentary(`<<<DRAFT>>>\n${email}\n\nThe earlier email said the instalment was due after the visit.\nShall I keep your wording?\n<<<END_DRAFT>>>`);
+    expect(r.draft).toBe(email);
+    expect(r.reply).toMatch(/earlier email/);
+  });
+  it('leaves a clean draft, and a short name after the sign-off, alone', () => {
+    expect(splitDraftFromCommentary(`<<<DRAFT>>>\n${email}\n<<<END_DRAFT>>>`).draft).toBe(email);
+    expect(splitDraftFromCommentary(`<<<DRAFT>>>\n${email}\nItzik\n<<<END_DRAFT>>>`).draft).toBe(email + '\nItzik');
+  });
+});

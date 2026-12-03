@@ -85,3 +85,19 @@ export function splitDraftMessage(content = '') {
 
   return { intro, draft, outro, aoSubjectRef };
 }
+
+
+/**
+ * One saved message that holds a draft and a note becomes two chat bubbles: the draft on its own (so Copy and Open in
+ * email composer can only ever take the email), then the note as a standalone message underneath.
+ */
+export function expandNoteAndDraft(msg) {
+  if (!msg || msg.role === 'user' || msg.noteOnly) return [msg];
+  const s = splitDraftMessage(msg.content);
+  const note = [s.intro, s.outro].filter(Boolean).join('\n\n').replace(/\*\*(.+?)\*\*/g, '$1').trim();
+  if (!s.draft || !note) return [msg];
+  return [
+    { ...msg, id: `${msg.id}-draft`, content: combineReplyAndDraft('', s.draft) },
+    { ...msg, id: `${msg.id}-note`, noteOnly: true, content: note },
+  ];
+}

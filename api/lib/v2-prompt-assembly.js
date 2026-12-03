@@ -99,11 +99,36 @@ function splitDraftFromCommentary(rawText) {
   const startIdx = rawText.indexOf(DRAFT_DELIMITER_START);
   const endIdx = rawText.indexOf(DRAFT_DELIMITER_END);
   if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) return { reply: rawText.trim(), draft: null };
-  const draft = rawText.slice(startIdx + DRAFT_DELIMITER_START.length, endIdx).trim();
+  const inside = rawText.slice(startIdx + DRAFT_DELIMITER_START.length, endIdx).trim();
+  const { draft, trailing } = cutTrailingNote(inside);
   const before = rawText.slice(0, startIdx).trim();
   const after = rawText.slice(endIdx + DRAFT_DELIMITER_END.length).trim();
-  const reply = [before, after].filter(Boolean).join('\n\n').trim();
+  const reply = [before, trailing, after].filter(Boolean).join('\n\n').trim();
   return { reply, draft: draft || null };
+}
+
+// 3 Dec 2026: the model sometimes wrote its note to the user INSIDE the draft markers, after the sign-off, so the
+// note would be copied and sent with the email. Mechanical guard: the email ends at its sign-off (the voice profile
+// says nothing follows it), so anything after the sign-off, or from a labelled note on, belongs to the commentary.
+const SIGN_OFF_LINE = /(^|\n)[ \t]*(Kind regards|Best regards|Warm regards|Regards|Many thanks|Thanks|Best wishes|Yours sincerely|Yours faithfully)[ \t]*,?[ \t]*(?=\n|$)/gi;
+const NOTE_LABEL = /\n[ \t]*(?:\*\*|__|_)?[ \t]*(?:Note for you|Note to you|Note|Flag|Heads up|Possible additional point|Please note for you)\b[^\n]*?:/i;
+function cutTrailingNote(text) {
+  let draft = text;
+  let trailing = '';
+  const label = draft.match(NOTE_LABEL);
+  if (label) { trailing = draft.slice(label.index).trim(); draft = draft.slice(0, label.index).trim(); }
+  let last = null;
+  for (const m of draft.matchAll(SIGN_OFF_LINE)) last = m;
+  if (last) {
+    const end = last.index + last[0].length;
+    const rest = draft.slice(end).trim();
+    // a single short line straight after the sign-off is a name, not a note: leave it
+    if (rest && !(rest.length <= 40 && !rest.includes('\n'))) {
+      trailing = [rest, trailing].filter(Boolean).join('\n\n');
+      draft = draft.slice(0, end).trim();
+    }
+  }
+  return { draft, trailing };
 }
 
 const clean = (v) => (v === undefined || v === null ? '' : String(v).replace(/\s+/g, ' ').trim());
