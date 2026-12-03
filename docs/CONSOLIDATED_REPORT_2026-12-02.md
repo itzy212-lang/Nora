@@ -33,3 +33,57 @@ Keep: INTELLIPRINT_*, API2PDF_API_KEY, FIRMA_* (until the 16 are resolved). Conf
 5. **Stripe**: Developers > Webhooks > roll the signing secret (keep the old valid for 24 h). Tell me when you have set Supabase secret `STRIPE_WEBHOOK_SECRET` (and old as `STRIPE_WEBHOOK_SECRET_PREVIOUS`) and I'll deploy the env-based function and run Stripe's "Send test webhook" (no payment).
 6. Delete the eight unused Vercel variables above.
 7. Reply "send test code" if you want the admin email-code test run.
+
+---
+
+# Rotation runbook (3 Dec 2026) — owner actions, in order
+
+No secret value is ever pasted into chat. Generate values in your password manager (random, 40+ characters) and paste them only into the dashboards below.
+
+## Step 1 — GitHub: make the repository private
+GitHub > Nora > Settings > General > Danger Zone > Change visibility > Private. Then Vercel > nora-d9wy > Deployments: confirm the next push still builds (Vercel's GitHub app keeps access). Also do the same for party-wall.ai if it is public.
+
+## Step 2 — Vercel (nora-d9wy) > Settings > Environment Variables > Production (and Preview if used)
+Add five NEW variables (five different random values; none may equal any Supabase key):
+`NOTICE_RESPONSE_LINK_SECRET`, `STAFF_TOTP_SECRET`, `LOA_LINK_SECRET`, `PORTAL_SESSION_SECRET`, `OAUTH_STATE_SECRET`.
+Also add `SUPABASE_SERVICE_ROLE_KEY_PREVIOUS` = the CURRENT service-role key (copy it from the existing `SUPABASE_SERVICE_ROLE_KEY` entry via the dashboard's own copy button). Redeploy (Deployments > ... > Redeploy).
+Check: an existing notice link and your staff sign-in still work.
+
+## Step 3 — Nora > Admin > "Security re-key" (the panel at the bottom of the Admin page)
+1. Press 1. Check. Expect `readiness.ready: true`; the counts show what will change (notice links, open LOA links, staff).
+2. Press 2. Convert. Expect `failed: 0` everywhere. Safe to press again.
+3. Press 3. Verify. It must say `"clear": true`. LOA `notRecoverable` > 0 only means an old random link that a reminder would replace, as before.
+Do not continue until Verify says clear.
+
+## Step 4 — Supabase: new service-role key (STOP-AND-CHECK POINT)
+Supabase > Project Settings > API Keys. The cron job that syncs Outlook calls an edge function that requires a JWT, so the replacement must be a JWT-style key. Open the page and tell me (in words, no values) which of these you see:
+(a) only the "Legacy anon, service_role" tab with an option to rotate/regenerate the JWT secret, or
+(b) "Publishable and secret API keys" plus a legacy tab.
+I will give you the exact click for your case before you change anything. Do NOT rotate the JWT secret blindly: it also replaces the anon key and signs everyone out.
+Whatever the route, the places that must receive the new service-role key are:
+- Vercel nora-d9wy: `SUPABASE_SERVICE_ROLE_KEY` (replace value; leave `_PREVIOUS` for now), then redeploy
+- Supabase SQL editor: update the Vault secret named `sync_outlook_service_key` (Vault > Secrets > edit). This is used by cron job 3 (Outlook sync) and checked by cron job 6's own secret separately.
+- party-wall.ai Vercel project, if it holds the service key
+- any other place you pasted it (password manager notes, local .env files)
+
+## Step 5 — Verify after the swap (10 minutes)
+- Admin > Security re-key > 3. Verify still clear.
+- Send yourself a test email to the Outlook and Gmail mailboxes: it appears in Nora within 5 minutes.
+- Open one existing notice response link and one outstanding LOA link: both load.
+- Staff sign-in works.
+- Vercel > nora-d9wy > Logs: no new 401/500 bursts.
+
+## Step 6 — Revoke the old key, remove `_PREVIOUS`
+Only after Step 5 and a day of clean logs: revoke/disable the old key in Supabase, delete `SUPABASE_SERVICE_ROLE_KEY_PREVIOUS` in Vercel, redeploy, press Verify again. Portal users will have to sign in once more (their 30-day sessions were signed with the old key).
+
+## Step 7 — Stripe webhook
+Stripe Dashboard > Developers > Webhooks > the endpoint > Roll secret (keep the old valid for 24 hours). Copy the new signing secret straight into Supabase > Edge Functions > Secrets as `STRIPE_WEBHOOK_SECRET`. Tell me it is set; I deploy the env-based function and run Stripe's "Send test webhook" (no payment). After the test, expire the old Stripe secret.
+
+## Step 8 — Vercel clean-up
+Delete: `DIAG_SECRET`, `PHOENIX_TEST_SECRET`, `MEDIATION_SUPABASE_URL`, `MEDIATION_SUPABASE_SERVICE_ROLE_KEY`, `STAGE1_MODEL`, `ANTHROPIC_API_KEY`, `DRAFTING_MODEL`, `PROJECT_CHAT_DISCUSS_MODEL`.
+
+## Step 9 — Gmail test account
+Sign in to the dummy account in Nora and reconnect Gmail (Settings > Email). Then I run the live two-subscriber isolation test.
+
+## What still depends on the old key until Step 6
+Nothing stored: sealed notice tokens, open LOA links and staff authenticator secrets are converted in Step 3 and proven by Verify using only the new secrets. Portal sessions and OAuth state are signed, not stored (one re-login). The Outlook sync cron's Vault secret and Vercel's `SUPABASE_SERVICE_ROLE_KEY` are credentials, replaced in Step 4. Nora now accepts any genuine service-role key by asking Supabase, so the edge functions' own copy of the key does not have to match text-for-text.
