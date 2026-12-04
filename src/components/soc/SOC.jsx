@@ -84,6 +84,9 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
   const [selectedRows, setSelectedRows] = useState(() => new Set());
   const [showAddArea, setShowAddArea] = useState(false);
   const [newAreaName, setNewAreaName] = useState('');
+  const [showAddNote, setShowAddNote] = useState(false);
+  const [noteAreaIdx, setNoteAreaIdx] = useState(0);
+  const [noteText, setNoteText] = useState('');
   const [dragSecIdx, setDragSecIdx] = useState(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
@@ -1126,8 +1129,55 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
     });
   }
 
+  // Area names are titles: "front bedroom" -> "Front Bedroom". Only a lower-case first letter is raised, so "WC" and
+  // typed capitals are left alone, and small joining words ("of", "off", "and") stay lower-case inside a title.
+  function titleCaseArea(title) {
+    const SMALL = new Set(['of', 'and', 'the', 'to', 'in', 'off', 'on', 'at', 'with', 'a', 'an']);
+    return String(title || '').replace(/[A-Za-z][A-Za-z']*/g, (word, offset) => {
+      if (offset > 0 && SMALL.has(word.toLowerCase())) return word;
+      return word[0] === word[0].toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word;
+    });
+  }
+
+  // A note belongs to one existing area. It is added to the end of that area as a record-only observation and
+  // numbered in that area's sequence, like any other row.
+  function addNoteToArea(sIdx, text) {
+    const observation = String(text || '').trim();
+    if (!observation) return;
+    setEditableSections(prev => {
+      if (!prev[sIdx]) return prev;
+      const next = JSON.parse(JSON.stringify(prev));
+      const section = next[sIdx];
+      section.rows = [...(section.rows || []), {
+        ref: nextRowRef(section),
+        row_id: uid(),
+        observation,
+        action: 'Record only',
+        source_note_ids: [],
+        source_claim_ids: [],
+        user_added: true,
+      }];
+      schedulePersistEdits(next);
+      return next;
+    });
+    setNoteText('');
+    setShowAddNote(false);
+  }
+
+  // Tidy area names on load and once you leave the name box (not while you are typing in it).
+  useEffect(() => {
+    if (!editableSections.length) return;
+    if (document.activeElement?.title === 'Click to rename section') return;
+    if (!editableSections.some(a => titleCaseArea(a.title) !== a.title)) return;
+    setEditableSections(prev => {
+      const next = prev.map(a => ({ ...a, title: titleCaseArea(a.title) }));
+      schedulePersistEdits(next);
+      return next;
+    });
+  }, [editableSections]);
+
   function addArea(name) {
-    const title = String(name || '').trim();
+    const title = titleCaseArea(String(name || '').trim());
     if (!title) return;
     setEditableSections(prev => {
       const next = JSON.parse(JSON.stringify(prev));
@@ -1533,6 +1583,27 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
                   style={{ fontSize: 12, padding: '5px 10px', borderRadius: 99, border: '1px solid var(--border)', background: 'none', color: 'var(--text2)', cursor: 'pointer' }}>Cancel</button>
               </span>
             )}
+            {!showAddNote ? (
+              <button onClick={() => { setShowAddNote(true); setNoteAreaIdx(i => Math.min(i, Math.max(editableSections.length - 1, 0))); }}
+                disabled={!editableSections.length}
+                style={{ fontSize: 12, fontWeight: 600, padding: '5px 12px', borderRadius: 99, border: '1px solid var(--border)', background: 'var(--bg3)', color: 'var(--text)', cursor: 'pointer', opacity: editableSections.length ? 1 : 0.5 }}>
+                ＋ Add note
+              </button>
+            ) : (
+              <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'flex-start', width: '100%' }}>
+                <select value={noteAreaIdx} onChange={e => setNoteAreaIdx(Number(e.target.value))}
+                  style={{ ...s.aoSelect, fontSize: 12, padding: '5px 8px', maxWidth: 220 }}>
+                  {editableSections.map((a, i) => <option key={i} value={i}>{a.title}</option>)}
+                </select>
+                <textarea autoFocus value={noteText} rows={2} placeholder="Note for this area"
+                  onChange={e => setNoteText(e.target.value)}
+                  style={{ ...s.input, fontSize: 13, padding: '5px 8px', flex: 1, minWidth: 200, resize: 'vertical' }} />
+                <button onClick={() => addNoteToArea(noteAreaIdx, noteText)} disabled={!noteText.trim()}
+                  style={{ fontSize: 12, fontWeight: 600, padding: '5px 12px', borderRadius: 99, border: 'none', background: 'var(--blue, #2563eb)', color: '#fff', cursor: 'pointer', opacity: noteText.trim() ? 1 : 0.5 }}>Add</button>
+                <button onClick={() => { setShowAddNote(false); setNoteText(''); }}
+                  style={{ fontSize: 12, padding: '5px 10px', borderRadius: 99, border: '1px solid var(--border)', background: 'none', color: 'var(--text2)', cursor: 'pointer' }}>Cancel</button>
+              </span>
+            )}
             {selectedRows.size > 0 && (
               <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginLeft: 'auto' }}>
                 <strong style={{ fontSize: 12 }}>{selectedRows.size} selected</strong>
@@ -1660,6 +1731,10 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
                   </div>
                 );
               })}
+              <button onClick={() => { setNoteAreaIdx(sIdx); setNoteText(''); setShowAddNote(true); }}
+                style={{ fontSize: 11.5, color: 'var(--text2)', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px 8px' }}>
+                ＋ Add note to {section.title}
+              </button>
             </div>
           ))}
 
