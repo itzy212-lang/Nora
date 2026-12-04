@@ -2355,6 +2355,7 @@ function ProjectChat({ project, onOpenComposer }) {
     setUploading(true);
 
     const uploaded = [];
+    const failed = [];
 
     for (const file of files) {
       try {
@@ -2368,11 +2369,13 @@ function ProjectChat({ project, onOpenComposer }) {
           body: formData,
         });
 
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
 
-        if (res.ok && data) {
+        if (!res.ok) {
+          failed.push({ name: file.name, reason: data?.error || `status ${res.status}` });
+        } else if (data) {
           uploaded.push({
-            id: data.id || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            id: data.upload_id || data.id || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
             file_name: file.name,
             name: file.name,
             mime_type: file.type || 'application/octet-stream',
@@ -2386,18 +2389,24 @@ function ProjectChat({ project, onOpenComposer }) {
         }
       } catch (err) {
         console.warn('[ProjectChat] Upload failed:', err.message);
+        failed.push({ name: file.name, reason: err.message });
       }
     }
 
     setAttachedFiles(prev => [...prev, ...uploaded]);
 
+    // Say plainly what happened to each file, so a failed upload is never mistaken for an attached one.
+    const lines = [];
+    if (uploaded.length) {
+      lines.push(`Attached ${uploaded.length === 1 ? 'file' : 'files'} to this project chat:\n${uploaded.map(f => {
+        const note = f.extraction_status === 'extracted' ? '' : f.extraction_status === 'empty' ? ' (no readable text found, so I can see the file is there but cannot read it)' : f.extraction_status ? ' (stored, but I cannot read this file type yet)' : '';
+        return `- ${f.file_name}${note}`;
+      }).join('\n')}`);
+    }
+    if (failed.length) lines.push(`Could not attach:\n${failed.map(f => `- ${f.name}: ${f.reason}`).join('\n')}`);
     setMessages(prev => [
       ...prev,
-      {
-        id: `${Date.now()}-upload`,
-        role: 'ely',
-        content: `Attached ${uploaded.length === 1 ? 'file' : 'files'} to this project chat:\n${uploaded.map(f => `- ${f.file_name}`).join('\n')}`,
-      },
+      { id: `${Date.now()}-upload`, role: 'ely', content: lines.join('\n\n') || 'No file was attached.' },
     ]);
 
     setUploading(false);

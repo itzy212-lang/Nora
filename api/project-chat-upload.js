@@ -139,12 +139,16 @@ async function handler(req, res, auth) {
     // SOC/OneDrive/useEly fixes. The frontend caller (ProjectChat.jsx)
     // now refuses to call this endpoint at all without a real user
     // id, so this is a defense-in-depth check, not the primary fix.
-    const userId = firstField(fields.user_id, '');
+    // The signed-in user's own token says who is uploading, so the page does not need to send a user id (the Project
+    // Chat, Main Chat and Dispute Resolution pages never did, which made every upload from them fail). A user id
+    // sent anyway must still match the token. Internal callers must name the user.
+    const claimedUser = firstField(fields.user_id, '');
+    const userId = (auth && !auth.internal && auth.email) ? auth.email : claimedUser;
     if (!userId) {
       return res.status(400).json({ error: 'user_id is required' });
     }
     // The form arrives as multipart, so identity and project are checked here, after it is read, not trusted.
-    if (!requireSelf(auth, res, { email: userId })) return;
+    if (claimedUser && !requireSelf(auth, res, { email: claimedUser })) return;
     if (projectId && !(await requireProject(auth, res, projectId))) return;
     const projectRef = firstField(fields.project_ref, '');
     const originalName = uploaded.originalFilename || 'uploaded-file';
