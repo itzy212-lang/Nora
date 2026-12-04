@@ -18,6 +18,7 @@ import QuickRefOverlay from '../shared/QuickRefOverlay';
 import ProjectFilePicker from './ProjectFilePicker';
 import { saveTaskFromForm, guessAoId } from '../../utils/diaryTask';
 import { TaskModal } from '../calendar/Calendar';
+import { edgeErrorMessage } from '../../utils/edgeError';
 
 // Added 2026-09-17, same defense-in-depth reasoning as the email
 // query timeout above (and the IndexedDB connection fix before that):
@@ -2944,8 +2945,8 @@ if (syncErr) throw syncErr;
     });
 
     if (error || data?.error) {
-      const msg = error?.message || data?.error || 'Unknown error';
-      if (msg.includes('401') || msg.toLowerCase().includes('token') || msg.toLowerCase().includes('expired')) {
+      const msg = await edgeErrorMessage(error, data);
+      if (msg.toLowerCase().includes('token') || msg.toLowerCase().includes('expired') || msg.toLowerCase().includes('reconnect')) {
         throw new Error(isGmail
           ? 'Your Gmail account connection has expired. Go to Settings → Email → Reconnect, then try again.'
           : 'Your Microsoft account connection has expired. Go to Settings → Email → Reconnect, then try again.');

@@ -3,6 +3,7 @@ import { useApp } from '../state/appStore';
 import sb from '../supabaseClient';
 import { saveCachedEmails } from '../utils/emailCache';
 import { getUserIntegrations } from '../utils/providers';
+import { edgeErrorMessage } from '../utils/edgeError';
 
 // ── Brain helpers ──────────────────────────────────────────────────────────
 
@@ -352,7 +353,7 @@ export function useEmails() {
     })();
 
     if (error || data?.error) {
-      const message = error?.message || data?.error || 'Email send failed';
+      const message = await edgeErrorMessage(error, data, 'Email send failed');
       throw new Error(message);
     }
 
