@@ -3210,6 +3210,30 @@ function getProjectDraftRecipient({ project, draft = '', intro = '' }) {
   );
   const boName = String(project?.bo_1_name || project?.bo || '').toLowerCase().trim();
 
+  // 4 Dec 2026: the person the draft is written TO is named in its greeting ("Hi Mark,"), which is far more reliable
+  // than words further down. A draft to an adjoining owner's surveyor that mentions "the building owner" used to be
+  // addressed to the building owner. The greeting is tried first; if it names exactly one person on this project, that
+  // person's address is used, and if it is ambiguous or matches nobody, the older search below runs as before.
+  const greeting = String(draft || intro || '').trim().split('\n')[0]
+    .match(/^(?:hi|hello|dear)\s+((?:(?:mr|mrs|ms|miss|dr)\.?\s+)?[a-z'’-]+(?:\s+[a-z'’-]+)?)\s*[,:]?\s*$/i);
+  if (greeting) {
+    const spoken = greeting[1].toLowerCase().replace(/^(?:mr|mrs|ms|miss|dr)\.?\s+/, '').split(/\s+/).filter(Boolean);
+    const people = [
+      { name: boName, email: boEmail },
+      ...aos.flatMap(ao => [
+        { name: String(ao?.name || '').toLowerCase().trim(), email: firstNonEmpty(ao?.email) },
+        { name: String(ao?.surv_name || ao?.surveyorName || ao?.surveyor_name || '').toLowerCase().trim(), email: firstNonEmpty(ao?.surv_email, ao?.surveyorEmail, ao?.surveyor_email) },
+      ]),
+    ].filter(p => p.name && p.email);
+    const matches = people.filter(p => {
+      const parts = p.name.split(/\s+/).filter(Boolean);
+      // "Hi Mark Jones" must match both words; "Hi Mark" matches a first or last name.
+      return spoken.length > 1 ? spoken.every(w => parts.includes(w)) : parts.includes(spoken[0]);
+    });
+    const emails = [...new Set(matches.map(m => String(m.email).toLowerCase()))];
+    if (emails.length === 1) return matches[0].email;
+  }
+
   const mentionsBO =
     !!boName && haystack.includes(boName) ||
     haystack.includes('building owner');
