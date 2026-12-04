@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import sb from '../../supabaseClient';
+import { useProjects } from '../../hooks/useProjects';
 
 const s = {
   page: { padding: '24px 28px', maxWidth: 800 },
@@ -37,6 +38,8 @@ export default function Contacts() {
   const [editing, setEditing] = useState(null); // null = new, object = edit
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [syncNote, setSyncNote] = useState('');
+  const { loadProjects } = useProjects();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -77,6 +80,20 @@ export default function Contacts() {
       if (!user) return;
 
       if (editing) {
+        // A project keeps its own copy of each surveyor's email (there is no link back to this contact), so a corrected
+        // address here is also carried into this user's projects where the old address is still held.
+        const oldEmail = (editing.email || '').trim();
+        const newEmail = form.email.trim();
+        if (oldEmail && newEmail && oldEmail.toLowerCase() !== newEmail.toLowerCase()) {
+          const pattern = oldEmail.replace(/[\\%_]/g, m => '\\' + m);
+          let changed = 0;
+          for (const column of ['surveyor_email', 'third_surveyor_email']) {
+            const { data: moved } = await sb.from('adjoining_owners').update({ [column]: newEmail }).ilike(column, pattern).select('id');
+            changed += moved?.length || 0;
+          }
+          if (changed) { setSyncNote(`Also updated ${changed} project record${changed === 1 ? '' : 's'} that held the old address.`); await loadProjects(); }
+          else setSyncNote('');
+        }
         await sb.from('contacts').update({
           name: form.name.trim(),
           firm: form.firm.trim() || null,
@@ -121,6 +138,7 @@ export default function Contacts() {
         <div>
           <h1 style={s.title}>Contacts</h1>
           <p style={s.subtitle}>Saved surveyors — auto-populated when you appoint them on projects</p>
+          {syncNote && <p style={{ ...s.subtitle, color: 'var(--green)', fontWeight: 600 }}>{syncNote}</p>}
         </div>
         <button style={s.addBtn} onClick={openAdd}>+ Add Contact</button>
       </div>
