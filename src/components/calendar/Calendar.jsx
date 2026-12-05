@@ -16,7 +16,7 @@ const EVENT_TYPES = {
   call:              { label: 'Call',              colour: '#06b6d4', bg: '#cffafe' },
   site_visit:        { label: 'Site visit',        colour: '#10b981', bg: '#d1fae5' },
   todo:              { label: 'Task',              colour: '#6b7280', bg: '#f3f4f6' },
-  external:          { label: 'Busy',              colour: '#64748b', bg: '#e2e8f0' },
+  external:          { label: 'Busy',              colour: '#c2410c', bg: '#fed7aa' },
 };
 
 const DAY_NAMES   = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
