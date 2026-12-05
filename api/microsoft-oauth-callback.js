@@ -55,7 +55,7 @@ export default async function handler(req, res) {
   // The state is a server-signed, short-lived token for the signed-in user (api/oauth-state.js); a made-up or
   // replayed state is refused, so nobody can attach their mailbox to someone else's account.
   const noraUserId = verifyOAuthState(state);
-  if (!noraUserId) {
+  if (!noraUserId || noraUserId.startsWith('calendar:')) {
     return htmlResponse(res, { success: false, message: 'This connection link has expired. Please close this window and press Connect again.' });
   }
 

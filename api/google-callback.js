@@ -1,5 +1,6 @@
 import './lib/log-guard.js';
 import { findAuthUserByEmail } from './lib/auth-users.js';
+import { verifyOAuthState } from './lib/oauth-state.js';
 export default async function handler(req, res) {
   const { code } = req.query;
   if (!code) return res.redirect('/?auth=google&status=error&msg=no_code');
@@ -44,6 +45,21 @@ export default async function handler(req, res) {
 
     if (!userInfoRes.ok || !userInfo.email) {
       throw new Error('Failed to fetch Google user info');
+    }
+
+    // Calendar-only connection: the signed state names the signed-in Nora user, so the Google account may have a different
+    // email from the Nora login, and the user's email and storage providers are left exactly as they are.
+    const calendarState = verifyOAuthState(req.query.state);
+    if (calendarState && calendarState.startsWith('calendar:')) {
+      if (!refreshToken) throw new Error('Google did not return calendar access. Please try again.');
+      const { error: calErr } = await supabase.from('user_integrations').update({
+        gmail_access_token: accessToken,
+        gmail_refresh_token: refreshToken,
+        calendar_provider: 'gmail',
+        updated_at: new Date().toISOString(),
+      }).eq('user_id', calendarState.slice('calendar:'.length));
+      if (calErr) throw calErr;
+      return res.redirect('/?auth=google&status=success&for=calendar');
     }
 
     // Find user in Nora

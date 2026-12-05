@@ -1,12 +1,13 @@
 // api/calendar-sync.js
 //
-// POST /api/calendar-sync   (Authorization: Bearer <user token>)   { action: 'status' | 'enable' | 'disable' | 'sync', timezone? }
+// POST /api/calendar-sync   (Authorization: Bearer <user token>)   { action: 'status' | 'enable' | 'disable' | 'sync' | 'setProvider', timezone?, provider? }
 // Two-way sync between Nora's calendar and the signed-in user's own Outlook or Google calendar (see lib/calendar-sync.js).
-// The provider is whichever one the user has connected for email. Same for every user.
+// The calendar is the user's own choice of Outlook or Google (calendar_provider), defaulting to their email provider.
+// It does not have to match the mail. Same for every user.
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { withUser } from './lib/api-auth.js';
-import { providerFor, syncUserCalendar } from './lib/calendar-sync-run.js';
+import { providerFor, connectionsFor, syncUserCalendar } from './lib/calendar-sync-run.js';
 
 const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 export const config = { maxDuration: 60 };
@@ -20,16 +21,33 @@ async function handler(req, res, auth) {
   if (!userId) return res.status(400).json({ error: 'No user' });
 
   const action = String(req.body?.action || 'status');
-  const provider = await providerFor(db, userId);
-  if (!provider) return res.status(200).json({ provider: null, enabled: false, message: 'Connect Outlook or Google in Settings first.' });
+  let provider = await providerFor(db, userId);
+  const connections = await connectionsFor(db, userId);
+
+  if (action === 'setProvider') {
+    const next = req.body?.provider === 'gmail' ? 'gmail' : req.body?.provider === 'outlook' ? 'outlook' : null;
+    if (!next) return res.status(400).json({ error: 'Choose Outlook or Google' });
+    if (next !== provider) {
+      if (provider) {
+        // Leave their old calendar and its "Nora" calendar exactly as they are; only stop syncing and drop the read-only busy copies.
+        await db.from('calendar_sync_state').update({ enabled: false, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('provider', provider);
+        await db.from('external_calendar_events').delete().eq('user_id', userId).eq('provider', provider);
+      }
+      const { error } = await db.from('user_integrations').update({ calendar_provider: next, updated_at: new Date().toISOString() }).eq('user_id', userId);
+      if (error) return res.status(500).json({ error: 'Could not save that choice' });
+    }
+    provider = next;
+  }
+
+  if (!provider) return res.status(200).json({ provider: null, enabled: false, connections, message: 'Choose Outlook or Google for your calendar.' });
 
   const { data: state } = await db.from('calendar_sync_state').select('*').eq('user_id', userId).eq('provider', provider).maybeSingle();
   const summary = row => ({
-    provider, enabled: !!row?.enabled, needsReconnect: !!row?.needs_reconnect, lastSyncAt: row?.last_sync_at || null,
+    provider, connections, enabled: !!row?.enabled, needsReconnect: !!row?.needs_reconnect, lastSyncAt: row?.last_sync_at || null,
     lastError: row?.last_error || null, timezone: row?.timezone || 'Europe/London',
   });
 
-  if (action === 'status') return res.status(200).json(summary(state));
+  if (action === 'status' || action === 'setProvider') return res.status(200).json(summary(state));
 
   if (action === 'disable') {
     await db.from('calendar_sync_state').update({ enabled: false, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('provider', provider);

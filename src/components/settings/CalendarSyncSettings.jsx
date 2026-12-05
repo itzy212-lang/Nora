@@ -38,7 +38,11 @@ export default function CalendarSyncSettings() {
     } catch (e) { setMessage(e.message); } finally { setBusy(false); }
   };
 
-  const reconnect = () => (info?.provider === 'gmail' ? startGoogleConnect() : startMicrosoftConnect());
+  // Google is connected for the calendar only when mail is not already Google, so a mail/storage choice is never changed by this.
+  const connectGoogleForCalendar = () => startGoogleConnect({ calendarOnly: info?.connections?.emailProvider !== 'gmail' });
+  const reconnect = () => (info?.provider === 'gmail' ? connectGoogleForCalendar() : startMicrosoftConnect());
+  const choose = p => run('setProvider', { provider: p });
+  const connected = info?.provider ? info.connections?.[info.provider] : false;
   const provider = info?.provider ? NAME[info.provider] : '';
   const box = { marginBottom: 30, paddingBottom: 20, borderBottom: '1px solid var(--border)' };
   const btn = { cursor: 'pointer', borderRadius: 99 };
@@ -48,8 +52,20 @@ export default function CalendarSyncSettings() {
   return (
     <div style={box}>
       <h3>Calendar sync</h3>
-      {!info.provider ? (
-        <p style={{ color: 'var(--text3)', fontSize: 13 }}>Connect Outlook or Google above first, then you can sync your calendar.</p>
+      <p style={{ color: 'var(--text3)', fontSize: 13, marginBottom: 8 }}>Which calendar do you use? It does not have to be the same as your email.</p>
+      <div style={{ display: 'flex', gap: 15, marginBottom: 12 }}>
+        {['outlook', 'gmail'].map(p => (
+          <label key={p} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input type="radio" name="calendar_provider" checked={info.provider === p} disabled={busy} onChange={() => choose(p)} />
+            <span>{p === 'outlook' ? 'Outlook / Microsoft 365' : 'Google Calendar'}</span>
+          </label>
+        ))}
+      </div>
+      {!info.provider ? null : !connected ? (
+        <div style={{ marginBottom: 12, fontSize: 13 }}>
+          {provider} is not connected yet. Connect it to use its calendar{info.provider === 'gmail' && info.connections?.emailProvider !== 'gmail' ? ' (your email stays as it is)' : ''}.
+          <div style={{ marginTop: 8 }}><button className="btn btn-sm btn-primary" style={btn} onClick={reconnect}>Connect {provider}</button></div>
+        </div>
       ) : (
         <>
           <p style={{ color: 'var(--text3)', fontSize: 13, marginBottom: 12 }}>

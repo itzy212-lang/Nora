@@ -5,9 +5,24 @@ import { runCalendarSync } from './calendar-sync.js';
 import { outlookAdapter, CalendarPermissionError } from './calendar-outlook.js';
 import { googleAdapter } from './calendar-google.js';
 
+// The calendar can be a different one from the mail: calendar_provider if the user chose one, otherwise the email provider.
 export async function providerFor(db, userId) {
-  const { data } = await db.from('user_integrations').select('email_provider').eq('user_id', userId).maybeSingle();
-  return data?.email_provider === 'gmail' ? 'gmail' : data?.email_provider === 'outlook' ? 'outlook' : null;
+  const { data } = await db.from('user_integrations').select('email_provider, calendar_provider').eq('user_id', userId).maybeSingle();
+  const pick = v => (v === 'gmail' ? 'gmail' : v === 'outlook' ? 'outlook' : null);
+  return pick(data?.calendar_provider) || pick(data?.email_provider);
+}
+
+/** Which calendars this user has connected, plus their email provider (used by Settings). */
+export async function connectionsFor(db, userId) {
+  const { data: integ } = await db.from('user_integrations').select('email_provider, gmail_refresh_token').eq('user_id', userId).maybeSingle();
+  const { data: authUser } = await db.auth.admin.getUserById(userId);
+  const email = String(authUser?.user?.email || '').toLowerCase();
+  const { data: accounts } = await db.from('email_accounts').select('id, reconnect_required').eq('provider', 'outlook').in('user_id', [userId, email].filter(Boolean));
+  return {
+    emailProvider: integ?.email_provider || null,
+    outlook: !!(accounts || []).length,
+    gmail: !!integ?.gmail_refresh_token,
+  };
 }
 
 async function buildAdapter(db, userId, provider, timeZone) {
