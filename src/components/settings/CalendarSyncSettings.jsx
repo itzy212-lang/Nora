@@ -1,0 +1,96 @@
+import { useCallback, useEffect, useState } from 'react';
+import { startMicrosoftConnect } from '../../utils/connectMicrosoft';
+import { startGoogleConnect } from '../../utils/connectGoogle';
+
+// Settings > Integrations: two-way sync between Nora's calendar and the user's own Outlook or Google calendar.
+// Which one is whichever they use for email. Same for every user.
+
+const NAME = { outlook: 'Outlook', gmail: 'Google' };
+
+async function call(action, extra = {}) {
+  const res = await fetch('/api/calendar-sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...extra }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+export default function CalendarSyncSettings() {
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const refresh = useCallback(async () => {
+    try { setInfo(await call('status')); } catch (e) { setMessage(e.message); }
+  }, []);
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const run = async (action, extra) => {
+    setBusy(true); setMessage('');
+    try {
+      const data = await call(action, extra);
+      setInfo(data);
+      if (data.ok === false && !data.needsReconnect) setMessage(data.lastError || 'The sync did not complete.');
+      if (data.counts) window.dispatchEvent(new CustomEvent('nora:calendar-synced'));
+    } catch (e) { setMessage(e.message); } finally { setBusy(false); }
+  };
+
+  const reconnect = () => (info?.provider === 'gmail' ? startGoogleConnect() : startMicrosoftConnect());
+  const provider = info?.provider ? NAME[info.provider] : '';
+  const box = { marginBottom: 30, paddingBottom: 20, borderBottom: '1px solid var(--border)' };
+  const btn = { cursor: 'pointer', borderRadius: 99 };
+
+  if (!info) return <div style={box}><h3>Calendar sync</h3><p style={{ color: 'var(--text3)', fontSize: 13 }}>{message || 'Loading…'}</p></div>;
+
+  return (
+    <div style={box}>
+      <h3>Calendar sync</h3>
+      {!info.provider ? (
+        <p style={{ color: 'var(--text3)', fontSize: 13 }}>Connect Outlook or Google above first, then you can sync your calendar.</p>
+      ) : (
+        <>
+          <p style={{ color: 'var(--text3)', fontSize: 13, marginBottom: 12 }}>
+            Two-way sync with your {provider} calendar. Nora's appointments (Schedules of Condition, site visits, meetings and calls) are written to a
+            separate calendar called "Nora", and your other appointments appear in Nora's calendar as read-only busy blocks so you can see when you are free.
+            Changes made in either place come across; if both change, the latest edit wins. Nothing in Nora is deleted by the sync. Tasks and deadlines are not synced.
+          </p>
+
+          {info.needsReconnect && (
+            <div style={{ background: 'var(--amber-bg, #fff7e0)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 13 }}>
+              Nora needs your permission to use your {provider} calendar. Reconnect {provider} once and approve calendar access, then press "Sync now".
+              <div style={{ marginTop: 8 }}>
+                <button className="btn btn-sm btn-primary" style={btn} onClick={reconnect}>Reconnect {provider}</button>
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            {info.enabled ? (
+              <>
+                <span style={{ fontSize: 13, color: 'var(--text2)' }}>✅ Syncing with {provider}</span>
+                <button className="btn btn-sm" style={btn} disabled={busy} onClick={() => run('sync', { force: true })}>{busy ? 'Syncing…' : 'Sync now'}</button>
+                <button className="btn btn-sm" style={btn} disabled={busy} onClick={() => run('disable')}>Turn off</button>
+              </>
+            ) : (
+              <button className="btn btn-sm btn-primary" style={btn} disabled={busy} onClick={() => run('enable')}>{busy ? 'Turning on…' : `Turn on ${provider} calendar sync`}</button>
+            )}
+          </div>
+
+          {info.enabled && info.lastSyncAt && !info.needsReconnect && (
+            <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 8 }}>Last synced {new Date(info.lastSyncAt).toLocaleString()}</p>
+          )}
+          {info.enabled && info.lastError && !info.needsReconnect && (
+            <p style={{ fontSize: 12, color: 'var(--red, #b42318)', marginTop: 4 }}>Last attempt: {info.lastError}</p>
+          )}
+          {message && <p style={{ fontSize: 12, color: 'var(--red, #b42318)', marginTop: 8 }}>{message}</p>}
+          {info.enabled === false && (
+            <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 8 }}>Turning it off leaves your calendar and the "Nora" calendar in it exactly as they are.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

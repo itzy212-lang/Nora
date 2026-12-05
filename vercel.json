@@ -243,6 +243,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron-calendar-sync",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/cron-loa-chase",
       "schedule": "17 10 * * *"
     }

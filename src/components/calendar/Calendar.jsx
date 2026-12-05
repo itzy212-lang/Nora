@@ -16,6 +16,7 @@ const EVENT_TYPES = {
   call:              { label: 'Call',              colour: '#06b6d4', bg: '#cffafe' },
   site_visit:        { label: 'Site visit',        colour: '#10b981', bg: '#d1fae5' },
   todo:              { label: 'Task',              colour: '#6b7280', bg: '#f3f4f6' },
+  external:          { label: 'Busy',              colour: '#64748b', bg: '#e2e8f0' },
 };
 
 const DAY_NAMES   = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -643,7 +644,61 @@ export default function Calendar({ onOpenProject }) {
     return () => window.removeEventListener('nora:task-added', handler);
   }, [loadTasks]);
 
-  const allEvents = [...projectEvents, ...taskEvents];
+  // Read-only busy blocks from the user's own Outlook / Google calendar (two-way calendar sync, Settings > Integrations).
+  const [busyBlocks, setBusyBlocks] = useState([]);
+  const loadBusyBlocks = useCallback(async () => {
+    if (!sb) return;
+    try {
+      const from = new Date(Date.now() - 8 * 86400000).toISOString();
+      const to = new Date(Date.now() + 190 * 86400000).toISOString();
+      const { data, error } = await sb.from('external_calendar_events').select('id, title, start_at, end_at, all_day, show_as')
+        .gte('start_at', from).lte('start_at', to).order('start_at').limit(1500);
+      if (error) throw error;
+      const events = [];
+      for (const r of data || []) {
+        const start = new Date(r.start_at);
+        const end = new Date(r.end_at);
+        if (r.all_day) {
+          // All-day items have no clock time; they appear on each day they cover (an all-day end date is the day after).
+          for (let d = new Date(r.start_at), n = 0; d < end && n < 14; d = new Date(d.getTime() + 86400000), n++) {
+            events.push({ id: `ext-${r.id}-${n}`, source: 'external', type: 'external', date: d.toISOString().slice(0, 10), time: '', label: r.title || 'Busy' });
+          }
+        } else {
+          const pad = n => String(n).padStart(2, '0');
+          events.push({
+            id: `ext-${r.id}`, source: 'external', type: 'external',
+            date: toYMD(start), time: `${pad(start.getHours())}:${pad(start.getMinutes())}`, endTime: `${pad(end.getHours())}:${pad(end.getMinutes())}`,
+            label: r.title || 'Busy',
+          });
+        }
+      }
+      setBusyBlocks(events);
+    } catch (err) {
+      console.error('loadBusyBlocks', err);
+    }
+  }, []);
+
+  // Pull the latest from their calendar when the Calendar opens (a recent sync is reused), then show it.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      await loadBusyBlocks();
+      try {
+        const res = await fetch('/api/calendar-sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
+        const info = await res.json().catch(() => ({}));
+        if (!cancelled && info?.enabled && !info.skipped) { await loadBusyBlocks(); await loadTasks(); }
+      } catch { /* sync is optional; the calendar works without it */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const handler = () => { loadBusyBlocks(); loadTasks(); };
+    window.addEventListener('nora:calendar-synced', handler);
+    return () => window.removeEventListener('nora:calendar-synced', handler);
+  }, [loadBusyBlocks, loadTasks]);
+
+  const allEvents = [...projectEvents, ...taskEvents, ...busyBlocks];
 
   const openAddTask = (dateStr) => {
     setSheetDate(null);
