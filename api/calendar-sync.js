@@ -32,6 +32,7 @@ async function handler(req, res, auth) {
         // Leave their old calendar and its "Nora" calendar exactly as they are; only stop syncing and drop the read-only busy copies.
         await db.from('calendar_sync_state').update({ enabled: false, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('provider', provider);
         await db.from('external_calendar_events').delete().eq('user_id', userId).eq('provider', provider);
+        await db.from('calendar_sync_links').delete().eq('user_id', userId).eq('provider', provider);
       }
       const { error } = await db.from('user_integrations').update({ calendar_provider: next, updated_at: new Date().toISOString() }).eq('user_id', userId);
       if (error) return res.status(500).json({ error: 'Could not save that choice' });
@@ -53,6 +54,9 @@ async function handler(req, res, auth) {
     await db.from('calendar_sync_state').update({ enabled: false, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('provider', provider);
     // Their calendar and the "Nora" calendar in it are left exactly as they are; only the read-only busy copies in Nora go.
     await db.from('external_calendar_events').delete().eq('user_id', userId).eq('provider', provider);
+    // Forget which Nora item matched which event, so turning it on again later starts fresh. Otherwise a calendar deleted
+    // in the meantime would look like every event had been deleted, and Nora would mark those items complete.
+    await db.from('calendar_sync_links').delete().eq('user_id', userId).eq('provider', provider);
     return res.status(200).json({ ...summary(state), enabled: false });
   }
 
