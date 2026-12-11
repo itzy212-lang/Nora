@@ -188,13 +188,19 @@ function extractDraft(text) {
 // ── Draft with Nora — full screen overlay ─────────────────────────────────────
 // Left: original email in full | Right: Ely collaboration with voice
 
+// Draft with Nora keeps your conversation for each email, so closing it by mistake (or going to look at
+// something and coming back) never loses what you had said. It starts blank again once the draft has been
+// used, or when you choose Start over. Kept in memory for as long as the app stays open.
+const draftSnapshots = new Map();
+
 function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft, onClose }) {
   const windowWidth = useWindowWidth();
   const isMobile = isMobileWidth(windowWidth);
-  const [messages, setMessages]       = useState([]);
-  const [input, setInput]             = useState('');
-  const [workingDraft, setWorkingDraft] = useState('');
-  const workingDraftRef = useRef(''); // ref always has latest — survives re-renders
+  const savedDraft = email?.id ? draftSnapshots.get(email.id) : null;
+  const [messages, setMessages]       = useState(() => savedDraft?.messages || []);
+  const [input, setInput]             = useState(() => savedDraft?.input || '');
+  const [workingDraft, setWorkingDraft] = useState(() => savedDraft?.workingDraft || '');
+  const workingDraftRef = useRef(savedDraft?.workingDraft || ''); // ref always has latest — survives re-renders
   const [loading, setLoading]         = useState(false);
   const [firmSettings, setFirmSettings] = useState(null);
   const [pendingCaseReview, setPendingCaseReview] = useState(false);
@@ -205,7 +211,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
   // session id for the lifetime of this overlay instance, so every
   // turn in one draft conversation saves under the same session
   // rather than creating a new one each time.
-  const aiSessionIdRef = useRef(null);
+  const aiSessionIdRef = useRef(savedDraft?.aiSessionId || null);
   // Added 2026-08-27, on request: the quick-reference overlay (the
   // top-bar 'open another page on top of this one' button) was
   // completely inaccessible while drafting — this overlay covers the
@@ -217,6 +223,14 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
   const hasAutoRun    = useRef(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, loading]);
+
+  // Keep the conversation (see draftSnapshots above).
+  useEffect(() => {
+    if (!email?.id) return;
+    if (!messages.length && !input.trim() && !workingDraft) { draftSnapshots.delete(email.id); return; }
+    draftSnapshots.set(email.id, { messages, input, workingDraft, aiSessionId: aiSessionIdRef.current });
+  }, [email?.id, messages, input, workingDraft]);
+  const forgetDraft = useCallback(() => { if (email?.id) draftSnapshots.delete(email.id); }, [email?.id]);
 
   // Heartbeat — logs memory every 5s while this overlay is open, so a
   // mid-dictation crash (reported live, no other action involved)
@@ -643,6 +657,7 @@ ${threadText}`;
                 const cleanedBody = body.replace(/^Subject\s*:[^\n]+\n*/im, '').trim();
                 if (!cleanedBody) { alert('Ask Nora to produce a draft first.'); return; }
                 logDiag('use_draft_tapped', { draftLen: cleanedBody.length, source: 'header_button' });
+                forgetDraft();
                 if (onSendWithDraft) {
                   onSendWithDraft({
                     to: email?.sender_email || '',
@@ -662,7 +677,19 @@ ${threadText}`;
               ↩ Send this email
             </button>
           )}
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text3)', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>×</button>
+          {messages.length > 0 && !showQuickRef && (
+            <button
+              onClick={() => {
+                if (!window.confirm('Start over? This clears the conversation with Nora for this email.')) return;
+                forgetDraft(); setMessages([]); setInput(''); setWorkingDraft(''); workingDraftRef.current = ''; aiSessionIdRef.current = null;
+              }}
+              style={{ background: 'none', border: 'none', color: 'var(--text3)', fontSize: 12, cursor: 'pointer' }}
+            >Start over</button>
+          )}
+          {/* While another page is open on top, this close is taken away so it can never be pressed by mistake. */}
+          {!showQuickRef && (
+            <button onClick={onClose} title="Close Draft with Nora (your conversation is kept)" style={{ background: 'none', border: 'none', color: 'var(--text3)', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>×</button>
+          )}
         </div>
       </div>
 
@@ -782,6 +809,7 @@ ${threadText}`;
                             const htmlDraft = msg.draft && !msg.draft.trim().startsWith('<')
                               ? toHtml(msg.draft, { gap: null })
                               : msg.draft || '';
+                            forgetDraft();
                             if (onSendWithDraft) {
                             onSendWithDraft({ to: email?.sender_email || '', subject: `Re: ${email?.subject || ''}`, body: htmlDraft });
                           } else if (onUseDraft) {
