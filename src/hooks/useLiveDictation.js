@@ -20,6 +20,7 @@ const blank = () => ({ text: emptyText(), ready: false, queue: [], ended: false,
 
 export function useLiveDictation({ onText, onEnd } = {}) {
   const [state, setState] = useState('idle'); // idle | starting | listening | stopping
+  const [levels, setLevels] = useState(() => Array(28).fill(0)); // how loud each moment was, for the sound wave
   const cb = useRef({ onText, onEnd });
   useLayoutEffect(() => { cb.current = { onText, onEnd }; });
   const stateRef = useRef('idle');
@@ -41,6 +42,7 @@ export function useLiveDictation({ onText, onEnd } = {}) {
       fetch('/api/dictation?action=finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: s.session, seconds }), keepalive: true }).catch(() => {});
     }
     r.current = blank();
+    setLevels(Array(28).fill(0));
     setState('idle');
   }, []);
 
@@ -88,6 +90,7 @@ export function useLiveDictation({ onText, onEnd } = {}) {
         s.begin = setTimeout(() => fail('failed'), BEGIN_TIMEOUT_MS);
 
         node.port.onmessage = (e) => {
+          setLevels((h) => [...h.slice(1), Math.min(1, (e.data.level || 0) * 6)]);
           if (s.ended) return;
           if (s.ready && ws.readyState === 1) ws.send(e.data.pcm);
           else if (s.queue.length < 200) s.queue.push(e.data.pcm); // up to ten seconds waiting for the connection
@@ -131,7 +134,10 @@ export function useLiveDictation({ onText, onEnd } = {}) {
     s.timer = setTimeout(() => finishNow(), 1500);
   }, [finishNow, teardown]);
 
+  /** Stop and drop the dictation. The caller puts the text back as it was. */
+  const cancel = useCallback(() => { teardown(!!r.current.session); }, [teardown]);
+
   useEffect(() => () => { teardown(true); }, [teardown]);
 
-  return { state, start, stop };
+  return { state, levels, start, stop, cancel };
 }

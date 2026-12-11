@@ -38,6 +38,7 @@ export default function ChatInputBar({
   const textareaRef = useRef(null);
   const liveBaseRef = useRef('');
   const [liveActive, setLiveActive] = useState(false);
+  const [liveSlot, setLiveSlot] = useState(null); // where live dictation shows its listening bar
   const fileInputRef = useRef(null);
 
   const [voiceStatus, setVoiceStatus] = useState('idle'); // idle | recording | transcribing | error
@@ -124,6 +125,12 @@ export default function ChatInputBar({
     const existing = (value || '').trim();
     onChange?.(existing ? `${existing} ${text}` : text);
   }, [value, onChange]);
+
+  // Cancel while dictating: the box goes back to what it held before the mic was tapped.
+  const handleLiveCancel = useCallback(() => {
+    setStoppedRecording(false);
+    onChange?.(liveBaseRef.current);
+  }, [onChange]);
 
   const combinedStop = stopSignal + internalStop;
   const hasText = (value || '').trim().length > 0;
@@ -236,6 +243,8 @@ export default function ChatInputBar({
             stopSignal={combinedStop}
             live={liveDictation}
             onLiveText={handleLiveText}
+            liveSlot={liveSlot}
+            onLiveCancel={handleLiveCancel}
           />
 
           {/* Send button appears next to mic when there is text — does NOT overlay mic */}
@@ -271,6 +280,9 @@ export default function ChatInputBar({
         </div>
 
       </div>
+
+      {/* Live dictation's listening bar (cancel, sound wave, stop) is shown here while it is listening */}
+      <div ref={setLiveSlot} style={{ marginTop: liveActive ? 6 : 0 }} />
     </div>
   );
 }

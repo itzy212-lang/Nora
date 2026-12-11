@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { logDiag } from '../../utils/draftUtils';
 import { transcribeAudio } from '../../utils/transcribeAudio';
 import { liveDictationSupported, useLiveDictation } from '../../hooks/useLiveDictation';
+import LiveListeningBar from './LiveListeningBar';
 
 /**
  * VoiceInput — the mic button. Records audio and sends it to Whisper.
@@ -50,6 +52,8 @@ export default function VoiceInput({
   stopSignal = 0,
   live = false,
   onLiveText,
+  liveSlot = null,
+  onLiveCancel,
 }) {
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -63,13 +67,14 @@ export default function VoiceInput({
 
   // Always call the latest callbacks without re-creating the handlers.
   const callbacksRef = useRef({});
-  callbacksRef.current = { onTranscript, onStatus, onPreview, onLiveText };
+  callbacksRef.current = { onTranscript, onStatus, onPreview, onLiveText, onLiveCancel };
 
   // Live dictation (words appear as they are spoken). liveRef: this recording is the live kind; seenRef: it has begun listening.
   const liveRef = useRef(false);
   const seenRef = useRef(false);
   const hadTextRef = useRef(false);
   const liveErrorRef = useRef(false);
+  const liveCancelRef = useRef(false);
 
   const report = useCallback((status, info = {}) => {
     callbacksRef.current.onStatus?.(status, info);
@@ -225,11 +230,19 @@ export default function VoiceInput({
       seenRef.current = false;
       setRecording(false);
       callbacksRef.current.onPreview?.('', { recording: false, currentPhrase: '', interim: '', final: '' });
-      if (liveErrorRef.current) liveErrorRef.current = false;
+      if (liveCancelRef.current) { liveCancelRef.current = false; report('idle'); }
+      else if (liveErrorRef.current) liveErrorRef.current = false;
       else if (!hadTextRef.current) report('error', { message: "Didn't catch anything. Tap the mic and try again." });
       else report('idle');
     }
   }, [liveDict.state, report]);
+
+  // Cancel: stop at once and put the text back as it was before dictating.
+  const cancelLive = useCallback(() => {
+    liveCancelRef.current = true;
+    liveDict.cancel();
+    callbacksRef.current.onLiveCancel?.();
+  }, [liveDict]);
 
   // Tries live dictation. If it cannot start (not signed in, plan, limit, switched off, EU service refusing, no live support in this
   // browser, slow connection) the ordinary recording method takes over at once. A blocked microphone is reported, not worked around.
@@ -248,7 +261,7 @@ export default function VoiceInput({
     if (result.ok || result.why === 'busy') return;
     liveRef.current = false;
     setRecording(false);
-    if (result.why === 'cancelled') { report('idle'); return; } // stopped before it began listening
+    if (result.why === 'cancelled') { liveCancelRef.current = false; report('idle'); return; } // stopped before it began listening
     logDiag('live_dictation_fallback', { why: result.why });
     if (result.why === 'mic') {
       report('error', { message: 'The microphone is blocked. Allow it in your browser settings, then try again.' });
@@ -300,6 +313,7 @@ export default function VoiceInput({
   }, [stopTracks]);
 
   const active = recording || transcribing;
+  const showBar = recording && liveRef.current && !!liveSlot; // live dictation shows its own bar instead of the mic button
 
   return (
     <>
@@ -317,7 +331,7 @@ export default function VoiceInput({
         borderRadius: '50%',
         border: 'none',
         background: active ? 'rgba(239,68,68,0.12)' : 'transparent',
-        display: 'flex',
+        display: showBar ? 'none' : 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         color: active ? '#ef4444' : '#9ca3af',
@@ -346,6 +360,10 @@ export default function VoiceInput({
         <path d="M8 22h8" />
       </svg>
     </button>
+    {showBar && createPortal(
+      <LiveListeningBar levels={liveDict.levels} starting={liveDict.state === 'starting'} stopping={liveDict.state === 'stopping'} onCancel={cancelLive} onStop={() => liveDict.stop()} />,
+      liveSlot,
+    )}
     </>
   );
 }
