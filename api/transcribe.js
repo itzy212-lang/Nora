@@ -119,11 +119,10 @@ async function handler(req, res) {
       's.10(4)(b), schedule of condition, party wall award, party fence wall, line of junction, ' +
       'agreed surveyor, appointed surveyor, third surveyor, dissent, consent, ' +
       'party wall notice, section 10 award, party structure notice, ' +
-      'Square One Consulting, SQ1, Itzik Darel, ' +
       'enclosure, underpinning, excavation, chimney breast, RSJ, steel beam, ' +
       'structural engineer, planning permission, building regulations, ' +
       'schedule of condition, schedule of conditions, ' +
-      'hairline crack, hairline fracture, diagonal crack, settlement crack, shrinkage crack, ' +
+      'hairline crack, hairline cracks, hairline, AO surveyor, BO surveyor, parties, hairline fracture, diagonal crack, settlement crack, shrinkage crack, ' +
       'abutting, abutment, adjoining, flank wall, party wall, party fence wall, ' +
       'millimetre, millimetres, mm, render, pointing, repointing, spalling, ' +
       'brickwork, blockwork, masonry, mortar joint, lintel, joist, rafter, ' +
