@@ -37,7 +37,7 @@ async function handler(req, res) {
   if (req.method === 'GET') return res.status(200).json({ status: 'ok', endpoint: 'process-soc-note', version: 'v2-phase-c' });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { session_id, project_id, ao_id, content } = req.body || {};
+  const { session_id, project_id, ao_id, content, reply_to } = req.body || {};
   if (!session_id || !content?.trim()) {
     return res.status(400).json({ error: 'session_id and content are required' });
   }
@@ -79,12 +79,33 @@ async function handler(req, res) {
 
     // ── 2. Assemble context and call the live semantic processor ─────────
     const context = await loadLiveContext(supabase, { sessionId: session_id });
-    const pendingClarification = await getPendingClarification(supabase, session_id);
+    let pendingClarification = await getPendingClarification(supabase, session_id);
+
+    // Reply action: the surveyor answered one of Nora's questions directly. The question is looked up from
+    // what Nora actually asked (never taken from the client), and this note is read as its answer.
+    // A normal note (no reply_to) goes exactly as before.
+    let explicitReply = false;
+    let replyMatchesPending = false;
+    const replyId = typeof reply_to?.clarification_id === 'string' ? reply_to.clarification_id : '';
+    const replySeq = /^clar-(\d+)$/.exec(replyId)?.[1];
+    if (replySeq) {
+      const { data: asked } = await supabase.from('soc_notes').select('ai_response')
+        .eq('session_id', session_id).eq('sequence', Number(replySeq)).maybeSingle();
+      if (asked?.ai_response) {
+        explicitReply = true;
+        replyMatchesPending = pendingClarification?.clarification_id === replyId;
+        if (!replyMatchesPending) {
+          // Nora has since moved on (or the question was already settled): still read this note as the answer to
+          // that question, and leave whatever she is asking now untouched.
+          pendingClarification = { clarification_id: replyId, question: asked.ai_response };
+        }
+      }
+    }
 
     let modelOutput;
     try {
       modelOutput = await callLiveSemanticProcessor({
-        apiKey, context, pendingClarification, noteText: content.trim(),
+        apiKey, context, pendingClarification, noteText: content.trim(), explicitReply,
       });
     } catch (modelErr) {
       // Pipeline Spec §6: a failed semantic-processing call must remain
@@ -114,7 +135,7 @@ async function handler(req, res) {
     });
 
     // ── 4. Pending clarification bookkeeping ──────────────────────────────
-    if (modelOutput.resolves_pending_clarification && pendingClarification) {
+    if ((modelOutput.resolves_pending_clarification || (explicitReply && replyMatchesPending)) && pendingClarification && (!explicitReply || replyMatchesPending)) {
       await clearPendingClarification(supabase, session_id);
     }
     const isNewClarification = modelOutput.live_response?.required && modelOutput.live_response?.type === 'clarification';

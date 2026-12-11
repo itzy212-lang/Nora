@@ -80,13 +80,17 @@ export function formatRecentClaim(c) {
   return `- [${c.claim_id}] ${label}${factsPart}${raw ? ` (said: "${raw}")` : ''}`.trim();
 }
 
-function buildUserPrompt({ context, pendingClarification, noteText }) {
+export function buildUserPrompt({ context, pendingClarification, noteText, explicitReply = false }) {
   const sectionIndexText = buildSectionIndexText(context.sections, context.currentSection?.id || null);
   const recentContextText = context.recentNotes.length
     ? context.recentNotes.map(formatRecentClaim).filter(Boolean).join('\n')
     : '(no prior notes in the current section yet)';
 
-  const pendingText = pendingClarification
+  // A note sent with the Reply action is an answer to this question by the surveyor's own choice,
+  // so the model is told so instead of having to guess. Notes sent normally are unchanged.
+  const pendingText = pendingClarification && explicitReply
+    ? `CLARIFICATION BEING ANSWERED (the surveyor replied directly to this question of yours, so this new note IS their answer to it):\n"${pendingClarification.question}"\nTreat the note as the answer, apply it to what the question was about, and set resolves_pending_clarification: true.`
+    : pendingClarification
     ? `PENDING CLARIFICATION (asked on a previous note, not yet resolved):\n"${pendingClarification.question}"\nIf this new note answers it, set resolves_pending_clarification: true.`
     : 'No pending clarification.';
 
@@ -107,8 +111,8 @@ function buildUserPrompt({ context, pendingClarification, noteText }) {
  * ("a failed semantic-processing call must remain visible... not
  * silently disappear").
  */
-export async function callLiveSemanticProcessor({ apiKey, context, pendingClarification, noteText, model = modelFor('soc_live').model }) {
-  const userPrompt = buildUserPrompt({ context, pendingClarification, noteText });
+export async function callLiveSemanticProcessor({ apiKey, context, pendingClarification, noteText, explicitReply = false, model = modelFor('soc_live').model }) {
+  const userPrompt = buildUserPrompt({ context, pendingClarification, noteText, explicitReply });
 
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',

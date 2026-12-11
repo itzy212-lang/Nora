@@ -398,6 +398,9 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
   // The note appears as sent straight away and the box is free for the next one while this
   // runs in the background. If a note cannot be saved, it is shown as failed with a Retry,
   // and the notes behind it wait (never sent out of order) until it is retried.
+  // Reply: the surveyor chose one of Nora's questions to answer directly
+  const [replyTo, setReplyTo] = useState(null); // { clarificationId, text }
+  const swipeRef = useRef(null);
   const queueRef = useRef([]);       // waiting items: { msgId, sessionId, content, done }
   const heldRef = useRef([]);        // failed item + the ones that were behind it, in order
   const runningRef = useRef(false);
@@ -407,7 +410,7 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
   }, []);
 
   const sendQueuedNote = useCallback(async (item) => {
-    const { msgId, sessionId, content } = item;
+    const { msgId, sessionId, content, replyTo } = item;
     markNote(msgId, 'processing');
     setNoraThinking(true);
     let saveRes;
@@ -419,6 +422,7 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
           action: 'save_note',
           session_id: sessionId,
           content,
+          reply_to: replyTo ? { clarification_id: replyTo.clarificationId } : undefined,
           project_id: projectId || null,
           user_id: state.currentUser?.id || state.currentUser?.email,
         }),
@@ -437,7 +441,7 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
       if (processing?.ok === false) {
         setMessages(prev => [...prev, { id: msgId + '-err', role: 'ely', content: '⚠ Could not process this note. It has been saved and can be retried.' }]);
       } else if (processing?.live_response?.required && processing.live_response.text) {
-        setMessages(prev => [...prev, { id: msgId + '-resp', role: 'ely', content: processing.live_response.text }]);
+        setMessages(prev => [...prev, { id: msgId + '-resp', role: 'ely', content: processing.live_response.text, clarificationId: processing.live_response.type === 'clarification' && processing.sequence ? `clar-${processing.sequence}` : undefined }]);
       }
       // required: false (the normal case) — nothing is shown, silently processed.
       return { ok: true };
@@ -483,11 +487,11 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
 
   // Shows the note at once and queues it. Resolves when this note has been sent (or has failed),
   // so the upload-a-recording flow can still save its chunks one after another.
-  const saveNoteToSession = useCallback((sessionId, content) => {
+  const saveNoteToSession = useCallback((sessionId, content, replyTo = null) => {
     const msgId = uid();
-    setMessages(prev => [...prev, { id: msgId, role: 'user', content, status: 'queued' }]);
+    setMessages(prev => [...prev, { id: msgId, role: 'user', content, status: 'queued', replyToText: replyTo?.text }]);
     return new Promise((resolve) => {
-      queueRef.current.push({ msgId, sessionId, content, done: resolve });
+      queueRef.current.push({ msgId, sessionId, content, replyTo, done: resolve });
       runQueue();
     });
   }, [runQueue]);
@@ -524,8 +528,10 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
     // a now-multi-second wait — a real, if minor, UX regression the
     // architecture change would otherwise have introduced silently.
     // The note is queued and sent in the background; the box is free for the next one straight away.
-    saveNoteToSession(newSessionId || socSessionId, userContent);
-  }, [textInput, socSessionId, projectId, selectedAO, selectedAOIndex, state.currentUser, initSession, saveNoteToSession]);
+    const reply = replyTo;
+    setReplyTo(null);
+    saveNoteToSession(newSessionId || socSessionId, userContent, reply);
+  }, [replyTo, textInput, socSessionId, projectId, selectedAO, selectedAOIndex, state.currentUser, initSession, saveNoteToSession]);
 
   // Added 2026-09-24 — upload an existing recording (e.g. from a site visit
   // recorded on a separate device/app) and transcribe it via the same
@@ -1950,9 +1956,27 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
           {messages.map(msg => (
             <div key={msg.id} style={{ display: 'flex', flexDirection: 'column', alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start', marginBottom: 6 }}>
               {msg.role !== 'user' && <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--blue)', margin: '0 0 2px 6px' }}>Nora</span>}
-              <div style={msg.role === 'user' ? s.userBubble : s.elyBubble}>
+              <div
+                style={msg.role === 'user' ? s.userBubble : s.elyBubble}
+                onTouchStart={msg.clarificationId ? (e) => { swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; } : undefined}
+                onTouchEnd={msg.clarificationId ? (e) => {
+                  const st = swipeRef.current; swipeRef.current = null;
+                  if (!st) return;
+                  const dx = e.changedTouches[0].clientX - st.x; const dy = Math.abs(e.changedTouches[0].clientY - st.y);
+                  if (dx > 60 && dy < 40) { setReplyTo({ clarificationId: msg.clarificationId, text: msg.content }); inputRef.current?.focus?.(); }
+                } : undefined}
+              >
+                {msg.replyToText && (
+                  <div style={{ fontSize: 12, opacity: 0.8, borderLeft: '3px solid currentColor', paddingLeft: 8, marginBottom: 6, whiteSpace: 'pre-wrap' }}>
+                    ↩ {msg.replyToText.length > 140 ? msg.replyToText.slice(0, 140) + '…' : msg.replyToText}
+                  </div>
+                )}
                 {msg.content}
               </div>
+              {msg.clarificationId && (
+                <button type="button" onClick={() => setReplyTo({ clarificationId: msg.clarificationId, text: msg.content })}
+                  style={{ border: 'none', background: 'none', color: 'var(--blue)', fontWeight: 700, fontSize: 12, cursor: 'pointer', margin: '2px 0 0 6px', padding: 0 }}>↩ Reply</button>
+              )}
               {msg.role === 'user' && msg.status && (
                 <span style={{ fontSize: 11, margin: '2px 6px 0 0', color: msg.status === 'failed' ? '#dc2626' : (msg.status === 'saved' || msg.status === 'unprocessed') ? 'var(--green, #16a34a)' : 'var(--text3)' }}>
                   {msg.status === 'saved' ? '✓ Saved'
@@ -2015,6 +2039,14 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
             {transcribingUpload ? '…' : '📎'}
           </button>
           <div style={{ flex: 1, minWidth: 0 }}>
+          {replyTo && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px', padding: '6px 10px', borderLeft: '3px solid var(--blue)', background: 'var(--bg2, #f1f5f9)', borderRadius: 8, fontSize: 12 }}>
+              <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <strong style={{ color: 'var(--blue)' }}>Replying to Nora</strong>{' · '}{replyTo.text}
+              </div>
+              <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" style={{ border: 'none', background: 'none', fontSize: 16, cursor: 'pointer', color: 'var(--text3)' }}>✕</button>
+            </div>
+          )}
           <ChatInputBar
             value={textInput}
             onChange={setTextInput}

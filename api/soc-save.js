@@ -187,6 +187,7 @@ async function handler(req, res) {
             project_id: project_id || null,
             ao_id: req.body.ao_id || null,
             content,
+            reply_to: req.body.reply_to || null,
             openai_key: process.env.OPENAI_API_KEY,
           }),
         });
