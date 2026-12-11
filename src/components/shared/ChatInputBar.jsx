@@ -139,7 +139,8 @@ export default function ChatInputBar({
     <div style={{ width: '100%' }}>
 
       {/* Dictation status — one look everywhere (shared/VoiceStatus) */}
-      <VoiceStatus status={voiceStatus} message={voiceMessage} />
+      {/* Live dictation has its own bar under the box, so the old red recording strip is not shown for it */}
+      {!liveActive && <VoiceStatus status={voiceStatus} message={voiceMessage} />}
 
       {/* Attached file badge */}
       {attachedFile && (
@@ -206,7 +207,7 @@ export default function ChatInputBar({
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           placeholder={
-            isRecording ? '🔴 Recording… tap mic to stop' :
+            isRecording && !liveActive ? '🔴 Recording… tap mic to stop' :
             isTranscribing ? 'Transcribing…' :
             placeholder
           }
