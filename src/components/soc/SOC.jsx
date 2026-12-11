@@ -393,57 +393,104 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
   // awaited calls; that would have silently created a brand-new SOC
   // session, via forceNew, for every single note). Sessions are instead
   // threaded through explicitly here.
-  const saveNoteToSession = useCallback(async (sessionId, content) => {
-    const msgId = uid();
-    setMessages(prev => [...prev, { id: msgId, role: 'user', content, status: 'sending' }]);
+  // Notes go into a queue and are sent one at a time, strictly in the order they were
+  // dictated (Nora reads each note in the light of the ones before it, so order matters).
+  // The note appears as sent straight away and the box is free for the next one while this
+  // runs in the background. If a note cannot be saved, it is shown as failed with a Retry,
+  // and the notes behind it wait (never sent out of order) until it is retried.
+  const queueRef = useRef([]);       // waiting items: { msgId, sessionId, content, done }
+  const heldRef = useRef([]);        // failed item + the ones that were behind it, in order
+  const runningRef = useRef(false);
+
+  const markNote = useCallback((msgId, status) => {
+    setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status } : m));
+  }, []);
+
+  const sendQueuedNote = useCallback(async (item) => {
+    const { msgId, sessionId, content } = item;
+    markNote(msgId, 'processing');
     setNoraThinking(true);
-    const markNote = (status) => setMessages(prev => prev.map(m => m.id === msgId ? { ...m, status } : m));
     let saveRes;
     try {
-    saveRes = await fetch('/api/soc-save', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'save_note',
-        session_id: sessionId,
-        content,
-        project_id: projectId || null,
-        user_id: state.currentUser?.id || state.currentUser?.email,
-      }),
-    });
+      saveRes = await fetch('/api/soc-save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_note',
+          session_id: sessionId,
+          content,
+          project_id: projectId || null,
+          user_id: state.currentUser?.id || state.currentUser?.email,
+        }),
+      });
     } catch (e) {
       setNoraThinking(false);
-      markNote('failed');
-      setMessages(prev => [...prev, { id: msgId + '-err', role: 'ely', content: '⚠ Note could not be saved. Check your connection.' }]);
-      return;
+      return { ok: false };
     }
     setNoraThinking(false);
-    // Fixed 2026-09-19, Phase C, on explicit instruction: this previously
-    // decided what to show the surveyor using client-side regex, guessing
-    // at corrections/room-changes from keywords, defaulting to "Noted ✓"
-    // for everything else — the exact "always acknowledges, driven by
-    // trigger words" behaviour flagged as unwanted. The live semantic
-    // processor now genuinely decides this (Universal SOC Brain +
-    // Live Processing Contract, silent by default per the spec), and its
-    // real answer is what's rendered here — nothing is guessed
-    // client-side any more.
+    // Phase C: the live semantic processor genuinely decides what (if anything) to show;
+    // nothing is guessed client-side.
     if (saveRes.ok) {
       const body = await saveRes.json().catch(() => ({}));
       const processing = body.processing;
-      markNote(processing?.ok === false ? 'failed' : 'saved');
+      markNote(msgId, processing?.ok === false ? 'unprocessed' : 'saved');
       if (processing?.ok === false) {
         setMessages(prev => [...prev, { id: msgId + '-err', role: 'ely', content: '⚠ Could not process this note. It has been saved and can be retried.' }]);
       } else if (processing?.live_response?.required && processing.live_response.text) {
         setMessages(prev => [...prev, { id: msgId + '-resp', role: 'ely', content: processing.live_response.text }]);
       }
       // required: false (the normal case) — nothing is shown, silently processed.
-    } else {
-      const err = await saveRes.json().catch(() => ({}));
-      console.error('[SOC] save_note failed:', err);
-      markNote('failed');
-      setMessages(prev => [...prev, { id: msgId + '-err', role: 'ely', content: '⚠ Note could not be saved. Check your connection.' }]);
+      return { ok: true };
     }
-  }, [projectId, state.currentUser]);
+    const err = await saveRes.json().catch(() => ({}));
+    console.error('[SOC] save_note failed:', err);
+    return { ok: false };
+  }, [projectId, state.currentUser, markNote]);
+
+  const runQueue = useCallback(async () => {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    try {
+      while (queueRef.current.length) {
+        const item = queueRef.current.shift();
+        const result = await sendQueuedNote(item);
+        if (!result.ok) {
+          // Stop here: this note and everything behind it wait, so nothing goes out of order.
+          const behind = queueRef.current.splice(0);
+          heldRef.current = [item, ...behind];
+          markNote(item.msgId, 'failed');
+          behind.forEach(b => markNote(b.msgId, 'held'));
+          setMessages(prev => [...prev, { id: item.msgId + '-err', role: 'ely', content: '⚠ Note could not be saved. Check your connection, then tap Retry under it. Notes after it will wait and go in order.' }]);
+          [item, ...behind].forEach(i => i.done?.());
+          break;
+        }
+        item.done?.();
+      }
+    } finally {
+      runningRef.current = false;
+    }
+  }, [sendQueuedNote, markNote]);
+
+  const retryNote = useCallback((msgId) => {
+    const held = heldRef.current;
+    if (!held.length || held[0].msgId !== msgId) return;
+    heldRef.current = [];
+    setMessages(prev => prev.filter(m => m.id !== msgId + '-err'));
+    held.forEach(i => markNote(i.msgId, 'queued'));
+    queueRef.current = [...held.map(i => ({ ...i, done: null })), ...queueRef.current];
+    runQueue();
+  }, [markNote, runQueue]);
+
+  // Shows the note at once and queues it. Resolves when this note has been sent (or has failed),
+  // so the upload-a-recording flow can still save its chunks one after another.
+  const saveNoteToSession = useCallback((sessionId, content) => {
+    const msgId = uid();
+    setMessages(prev => [...prev, { id: msgId, role: 'user', content, status: 'queued' }]);
+    return new Promise((resolve) => {
+      queueRef.current.push({ msgId, sessionId, content, done: resolve });
+      runQueue();
+    });
+  }, [runQueue]);
 
   const handleSend = useCallback(async (overrideText) => {
     const userContent = (overrideText ?? textInput).trim();
@@ -476,9 +523,8 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
     // fire-and-forget. Without this, the input gave no feedback during
     // a now-multi-second wait — a real, if minor, UX regression the
     // architecture change would otherwise have introduced silently.
-    setSendingNote(true);
-    await saveNoteToSession(newSessionId || socSessionId, userContent);
-    setSendingNote(false);
+    // The note is queued and sent in the background; the box is free for the next one straight away.
+    saveNoteToSession(newSessionId || socSessionId, userContent);
   }, [textInput, socSessionId, projectId, selectedAO, selectedAOIndex, state.currentUser, initSession, saveNoteToSession]);
 
   // Added 2026-09-24 — upload an existing recording (e.g. from a site visit
@@ -1908,8 +1954,16 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
                 {msg.content}
               </div>
               {msg.role === 'user' && msg.status && (
-                <span style={{ fontSize: 11, margin: '2px 6px 0 0', color: msg.status === 'failed' ? '#dc2626' : msg.status === 'saved' ? 'var(--green, #16a34a)' : 'var(--text3)' }}>
-                  {msg.status === 'saved' ? '✓ Saved' : msg.status === 'failed' ? '⚠ Not saved' : 'Saving…'}
+                <span style={{ fontSize: 11, margin: '2px 6px 0 0', color: msg.status === 'failed' ? '#dc2626' : (msg.status === 'saved' || msg.status === 'unprocessed') ? 'var(--green, #16a34a)' : 'var(--text3)' }}>
+                  {msg.status === 'saved' ? '✓ Saved'
+                    : msg.status === 'failed' ? '⚠ Not saved'
+                    : msg.status === 'unprocessed' ? '✓ Saved, not yet processed'
+                    : msg.status === 'held' ? 'Waiting for the earlier note'
+                    : msg.status === 'processing' ? 'Nora is processing…'
+                    : 'Sent'}
+                  {msg.status === 'failed' && (
+                    <button type="button" onClick={() => retryNote(msg.id)} style={{ marginLeft: 8, border: 'none', background: 'none', color: 'var(--blue)', fontWeight: 700, fontSize: 11, cursor: 'pointer', padding: 0 }}>Retry</button>
+                  )}
                 </span>
               )}
             </div>
@@ -1967,8 +2021,8 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
             onSend={() => handleSend()}
             onMicToggle={handleMicToggle}
             isRecording={isRecording}
-            disabled={processing || sendingNote}
-            loading={sendingNote}
+            disabled={processing}
+            liveDictation
             placeholder={transcribingUpload ? (transcribeProgress || 'Transcribing recording…') : 'Dictate or type an observation…'}
             inputRef={inputRef}
           />
