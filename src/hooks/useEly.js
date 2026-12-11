@@ -624,6 +624,8 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
           role: 'user',
           content: prompt,
         });
+        // Lets the chat remember which session is waiting for a reply (see usePendingReply).
+        try { extraOpts.onUserSaved?.(actualSessionId); } catch { /* never affects the send */ }
         // Embed user message for semantic search (project chat only, fire and forget)
         if (effectiveProjectId && savedUserMsg?.id) {
           fetch('/api/embed', {

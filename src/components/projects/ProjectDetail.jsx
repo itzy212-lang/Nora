@@ -7,6 +7,7 @@ import { useApp } from '../../state/appStore';
 import TaskEditModal from './TaskEditModal';
 import LandRegistryUpload from './LandRegistryUpload';
 import { useEly } from '../../hooks/useEly';
+import { usePendingReply, markPendingReply, clearPendingReply } from '../../hooks/usePendingReply';
 import { saveAdjoiningOwners } from '../../utils/adjoiningOwners';
 import { sortAOsNumerically } from '../../utils/aoUtils';
 import ClausePanel from './ClausePanel';
@@ -2246,6 +2247,18 @@ function ProjectChat({ project, onOpenComposer }) {
   const endRef = useRef(null);
   const fileInputRef = useRef(null);
 
+  // Leaving the chat while Nora writes (to check the Inbox, say) does not lose her reply: it is found again on return.
+  const sendingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
+  const { waiting: replyPending } = usePendingReply({
+    storeKey: projectId ? `project_chat.${projectId}` : null,
+    loadSession,
+    onRestored: setMessages,
+    onGaveUp: () => setMessages(prev => [...prev, { id: `${Date.now()}-lost`, role: 'ely', content: "Nora's reply didn't come through while you were away. Please send that message again." }]),
+    busyRef: sendingRef,
+  });
+
   const flashDraftAction = useCallback((message) => {
     setDraftActionStatus(message);
     window.clearTimeout(window.__elyDraftActionTimer);
@@ -2452,9 +2465,11 @@ function ProjectChat({ project, onOpenComposer }) {
       },
     ]);
 
+    sendingRef.current = true;
     try {
       const result = await send(promptForEly, {
         projectId,
+        onUserSaved: (sid) => markPendingReply(projectId ? `project_chat.${projectId}` : null, sid),
         uploadIds: attachmentContext.map(f => f.id),
         context: {
           activeProjectId: projectId,
@@ -2494,7 +2509,10 @@ function ProjectChat({ project, onOpenComposer }) {
       ]);
 
       refreshProjectSessions?.(projectId);
+      // Only clear the marker if this chat is still on screen; otherwise the chat reopened elsewhere is still looking.
+      if (mountedRef.current) clearPendingReply(`project_chat.${projectId}`);
     } catch (err) {
+      if (mountedRef.current) clearPendingReply(`project_chat.${projectId}`);
       setMessages(prev => [
         ...prev,
         {
@@ -2503,6 +2521,8 @@ function ProjectChat({ project, onOpenComposer }) {
           content: `Error: ${err.message}`,
         },
       ]);
+    } finally {
+      sendingRef.current = false;
     }
   }, [input, attachedFiles, loading, uploading, send, projectId, refreshProjectSessions]);
 
@@ -3040,7 +3060,7 @@ function ProjectChat({ project, onOpenComposer }) {
 })}
 
 
-          {loading && <NoraTyping />}
+          {(loading || replyPending) && <NoraTyping />}
 
           <div ref={endRef} />
         </div>
