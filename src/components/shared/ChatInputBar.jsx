@@ -15,12 +15,15 @@
  *   disabled     {boolean}
  *   loading      {boolean}
  *   stopSignal   {number}   increment externally to stop recording
+ *   liveDictation {boolean} show the words as they are spoken (falls back to recording + Whisper if it cannot start).
+ *                           Off by default; turned on one surface at a time. Stopping the mic never sends.
  */
 
 import { useRef, useCallback, useState, useEffect } from 'react';
 import VoiceInput from './VoiceInput';
 import VoiceStatus from './VoiceStatus';
 import { logDiag } from '../../utils/draftUtils';
+import { joinBase } from '../../utils/dictation/turns';
 
 export default function ChatInputBar({
   value = '',
@@ -30,8 +33,11 @@ export default function ChatInputBar({
   disabled = false,
   loading = false,
   stopSignal = 0,
+  liveDictation = false,
 }) {
   const textareaRef = useRef(null);
+  const liveBaseRef = useRef('');
+  const [liveActive, setLiveActive] = useState(false);
   const fileInputRef = useRef(null);
 
   const [voiceStatus, setVoiceStatus] = useState('idle'); // idle | recording | transcribing | error
@@ -96,10 +102,19 @@ export default function ChatInputBar({
   const handleVoiceStatus = useCallback((status, info = {}) => {
     setVoiceStatus(status);
     setVoiceMessage(info.message || '');
+    setLiveActive(status === 'recording' && !!info.live);
     if (status === 'recording') {
+      liveBaseRef.current = value || ''; // live dictation adds to what was already in the box
       logDiag('mic_engaged', { existingTextLen: (value || '').length });
     }
   }, [value]);
+
+  // Live dictation: the words so far are put after whatever was in the box when the mic was tapped.
+  const handleLiveText = useCallback((said) => {
+    if (!said) return;
+    setStoppedRecording(true);
+    onChange?.(joinBase(liveBaseRef.current, said));
+  }, [onChange]);
 
   const handleVoice = useCallback((transcript) => {
     const text = (transcript || '').trim();
@@ -189,6 +204,7 @@ export default function ChatInputBar({
             placeholder
           }
           rows={2}
+          readOnly={liveActive}
           disabled={disabled || isTranscribing}
           style={{
             flex: 1,
@@ -218,6 +234,8 @@ export default function ChatInputBar({
             onStatus={handleVoiceStatus}
             disabled={disabled || loading}
             stopSignal={combinedStop}
+            live={liveDictation}
+            onLiveText={handleLiveText}
           />
 
           {/* Send button appears next to mic when there is text — does NOT overlay mic */}

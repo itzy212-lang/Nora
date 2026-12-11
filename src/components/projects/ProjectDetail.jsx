@@ -3159,6 +3159,7 @@ function ProjectChat({ project, onOpenComposer }) {
               disabled={loading || uploading}
               loading={loading}
               stopSignal={voiceStopSignal}
+              liveDictation
             />
           </div>
         </div>

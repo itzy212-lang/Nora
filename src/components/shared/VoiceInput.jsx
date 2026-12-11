@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { logDiag } from '../../utils/draftUtils';
 import { transcribeAudio } from '../../utils/transcribeAudio';
+import { liveDictationSupported, useLiveDictation } from '../../hooks/useLiveDictation';
 
 /**
  * VoiceInput — the mic button. Records audio and sends it to Whisper.
@@ -17,6 +18,9 @@ import { transcribeAudio } from '../../utils/transcribeAudio';
  *                             info.message = progress or error text
  *   onPreview                 legacy; only told when recording starts/stops
  *   disabled, stopSignal      stopSignal: increment to finish recording
+ *   live, onLiveText          live: show the words as they are spoken (AssemblyAI, api/dictation.js). onLiveText(text) gets everything
+ *                             said in this dictation so far. If live dictation cannot start for any reason, the recording method
+ *                             below (Whisper) is used instead, so the mic always works. Stopping never sends anything.
  */
 
 function getSupportedAudioMimeType() {
@@ -44,6 +48,8 @@ export default function VoiceInput({
   onPreview,
   disabled = false,
   stopSignal = 0,
+  live = false,
+  onLiveText,
 }) {
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -57,7 +63,13 @@ export default function VoiceInput({
 
   // Always call the latest callbacks without re-creating the handlers.
   const callbacksRef = useRef({});
-  callbacksRef.current = { onTranscript, onStatus, onPreview };
+  callbacksRef.current = { onTranscript, onStatus, onPreview, onLiveText };
+
+  // Live dictation (words appear as they are spoken). liveRef: this recording is the live kind; seenRef: it has begun listening.
+  const liveRef = useRef(false);
+  const seenRef = useRef(false);
+  const hadTextRef = useRef(false);
+  const liveErrorRef = useRef(false);
 
   const report = useCallback((status, info = {}) => {
     callbacksRef.current.onStatus?.(status, info);
@@ -195,18 +207,70 @@ export default function VoiceInput({
     }
   }, [disabled, finish, report, stopTracks, transcribing]);
 
+  const liveDict = useLiveDictation({
+    onText: (text) => { if (text) hadTextRef.current = true; callbacksRef.current.onLiveText?.(text); },
+    onEnd: () => {
+      // It stopped by itself after it began (connection lost). The words already in the box are kept.
+      liveErrorRef.current = true;
+      report('error', { message: 'Live dictation stopped. Your words so far are kept.' });
+    },
+  });
+  const liveStopRef = useRef(liveDict.stop);
+  useEffect(() => { liveStopRef.current = liveDict.stop; }, [liveDict.stop]);
+
+  useEffect(() => {
+    if (liveDict.state === 'listening') seenRef.current = true;
+    if (liveDict.state === 'idle' && liveRef.current && seenRef.current) {
+      liveRef.current = false;
+      seenRef.current = false;
+      setRecording(false);
+      callbacksRef.current.onPreview?.('', { recording: false, currentPhrase: '', interim: '', final: '' });
+      if (liveErrorRef.current) liveErrorRef.current = false;
+      else if (!hadTextRef.current) report('error', { message: "Didn't catch anything. Tap the mic and try again." });
+      else report('idle');
+    }
+  }, [liveDict.state, report]);
+
+  // Tries live dictation. If it cannot start (not signed in, plan, limit, switched off, EU service refusing, no live support in this
+  // browser, slow connection) the ordinary recording method takes over at once. A blocked microphone is reported, not worked around.
+  const startLive = useCallback(async () => {
+    startingRef.current = true;
+    cancelledRef.current = false;
+    liveRef.current = true;
+    seenRef.current = false;
+    hadTextRef.current = false;
+    liveErrorRef.current = false;
+    setRecording(true);
+    report('recording', { live: true });
+    callbacksRef.current.onPreview?.('', { recording: true, currentPhrase: '', interim: '', final: '' });
+    const result = await liveDict.start();
+    startingRef.current = false;
+    if (result.ok || result.why === 'busy') return;
+    liveRef.current = false;
+    setRecording(false);
+    if (result.why === 'cancelled') { report('idle'); return; } // stopped before it began listening
+    logDiag('live_dictation_fallback', { why: result.why });
+    if (result.why === 'mic') {
+      report('error', { message: 'The microphone is blocked. Allow it in your browser settings, then try again.' });
+      return;
+    }
+    startRecording();
+  }, [liveDict, report, startRecording]);
+
   const toggleRecording = useCallback(() => {
     if (disabled || transcribing) return;
 
-    logDiag('mic_tapped', { wasRecording: recording, engine: 'whisper' });
+    const useLive = live && liveDictationSupported();
+    logDiag('mic_tapped', { wasRecording: recording, engine: (recording ? liveRef.current : useLive) ? 'live' : 'whisper' });
 
     if (recording) {
-      stopRecording();
+      if (liveRef.current) liveDict.stop(); else stopRecording();
       return;
     }
 
+    if (useLive) { startLive(); return; }
     startRecording();
-  }, [disabled, recording, startRecording, stopRecording, transcribing]);
+  }, [disabled, live, liveDict, recording, startLive, startRecording, stopRecording, transcribing]);
 
   // Finish when the surface asks (Enter while recording, etc.)
   const stopRecordingRef = useRef(stopRecording);
@@ -216,7 +280,8 @@ export default function VoiceInput({
 
   useEffect(() => {
     if (!stopSignal) return;
-    if (recordingRef.current) stopRecordingRef.current();
+    if (!recordingRef.current) return;
+    if (liveRef.current) liveStopRef.current(); else stopRecordingRef.current();
   }, [stopSignal]);
 
   useEffect(() => {
