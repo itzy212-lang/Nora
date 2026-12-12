@@ -16,6 +16,7 @@ import { copyToClipboard } from '../chat/ChatMessage';
 import { showToast } from '../../utils/toast';
 import QuickRefOverlay from '../shared/QuickRefOverlay';
 import ReplyActions from '../shared/ReplyActions';
+import { latestMessage, latestMessageText } from '../../utils/latestMessage';
 import ProjectFilePicker from './ProjectFilePicker';
 import { saveTaskFromForm, guessAoId } from '../../utils/diaryTask';
 import { TaskModal } from '../calendar/Calendar';
@@ -2124,7 +2125,7 @@ function EmailPreview({ email, onOpenReply, onDraftWithEly, onEmailLinked, onBac
       </div>
       {(() => {
         // Copy, Play and Share for the email you are reading (same buttons as under Nora's replies)
-        const bodyText = previewText(email.body || email.body_preview || '', 9000);
+        const bodyText = latestMessageText(previewText(latestMessage(email.body || email.body_preview || ''), 20000)).slice(0, 9000); // just this message, not the thread under it
         if (!bodyText) return null;
         const who = email.sender_name || email.sender_email || 'someone';
         return (
