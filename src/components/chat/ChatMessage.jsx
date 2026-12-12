@@ -3,7 +3,7 @@ import { toHtml } from '../../utils/draftUtils';
 import useChatName from '../shared/useChatName';
 import { renderMarkdown } from '../../utils/formatters';
 import DraftCard from './DraftCard';
-import { useSpeech } from '../../hooks/useSpeech';
+import ReplyActions from '../shared/ReplyActions';
 import { showToast } from '../../utils/toast';
 
 function stripHtml(html = '') {
@@ -165,7 +165,6 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
   const [btnCopied, setBtnCopied] = useState(false);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const { speak, stop, speaking } = useSpeech();
 
   // Fixed 2026-08-31, on request: this used to auto-play a new
   // response the moment it arrived, whenever the global autoPlay
@@ -328,23 +327,6 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
         ) : (
           <div className="ely-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(replyText) }} />
         )}
-        {!isUser && replyText && (
-          <button
-            type="button"
-            onClick={() => speaking ? stop() : speak(replyText)}
-            title={speaking ? 'Stop reading' : 'Read aloud'}
-            style={{
-              marginTop: 6, marginLeft: 2,
-              background: 'none', border: 'none',
-              cursor: 'pointer', fontSize: 13,
-              color: speaking ? 'var(--blue)' : 'var(--text3)',
-              padding: '2px 4px', borderRadius: 6,
-              opacity: 0.7,
-            }}
-          >
-            {speaking ? '⏹' : '🔊'}
-          </button>
-        )}
       </div>
 
       {/* Copy button for the user's own messages: same look as Nora's, so a message that failed can be copied and resent */}
@@ -362,45 +344,14 @@ export default function ChatMessage({ msg, onUseDraft, onOpenInComposer, onAttac
         </button>
       )}
 
-      {/* Copy + Play for ALL AI messages */}
+      {/* Copy, Play and Share under every reply from Nora (same row as everywhere else) */}
       {!isUser && (msg.content || msg.draft || displayDraftText || actionText) && !isDraft && (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 7, marginLeft: 4 }}>
-          <button type="button" onClick={() => speaking ? stop() : speak(msg.content || '')} style={{
-            border: '1px solid var(--border)', background: speaking ? 'var(--blue-bg)' : 'var(--bg2)',
-            color: speaking ? 'var(--blue)' : 'var(--text2)', borderRadius: 99, padding: '4px 10px',
-            fontSize: 11.5, cursor: 'pointer', fontWeight: 500,
-          }}>
-            {speaking ? '⏹ Stop' : '▶ Play'}
-          </button>
-          <button type="button" onClick={async () => {
-            const ok = await copyToClipboard(msg.content || '');
-            if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1800); }
-          }} style={{
-            border: '1px solid var(--border)', background: copied ? 'var(--green-bg)' : 'var(--bg2)',
-            color: copied ? 'var(--green)' : 'var(--text2)', borderRadius: 99, padding: '4px 10px',
-            fontSize: 11.5, cursor: 'pointer', fontWeight: 500,
-          }}>
-            {copied ? '✓ Copied' : 'Copy'}
-          </button>
-        </div>
+        <ReplyActions text={msg.content || replyText || ''} />
       )}
 
       {isDraft && (displayDraftText || actionText).trim().length > 0 && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 7, marginLeft: 4 }}>
-          <button type="button" onClick={() => speaking ? stop() : speak(displayDraftText || actionText)} style={{
-            border: '1px solid var(--border)', background: speaking ? 'var(--blue-bg)' : 'var(--bg2)',
-            color: speaking ? 'var(--blue)' : 'var(--text2)', borderRadius: 99, padding: '4px 10px',
-            fontSize: 11.5, cursor: 'pointer', fontWeight: 500,
-          }} title={speaking ? 'Stop reading' : 'Read aloud'}>
-            {speaking ? '⏹ Stop' : '🔊 Read'}
-          </button>
-          <button type="button" onClick={handleCopy} style={{
-            border: '1px solid var(--border)', background: copied ? 'var(--green-bg)' : 'var(--bg2)',
-            color: copied ? 'var(--green)' : 'var(--text2)', borderRadius: 99, padding: '4px 10px',
-            fontSize: 11.5, cursor: 'pointer', fontWeight: 500,
-          }}>
-            {copied ? '✓ Copied' : 'Copy'}
-          </button>
+          <ReplyActions inline text={displayDraftText || actionText} onCopy={handleCopy} />
 
           <button type="button" onClick={handleCompose} style={{
             border: '1px solid var(--blue)', background: 'var(--blue-bg)', color: 'var(--blue)',

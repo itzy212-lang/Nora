@@ -1,4 +1,5 @@
 import sb from '../../supabaseClient';
+import ReplyActions from '../shared/ReplyActions';
 import { copyToClipboard } from '../chat/ChatMessage';
 import { showToast } from '../../utils/toast';
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -435,11 +436,14 @@ export default function BriefingChat({ onBack, onOpenProject, onOpenComposer }) 
         {/* Past messages */}
         {messages.map(msg => (
           msg.role === 'nora' ? (
-            <div key={msg.id} style={c.noraRow}>
-              <div style={c.noraSm}>N</div>
-              <div style={c.noraBubble}
-                dangerouslySetInnerHTML={{ __html:(msg.content||'').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>') }}
-              />
+            <div key={msg.id} style={{ ...c.noraRow, flexDirection: 'column', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                <div style={c.noraSm}>N</div>
+                <div style={c.noraBubble}
+                  dangerouslySetInnerHTML={{ __html:(msg.content||'').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>') }}
+                />
+              </div>
+              <div style={{ marginLeft: 32 }}><ReplyActions text={(msg.content || '').replace(/\*\*(.+?)\*\*/g, '$1')} /></div>
             </div>
           ) : (
             <div key={msg.id} style={{ ...c.userRow, flexDirection:'column', alignItems:'flex-end' }}>

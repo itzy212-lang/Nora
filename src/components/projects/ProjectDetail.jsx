@@ -31,6 +31,7 @@ import { daysSinceProgress } from '../../utils/aoProgress';
 import { splitDraftMessage, combineReplyAndDraft, expandNoteAndDraft } from './splitDraftMessage.js';
 import AOTrail from './AOTrail';
 import PdfEditor from '../pdf/PdfEditor';
+import ReplyActions from '../shared/ReplyActions';
 
 function useWindowWidth() {
   const [width, setWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
@@ -2832,47 +2833,12 @@ function ProjectChat({ project, onOpenComposer }) {
         </button>
       )}
 
-      {split.intro && msg.role !== 'user' && (
-        <button
-          type="button"
-          onClick={() => speaking ? stop() : speak(split.intro)}
-          style={{
-            alignSelf: 'flex-start',
-            border: '1px solid var(--border)',
-            background: 'var(--bg2)',
-            borderRadius: 999,
-            padding: '4px 10px',
-            cursor: 'pointer',
-            fontSize: 11,
-            color: 'var(--text2)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 4,
-          }}
-        >
-          {speaking ? '■ Stop' : '▶ Play'}
-        </button>
-      )}
+      {split.intro && msg.role !== 'user' && <ReplyActions text={split.intro} />}
 
       {/* Every assistant reply gets Copy + Email, even when no draft was
           detected in it. */}
       {msg.role !== 'user' && !msg.noteOnly && !split.draft && split.intro && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignSelf: 'flex-start' }}>
-          <button
-            type="button"
-            className="ely-draft-action-btn"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(split.intro);
-                flashDraftAction('Copied');
-              } catch {
-                flashDraftAction('Copy failed');
-              }
-            }}
-            style={{ border: '1px solid var(--border)', background: 'var(--bg2)', borderRadius: 999, padding: '4px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text2)' }}
-          >
-            Copy
-          </button>
           <button
             type="button"
             className="ely-draft-action-btn"
@@ -2920,28 +2886,7 @@ function ProjectChat({ project, onOpenComposer }) {
             paddingTop: 10,
             borderTop: '1px solid #e5e7eb',
           }}>
-            <button
-              type="button"
-              className="ely-draft-action-btn"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(split.draft);
-                  flashDraftAction('Draft copied');
-                } catch {
-                  flashDraftAction('Copy failed');
-                }
-              }}
-              style={{
-                border: '1px solid var(--border)',
-                background: 'var(--bg2)',
-                borderRadius: 999,
-                padding: '6px 12px',
-                cursor: 'pointer',
-                fontSize: 12,
-              }}
-            >
-              Copy draft
-            </button>
+            <ReplyActions inline text={split.draft} />
 
             <button
               type="button"

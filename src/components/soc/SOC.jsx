@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import QAReviewOverlay from '../shared/QAReviewOverlay';
 import { useApp } from '../../state/appStore';
 import ChatInputBar from '../shared/ChatInputBar';
+import ReplyActions from '../shared/ReplyActions';
 import SaveToOneDriveOverlay from '../shared/SaveToOneDriveOverlay';
 import { sortAOsNumerically } from '../../utils/aoUtils';
 import { decodeAndResampleMono, encodeWavChunk } from '../../utils/transcribeAudio';
@@ -1973,6 +1974,7 @@ export default function SOC({ onOpenComposer, defaultProjectId, defaultAOIndex, 
                 )}
                 {msg.content}
               </div>
+              {msg.role !== 'user' && !String(msg.id).endsWith('-err') && <ReplyActions text={msg.content} />}
               {msg.clarificationId && (
                 <button type="button" onClick={() => setReplyTo({ clarificationId: msg.clarificationId, text: msg.content })}
                   style={{ border: 'none', background: 'none', color: 'var(--blue)', fontWeight: 700, fontSize: 12, cursor: 'pointer', margin: '2px 0 0 6px', padding: 0 }}>↩ Reply</button>
