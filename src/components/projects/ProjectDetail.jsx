@@ -30,6 +30,7 @@ import ChatInputBar from '../shared/ChatInputBar';
 import { daysSinceProgress } from '../../utils/aoProgress';
 import { splitDraftMessage, combineReplyAndDraft, expandNoteAndDraft } from './splitDraftMessage.js';
 import AOTrail from './AOTrail';
+import PdfEditor from '../pdf/PdfEditor';
 
 function useWindowWidth() {
   const [width, setWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
@@ -3314,6 +3315,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
   const [selectedFolderId, setSelectedFolderId] = useState(null); // null = project root
   const [subFolders, setSubFolders] = useState([]); // AO subfolders discovered in root
   const [oneDriveRefresh, setOneDriveRefresh] = useState(0); // increment to force reload
+  const [showPdfEditor, setShowPdfEditor] = useState(false); // Create PDF: open a project document, sign / edit a copy
   const [loaLoading, setLoaLoading] = useState(null);
   // Remember the last-known signing status per project so it shows the instant the project opens,
   // then refresh quietly in the background.
@@ -5985,6 +5987,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
         </div>
       )}
 
+      {showPdfEditor && <PdfEditor project={project} onClose={() => setShowPdfEditor(false)} onOpenComposer={onOpenComposer} />}
       {tab === 'documents' && (
         <div>
           <div style={{ ...card(), padding: 0 }}>
@@ -5992,6 +5995,13 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
               <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Project Files</span>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <button
+                  className="btn btn-sm btn-primary"
+                  style={{ cursor: 'pointer', borderRadius: 99, fontSize: 12 }}
+                  onClick={() => setShowPdfEditor(true)}
+                >
+                  ✍ Create PDF
+                </button>
                 {project?.onedrive_folder_url && (
                   <button
                     className="btn btn-sm btn-ghost"
