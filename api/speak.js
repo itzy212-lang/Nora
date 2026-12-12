@@ -17,7 +17,7 @@ async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).send(audio);
   } catch (e) {
-    console.warn('[speak] failed, status', e?.status || 'unknown'); // status only, never the credentials
+    console.warn('[speak] failed:', e?.message || 'unknown', 'status', e?.status || 'unknown'); // reason and status only, never the credentials
     return res.status(502).json({ error: 'Voice unavailable' });
   }
 }

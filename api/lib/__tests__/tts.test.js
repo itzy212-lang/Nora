@@ -18,8 +18,11 @@ describe('read-aloud voice helpers', () => {
   });
   it('reads service-account JSON or a plain key, never anything else', () => {
     expect(parseCredentials(JSON.stringify({ client_email: 'a@b', private_key: 'k', project_id: 'p' })).kind).toBe('service_account');
-    expect(parseCredentials('AIzaSomething').kind).toBe('api_key');
+    expect(parseCredentials('AIzaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx').kind).toBe('api_key');
     expect(parseCredentials('{bad')).toBeNull();
+    const file = JSON.stringify({ client_email: 'a@b', private_key: 'k', project_id: 'p' });
+    expect(parseCredentials(Buffer.from(JSON.stringify({ client_email: 'a@b', private_key: 'k'.repeat(300), project_id: 'p' })).toString('base64')).kind).toBe('service_account');
+    expect(parseCredentials('not a key at all!')).toBeNull();
     expect(parseCredentials('')).toBeNull();
   });
   it('defaults to the EU region and has a cost guard; can be switched off', () => {
@@ -33,11 +36,11 @@ describe('read-aloud voice helpers', () => {
   it('sends a key-based request and joins the audio; failures carry only a status', async () => {
     const calls = [];
     const ok = async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return { ok: true, json: async () => ({ audioContent: Buffer.from('abc').toString('base64') }) }; };
-    const audio = await synthesize('Hello. World.', { ...ttsConfigFromEnv({}), credentials: 'AIzaKey' }, ok);
+    const audio = await synthesize('Hello. World.', { ...ttsConfigFromEnv({}), credentials: 'AIzaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' }, ok);
     expect(audio.toString()).toBe('abc');
     expect(calls[0].url).toContain('eu-texttospeech');
     expect(calls[0].body.voice.modelName).toBe('gemini-2.5-flash-tts');
     const bad = async () => ({ ok: false, status: 403, json: async () => ({}) });
-    await expect(synthesize('Hi.', { ...ttsConfigFromEnv({}), credentials: 'AIzaKey' }, bad)).rejects.toMatchObject({ status: 403 });
+    await expect(synthesize('Hi.', { ...ttsConfigFromEnv({}), credentials: 'AIzaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' }, bad)).rejects.toMatchObject({ status: 403 });
   });
 });

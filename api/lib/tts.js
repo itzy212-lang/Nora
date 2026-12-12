@@ -57,14 +57,22 @@ export function chunkText(text, maxBytes = MAX_BYTES_PER_CALL) {
 export function parseCredentials(raw) {
   const v = String(raw || '').trim();
   if (!v) return null;
-  if (v.startsWith('{')) {
+  const fromJson = (text) => {
     try {
-      const j = JSON.parse(v);
-      if (j.client_email && j.private_key) return { kind: 'service_account', email: j.client_email, key: j.private_key, project: j.project_id || '' };
-    } catch { /* fall through */ }
+      const j = JSON.parse(text);
+      if (j.client_email && j.private_key) return { kind: 'service_account', email: j.client_email, key: String(j.private_key).replace(/\\n/g, '\n'), project: j.project_id || '' };
+    } catch { /* not JSON */ }
     return null;
+  };
+  if (v.startsWith('{')) return fromJson(v);
+  if (v.startsWith('"{')) { try { return fromJson(JSON.parse(v)); } catch { return null; } }
+  // The credentials file stored as base64 text
+  if (/^[A-Za-z0-9+/=\s]+$/.test(v) && v.length > 200) {
+    const decoded = fromJson(Buffer.from(v, 'base64').toString('utf8'));
+    if (decoded) return decoded;
   }
-  return { kind: 'api_key', key: v };
+  if (/^[\w-]{20,80}$/.test(v)) return { kind: 'api_key', key: v };
+  return null;
 }
 
 const b64u = (b) => Buffer.from(b).toString('base64url');

@@ -94,6 +94,10 @@ export function useSpeech() {
     stopNatural();
     if (window.speechSynthesis) window.speechSynthesis.cancel();
 
+    // Phones only let the built-in voice speak if it is started inside the tap, so unlock it now in case the
+    // natural voice fails and we have to fall back to it a moment later.
+    try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; window.speechSynthesis.speak(u); } } catch { /* ignore */ }
+
     if (!naturalUnavailable) {
       const audio = new Audio(SILENT_WAV);
       audio.play().catch(() => {});            // unlocks sound inside the tap
