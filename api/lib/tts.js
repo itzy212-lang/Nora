@@ -121,7 +121,12 @@ export async function synthesize(text, cfg, fetchImpl = fetch) {
         audioConfig: { audioEncoding: 'MP3' },
       }),
     });
-    if (!r.ok) throw Object.assign(new Error('synthesize'), { status: r.status });
+    if (!r.ok) {
+      // Google's own explanation (for example "API not enabled" or a missing role). It describes the setup, never the credential.
+      let why = '';
+      try { const e = (await r.json())?.error; why = `${e?.status || ''}: ${String(e?.message || '').slice(0, 300)}`; } catch { /* no body */ }
+      throw Object.assign(new Error(`synthesize ${why}`.trim()), { status: r.status });
+    }
     const j = await r.json();
     return Buffer.from(j.audioContent || '', 'base64');
   }));
