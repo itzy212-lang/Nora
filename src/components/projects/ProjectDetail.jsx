@@ -32,6 +32,7 @@ import { splitDraftMessage, combineReplyAndDraft, expandNoteAndDraft } from './s
 import AOTrail from './AOTrail';
 import PdfEditor from '../pdf/PdfEditor';
 import ReplyActions from '../shared/ReplyActions';
+import { latestMessage, latestMessageText } from '../../utils/latestMessage';
 
 function useWindowWidth() {
   const [width, setWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
@@ -5892,8 +5893,8 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
                           dangerouslySetInnerHTML={{ __html: bodyContent || '<p style="color:var(--text3);font-style:italic">No content available.</p>' }}
                         />
                         <ReplyActions
-                          text={String(bodyContent || '').slice(0, 20000).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 9000)}
-                          speakText={`Email ${isOutgoing ? 'sent to' : 'from'} ${isOutgoing ? (e.to_email || 'someone') : (replyName || 'someone')}. Subject: ${e.subject || 'no subject'}. ${String(bodyContent || '').slice(0, 20000).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 9000)}`}
+                          text={latestMessageText(latestMessage(String(bodyContent || '').slice(0, 40000)).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 9000)}
+                          speakText={`Email ${isOutgoing ? 'sent to' : 'from'} ${isOutgoing ? (e.to_email || 'someone') : (replyName || 'someone')}. Subject: ${e.subject || 'no subject'}. ${latestMessageText(latestMessage(String(bodyContent || '').slice(0, 40000)).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 9000)}`}
                         />
                         <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
                           {replyTo && (
