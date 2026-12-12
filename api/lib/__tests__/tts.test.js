@@ -23,6 +23,13 @@ describe('read-aloud voice helpers', () => {
     const file = JSON.stringify({ client_email: 'a@b', private_key: 'k', project_id: 'p' });
     expect(parseCredentials(Buffer.from(JSON.stringify({ client_email: 'a@b', private_key: 'k'.repeat(300), project_id: 'p' })).toString('base64')).kind).toBe('service_account');
     expect(parseCredentials('not a key at all!')).toBeNull();
+    // a pasted key with real line breaks inside it is not strict JSON, but must still be read
+    const loose = '{\n  "type": "service_account",\n  "project_id": "p1",\n  "private_key": "-----BEGIN PRIVATE KEY-----\nABC\nDEF\n-----END PRIVATE KEY-----\n",\n  "client_email": "svc@p1.iam.gserviceaccount.com"\n}';
+    const c = parseCredentials(loose);
+    expect(c.kind).toBe('service_account');
+    expect(c.email).toBe('svc@p1.iam.gserviceaccount.com');
+    expect(c.key).toContain('BEGIN PRIVATE KEY');
+    expect(c.key).toContain('\nABC\n');
     expect(parseCredentials('')).toBeNull();
   });
   it('defaults to the EU region and has a cost guard; can be switched off', () => {

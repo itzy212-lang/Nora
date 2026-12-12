@@ -61,7 +61,10 @@ export function parseCredentials(raw) {
     try {
       const j = JSON.parse(text);
       if (j.client_email && j.private_key) return { kind: 'service_account', email: j.client_email, key: String(j.private_key).replace(/\\n/g, '\n'), project: j.project_id || '' };
-    } catch { /* not JSON */ }
+    } catch { /* not strict JSON: a pasted key often has real line breaks inside it, which JSON forbids */ }
+    const grab = (name) => new RegExp(`"${name}"\\s*:\\s*"([^"]*)"`).exec(text)?.[1];
+    const email = grab('client_email'); const key = grab('private_key');
+    if (email && key) return { kind: 'service_account', email, key: key.replace(/\\n/g, '\n'), project: grab('project_id') || '' };
     return null;
   };
   if (v.startsWith('{')) return fromJson(v);
