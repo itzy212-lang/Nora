@@ -5891,6 +5891,10 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
                           style={{ fontSize: 13, color: 'var(--text)', lineHeight: 1.6, maxHeight: 400, overflowY: 'auto', background: 'var(--bg)', borderRadius: 6, padding: '12px 14px', border: '1px solid var(--border)' }}
                           dangerouslySetInnerHTML={{ __html: bodyContent || '<p style="color:var(--text3);font-style:italic">No content available.</p>' }}
                         />
+                        <ReplyActions
+                          text={String(bodyContent || '').slice(0, 20000).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 9000)}
+                          speakText={`Email ${isOutgoing ? 'sent to' : 'from'} ${isOutgoing ? (e.to_email || 'someone') : (replyName || 'someone')}. Subject: ${e.subject || 'no subject'}. ${String(bodyContent || '').slice(0, 20000).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 9000)}`}
+                        />
                         <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
                           {replyTo && (
                             <button

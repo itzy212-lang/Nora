@@ -2122,6 +2122,17 @@ function EmailPreview({ email, onOpenReply, onDraftWithEly, onEmailLinked, onBac
           </div>
         )}
       </div>
+      {(() => {
+        // Copy, Play and Share for the email you are reading (same buttons as under Nora's replies)
+        const bodyText = previewText(email.body || email.body_preview || '', 9000);
+        if (!bodyText) return null;
+        const who = email.sender_name || email.sender_email || 'someone';
+        return (
+          <div style={{ padding: '0 14px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+            <ReplyActions text={bodyText} speakText={`Email from ${who}. Subject: ${email.subject || 'no subject'}. ${bodyText}`} />
+          </div>
+        );
+      })()}
       {attachments.length > 0 && (
         <div style={{
           display: 'flex', gap: 6, padding: '7px 16px',

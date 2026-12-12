@@ -5,6 +5,7 @@
  *
  *   text       what the reply says (what is copied, read and shared)
  *   onCopy     optional: do the copy yourself (a draft that needs cleaning first)
+ *   speakText  optional: what Play reads (an email reads its sender and subject first)
  *   inline     true: just the buttons, with no wrapper (to sit inside a row of other buttons)
  */
 import { useState, useCallback } from 'react';
@@ -31,7 +32,7 @@ const PlayIcon = () => <svg {...svg}><polygon points="6 4 20 12 6 20 6 4" fill="
 const StopIcon = () => <svg {...svg}><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>;
 const ShareIcon = () => <svg {...svg}><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><line x1="8.6" y1="13.5" x2="15.4" y2="17.5" /><line x1="15.4" y1="6.5" x2="8.6" y2="10.5" /></svg>;
 
-export default function ReplyActions({ text, onCopy, inline = false, children }) {
+export default function ReplyActions({ text, speakText, onCopy, inline = false, children }) {
   const { speak, stop, speaking } = useSpeech();
   const [note, setNote] = useState('');
   const flash = useCallback((t) => { setNote(t); setTimeout(() => setNote(''), 1500); }, []);
@@ -52,7 +53,7 @@ export default function ReplyActions({ text, onCopy, inline = false, children })
   const buttons = (
     <>
       <button type="button" style={base} aria-label="Copy" title="Copy" onClick={copy}><CopyIcon /></button>
-      <button type="button" style={{ ...base, color: speaking ? 'var(--blue)' : base.color }} aria-label={speaking ? 'Stop reading' : 'Play'} title={speaking ? 'Stop' : 'Play'} onClick={() => (speaking ? stop() : speak(body))}>
+      <button type="button" style={{ ...base, color: speaking ? 'var(--blue)' : base.color }} aria-label={speaking ? 'Stop reading' : 'Play'} title={speaking ? 'Stop' : 'Play'} onClick={() => (speaking ? stop() : speak(speakText || body))}>
         {speaking ? <StopIcon /> : <PlayIcon />}
       </button>
       <button type="button" style={base} aria-label="Share" title="Share" onClick={share}><ShareIcon /></button>
