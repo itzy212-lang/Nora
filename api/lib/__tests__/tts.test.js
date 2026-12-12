@@ -46,7 +46,8 @@ describe('read-aloud voice helpers', () => {
     const audio = await synthesize('Hello. World.', { ...ttsConfigFromEnv({}), credentials: 'AIzaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' }, ok);
     expect(audio.toString()).toBe('abc');
     expect(calls[0].url).toContain('eu-texttospeech');
-    expect(calls[0].body.voice.modelName).toBe('gemini-2.5-flash-tts');
+    expect(calls[0].body.voice.name).toBe('en-GB-Chirp3-HD-Charon');
+    expect(calls[0].body.voice.modelName).toBeUndefined();
     const bad = async () => ({ ok: false, status: 403, json: async () => ({}) });
     await expect(synthesize('Hi.', { ...ttsConfigFromEnv({}), credentials: 'AIzaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' }, bad)).rejects.toMatchObject({ status: 403 });
   });

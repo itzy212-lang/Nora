@@ -12,7 +12,7 @@ export function ttsConfigFromEnv(env = process.env) {
     disabled: env.TTS_DISABLED === '1',
     credentials: env.GOOGLE_TTS_CREDENTIALS || '',
     region: (env.GOOGLE_TTS_REGION || 'eu').toLowerCase(),      // 'eu', 'us' or 'global'
-    model: env.GOOGLE_TTS_MODEL || 'gemini-2.5-flash-tts',
+    model: env.GOOGLE_TTS_MODEL || '',                         // empty = Chirp 3 HD (same voice family as Homi); set a Gemini model name to use Gemini-TTS instead
     voice: env.GOOGLE_TTS_VOICE || 'Charon',
     language: env.GOOGLE_TTS_LANGUAGE || 'en-gb',
     maxChars: n(env.GOOGLE_TTS_MAX_CHARS, 9000),                // most text read in one go (cost guard)
@@ -116,8 +116,12 @@ export async function synthesize(text, cfg, fetchImpl = fetch) {
     const r = await fetchImpl(url, {
       method: 'POST', headers,
       body: JSON.stringify({
-        input: { text: piece, prompt: 'Read this aloud in a clear, calm British English voice at a natural, unhurried pace.' },
-        voice: { languageCode: cfg.language, name: cfg.voice, modelName: cfg.model },
+        input: cfg.model
+          ? { text: piece, prompt: 'Read this aloud in a clear, calm British English voice at a natural, unhurried pace.' }
+          : { text: piece },
+        voice: cfg.model
+          ? { languageCode: cfg.language, name: cfg.voice, modelName: cfg.model }
+          : { languageCode: cfg.language, name: `${cfg.language}-Chirp3-HD-${cfg.voice}` },
         audioConfig: { audioEncoding: 'MP3' },
       }),
     });
