@@ -1,0 +1,118 @@
+// Read-aloud voice (Google Cloud Text-to-Speech, Gemini voices). Server side only: the credentials in
+// GOOGLE_TTS_CREDENTIALS never leave the server and are never logged. Nothing here changes what Nora says,
+// it only turns text that is already on screen into speech.
+import crypto from 'node:crypto';
+
+const SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
+const MAX_BYTES_PER_CALL = 3500; // the service allows 4,000 bytes of text per call
+
+export function ttsConfigFromEnv(env = process.env) {
+  const n = (v, d) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : d; };
+  return {
+    disabled: env.TTS_DISABLED === '1',
+    credentials: env.GOOGLE_TTS_CREDENTIALS || '',
+    region: (env.GOOGLE_TTS_REGION || 'eu').toLowerCase(),      // 'eu', 'us' or 'global'
+    model: env.GOOGLE_TTS_MODEL || 'gemini-2.5-flash-tts',
+    voice: env.GOOGLE_TTS_VOICE || 'Charon',
+    language: env.GOOGLE_TTS_LANGUAGE || 'en-gb',
+    maxChars: n(env.GOOGLE_TTS_MAX_CHARS, 9000),                // most text read in one go (cost guard)
+  };
+}
+
+export function endpointFor(region) {
+  return region === 'global' ? 'https://texttospeech.googleapis.com/v1/text:synthesize'
+    : `https://${region}-texttospeech.googleapis.com/v1/text:synthesize`;
+}
+
+/** Plain text for speaking: no tags, no markdown marks, no sign-off. */
+export function cleanForSpeech(text) {
+  return String(text || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/[*_`#>|]+/g, ' ')
+    .replace(/Kind regards,?\s*$/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/** Splits at sentence ends so no call goes over the size limit. */
+export function chunkText(text, maxBytes = MAX_BYTES_PER_CALL) {
+  const out = [];
+  let cur = '';
+  const push = () => { if (cur.trim()) out.push(cur.trim()); cur = ''; };
+  const sentences = String(text).match(/[^.!?\n]+[.!?]*\s*|\n+/g) || [String(text)];
+  for (let s of sentences) {
+    while (Buffer.byteLength(s) > maxBytes) { // a very long sentence: cut at a space
+      let cut = s.lastIndexOf(' ', Math.floor(maxBytes / 2));
+      if (cut < 1) cut = Math.floor(maxBytes / 2);
+      push(); out.push(s.slice(0, cut).trim()); s = s.slice(cut);
+    }
+    if (Buffer.byteLength(cur + s) > maxBytes) push();
+    cur += s;
+  }
+  push();
+  return out;
+}
+
+export function parseCredentials(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return null;
+  if (v.startsWith('{')) {
+    try {
+      const j = JSON.parse(v);
+      if (j.client_email && j.private_key) return { kind: 'service_account', email: j.client_email, key: j.private_key, project: j.project_id || '' };
+    } catch { /* fall through */ }
+    return null;
+  }
+  return { kind: 'api_key', key: v };
+}
+
+const b64u = (b) => Buffer.from(b).toString('base64url');
+let cached = { token: null, until: 0 };
+
+export async function accessToken(cred, fetchImpl = fetch) {
+  if (cached.token && Date.now() < cached.until) return cached.token;
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64u(JSON.stringify({ iss: cred.email, scope: SCOPE, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3300 }));
+  const sig = crypto.createSign('RSA-SHA256').update(`${head}.${claim}`).sign(cred.key).toString('base64url');
+  const r = await fetchImpl('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${head}.${claim}.${sig}` }),
+  });
+  if (!r.ok) throw Object.assign(new Error('token'), { status: r.status });
+  const j = await r.json();
+  cached = { token: j.access_token, until: Date.now() + 3000 * 1000 };
+  return cached.token;
+}
+
+/** Returns an MP3 Buffer, or throws an error carrying only a status code (never the credentials). */
+export async function synthesize(text, cfg, fetchImpl = fetch) {
+  const cred = parseCredentials(cfg.credentials);
+  if (!cred) throw Object.assign(new Error('no credentials'), { status: 503 });
+  const clean = cleanForSpeech(text).slice(0, cfg.maxChars);
+  if (!clean) throw Object.assign(new Error('empty'), { status: 400 });
+  const headers = { 'Content-Type': 'application/json' };
+  let url = endpointFor(cfg.region);
+  if (cred.kind === 'service_account') {
+    headers.Authorization = `Bearer ${await accessToken(cred, fetchImpl)}`;
+    if (cred.project) headers['x-goog-user-project'] = cred.project;
+  } else {
+    url += `?key=${encodeURIComponent(cred.key)}`;
+  }
+  const parts = await Promise.all(chunkText(clean).map(async (piece) => {
+    const r = await fetchImpl(url, {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        input: { text: piece, prompt: 'Read this aloud in a clear, calm British English voice at a natural, unhurried pace.' },
+        voice: { languageCode: cfg.language, name: cfg.voice, modelName: cfg.model },
+        audioConfig: { audioEncoding: 'MP3' },
+      }),
+    });
+    if (!r.ok) throw Object.assign(new Error('synthesize'), { status: r.status });
+    const j = await r.json();
+    return Buffer.from(j.audioContent || '', 'base64');
+  }));
+  return Buffer.concat(parts);
+}

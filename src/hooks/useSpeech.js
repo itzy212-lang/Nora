@@ -1,12 +1,26 @@
 /**
  * useSpeech.js — shared Text-to-Speech hook for Nora
- * Uses the browser's built-in Web Speech API (speechSynthesis).
- * No external service, no cost.
+ * Plays the natural voice from /api/speak (Google Gemini voice, server side) and, if that is switched off or
+ * fails for any reason, falls back to the phone's own voice (Web Speech API) so Play always works.
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 
 const AUTO_PLAY_KEY = 'nora_tts_autoplay';
+
+// Natural voice playback. The audio element is created and started inside the tap, before the network call,
+// because phones only allow sound that starts from a tap.
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+let currentAudio = null;
+let currentAbort = null;
+let currentUrl = null;
+function stopNatural() {
+  try { currentAbort?.abort(); } catch { /* ignore */ }
+  currentAbort = null;
+  if (currentAudio) { try { currentAudio.pause(); } catch { /* ignore */ } currentAudio = null; }
+  if (currentUrl) { try { URL.revokeObjectURL(currentUrl); } catch { /* ignore */ } currentUrl = null; }
+}
+let naturalUnavailable = false; // once the server says no (voice not set up), stop asking this session
 
 // Shared speaking state across all hook instances
 let globalSpeaking = false;
@@ -65,6 +79,7 @@ export function useSpeech() {
   }, []);
 
   const stop = useCallback(() => {
+    stopNatural();
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
@@ -73,9 +88,51 @@ export function useSpeech() {
   }, []);
 
   const speak = useCallback((text) => {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+    if (typeof window === 'undefined') return;
     if (!text || !String(text).trim()) return;
 
+    stopNatural();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+
+    if (!naturalUnavailable) {
+      const audio = new Audio(SILENT_WAV);
+      audio.play().catch(() => {});            // unlocks sound inside the tap
+      const ctrl = new AbortController();
+      currentAudio = audio; currentAbort = ctrl;
+      globalSpeaking = true; notifyListeners();
+      const fallBack = () => {
+        if (currentAudio !== audio) return;     // stopped or replaced meanwhile
+        stopNatural();
+        globalSpeaking = false; notifyListeners();
+        speakWithPhoneVoice(text);
+      };
+      (async () => {
+        try {
+          const res = await fetch('/api/speak', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: String(text) }), signal: ctrl.signal,
+          });
+          if (res.status === 503 || res.status === 401 || res.status === 402) naturalUnavailable = true;
+          if (!res.ok) { fallBack(); return; }
+          const blob = await res.blob();
+          if (currentAudio !== audio) return;
+          currentUrl = URL.createObjectURL(blob);
+          audio.src = currentUrl;
+          audio.onended = () => { if (currentAudio === audio) { stopNatural(); globalSpeaking = false; notifyListeners(); } };
+          audio.onerror = fallBack;
+          await audio.play();
+        } catch (e) {
+          if (e?.name === 'AbortError') return;
+          fallBack();
+        }
+      })();
+      return;
+    }
+    speakWithPhoneVoice(text);
+  }, []);
+
+  const speakWithPhoneVoice = useCallback((text) => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return;
     window.speechSynthesis.cancel();
 
     const clean = String(text)
