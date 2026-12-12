@@ -124,3 +124,18 @@ export async function synthesize(text, cfg, fetchImpl = fetch) {
   }));
   return Buffer.concat(parts);
 }
+
+/** What shape the stored credential has, without revealing any of it: length class, first character kind, and the
+ *  NAMES (never values) of the fields if it is JSON. Used only to explain a failure in the logs. */
+export function describeCredentials(raw) {
+  const v = String(raw || '').trim();
+  const out = { length: v.length, first: /[{"[]/.test(v[0] || '') ? v[0] : /[A-Za-z]/.test(v[0] || '') ? 'letter' : /\d/.test(v[0] || '') ? 'digit' : 'other', json: false };
+  for (const text of [v, (() => { try { return JSON.parse(v); } catch { return null; } })()]) {
+    if (typeof text !== 'string') continue;
+    try { const j = JSON.parse(text); out.json = true; out.keys = Object.keys(j || {}).slice(0, 12); break; } catch { /* not JSON */ }
+  }
+  if (!out.json && /^[A-Za-z0-9+/=\s]+$/.test(v) && v.length > 100) {
+    try { const j = JSON.parse(Buffer.from(v, 'base64').toString('utf8')); out.base64Json = true; out.keys = Object.keys(j || {}).slice(0, 12); } catch { out.base64Json = false; }
+  }
+  return out;
+}
