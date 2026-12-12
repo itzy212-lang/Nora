@@ -121,7 +121,7 @@ export async function synthesize(text, cfg, fetchImpl = fetch) {
           : { text: piece },
         voice: cfg.model
           ? { languageCode: cfg.language, name: cfg.voice, modelName: cfg.model }
-          : { languageCode: cfg.language, name: `${cfg.language}-Chirp3-HD-${cfg.voice}` },
+          : { languageCode: cfg.language, name: `${cfg.language.replace(/-(\w+)$/, (_, r) => '-' + r.toUpperCase())}-Chirp3-HD-${cfg.voice}` },
         audioConfig: { audioEncoding: 'MP3' },
       }),
     });
