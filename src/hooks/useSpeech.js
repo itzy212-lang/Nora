@@ -20,6 +20,17 @@ function stopNatural() {
   if (currentAudio) { try { currentAudio.pause(); } catch { /* ignore */ } currentAudio = null; }
   if (currentUrl) { try { URL.revokeObjectURL(currentUrl); } catch { /* ignore */ } currentUrl = null; }
 }
+// Cut text into pieces of about 1,200 characters at sentence ends, so each request is quick.
+export function splitForSpeech(text, max = 1200) {
+  const sentences = String(text).replace(/\s+/g, ' ').trim().match(/[^.!?\n]+[.!?]*\s*/g) || [];
+  const out = []; let cur = '';
+  for (let sent of sentences) {
+    while (sent.length > max) { if (cur) { out.push(cur); cur = ''; } out.push(sent.slice(0, max)); sent = sent.slice(max); }
+    if ((cur + sent).length > max) { out.push(cur); cur = sent; } else cur += sent;
+  }
+  if (cur.trim()) out.push(cur);
+  return out.filter(x => x.trim()).length ? out.filter(x => x.trim()) : [String(text)];
+}
 let naturalUnavailable = false; // once the server says no (voice not set up), stop asking this session
 
 // Shared speaking state across all hook instances
@@ -110,23 +121,39 @@ export function useSpeech() {
         globalSpeaking = false; notifyListeners();
         speakWithPhoneVoice(text);
       };
+      // Long text (an email) is read in short pieces: the first starts playing while the next is fetched, so
+      // there is no long wait and no single huge request.
+      const pieces = splitForSpeech(String(text));
+      const fetchPiece = async (piece) => {
+        const res = await fetch('/api/speak', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: piece }), signal: ctrl.signal,
+        });
+        if (res.status === 503 || res.status === 401 || res.status === 402) naturalUnavailable = true;
+        if (!res.ok) throw new Error('speak ' + res.status);
+        return res.blob();
+      };
       (async () => {
+        let started = false;
         try {
-          const res = await fetch('/api/speak', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: String(text) }), signal: ctrl.signal,
-          });
-          if (res.status === 503 || res.status === 401 || res.status === 402) naturalUnavailable = true;
-          if (!res.ok) { fallBack(); return; }
-          const blob = await res.blob();
-          if (currentAudio !== audio) return;
-          currentUrl = URL.createObjectURL(blob);
-          audio.src = currentUrl;
-          audio.onended = () => { if (currentAudio === audio) { stopNatural(); globalSpeaking = false; notifyListeners(); } };
-          audio.onerror = fallBack;
-          await audio.play();
+          let next = fetchPiece(pieces[0]);
+          for (let i = 0; i < pieces.length; i++) {
+            const blob = await next;
+            if (currentAudio !== audio) return;
+            if (i + 1 < pieces.length) { next = fetchPiece(pieces[i + 1]); next.catch(() => {}); }
+            if (currentUrl) { try { URL.revokeObjectURL(currentUrl); } catch { /* ignore */ } }
+            currentUrl = URL.createObjectURL(blob);
+            audio.src = currentUrl;
+            const finished = new Promise((resolve, reject) => { audio.onended = resolve; audio.onerror = () => reject(new Error('audio')); });
+            await audio.play();
+            started = true;
+            await finished;
+            if (currentAudio !== audio) return;
+          }
+          if (currentAudio === audio) { stopNatural(); globalSpeaking = false; notifyListeners(); }
         } catch (e) {
           if (e?.name === 'AbortError') return;
+          if (started) { if (currentAudio === audio) { stopNatural(); globalSpeaking = false; notifyListeners(); } return; } // part-way: just stop
           fallBack();
         }
       })();
