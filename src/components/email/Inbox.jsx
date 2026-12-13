@@ -852,6 +852,7 @@ ${threadText}`;
               placeholder="Ask Nora to adjust, change tone, add a point…"
               disabled={loading}
               loading={loading}
+              liveDictation
             />
           </div>
 

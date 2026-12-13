@@ -408,6 +408,7 @@ export default function DraftWithEly({ email, threadId, projectId, onUseDraft, o
             disabled={loading}
             loading={loading}
             stopSignal={voiceStopSignal}
+            liveDictation
           />
           <div style={{ fontSize: 9.5, color: 'var(--text3)', textAlign: 'center', marginTop: 6 }}>AI can make mistakes.</div>
         </div>

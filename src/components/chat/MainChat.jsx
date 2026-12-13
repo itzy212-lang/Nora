@@ -1516,6 +1516,7 @@ export default function MainChat({ onOpenComposer, onClose }) {
               disabled={loading}
               loading={loading}
               stopSignal={voiceStopSignal}
+              liveDictation
             />
 
             {/* Booking confirmation buttons */}
