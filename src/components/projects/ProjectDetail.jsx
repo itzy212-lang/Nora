@@ -3304,6 +3304,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
   const [showAddAO, setShowAddAO] = useState(false);
   const [s104bAO, setS104bAO] = useState(null);
   const [noticeModal, setNoticeModal] = useState(null);
+  const [recordPosted, setRecordPosted] = useState(null); // { letterId, ao, date, sections, subs, saving, error }
   // Added 2026-08-28, on request: browse an AO's previously generated
   // notices — same pattern as noticeModal, holds the AO whose history
   // is currently being viewed, or null when closed.
@@ -3329,6 +3330,18 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
     };
     window.addEventListener('ely:open-notice-copy', open);
     return () => window.removeEventListener('ely:open-notice-copy', open);
+  }, [project]);
+
+  // A tracked letter was posted but its notice was never recorded: let the user record it against that letter.
+  useEffect(() => {
+    const open = (e) => {
+      const { letterId, aoKey, postedAt } = e.detail || {};
+      const ao = (project?.aos || []).find(a => String(a?.id || a?.num || '') === String(aoKey));
+      if (!letterId || !ao) return;
+      setRecordPosted({ letterId, ao, date: String(postedAt || '').slice(0, 10) || todayIso(), sections: ['s2'], subs: '', saving: false, error: '' });
+    };
+    window.addEventListener('ely:record-posted-notice', open);
+    return () => window.removeEventListener('ely:record-posted-notice', open);
   }, [project]);
   const [generatingNotice, setGeneratingNotice] = useState(false);
   const [emailResponseTasks, setEmailResponseTasks] = useState([]);
@@ -4263,6 +4276,36 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
     }
   }, [project]);
 
+  // Record a notice against a tracked letter that was already posted (nothing is posted or charged again).
+  const confirmRecordPosted = useCallback(async () => {
+    const r = recordPosted;
+    if (!r || r.saving) return;
+    if (!r.sections.length) { setRecordPosted({ ...r, error: 'Tick at least one section that was served.' }); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date)) { setRecordPosted({ ...r, error: 'Enter the date it was served.' }); return; }
+    setRecordPosted({ ...r, saving: true, error: '' });
+    try {
+      const subs = r.sections.includes('s2') ? r.subs.split(',').map(x => x.trim()).filter(Boolean).join(', ') : '';
+      await saveNoticeRecord({ ao: r.ao, selectedSections: r.sections, includeCover: true, noticeDate: r.date, section2Subsections: subs, deliveryMethod: 'posted', postedLetterId: r.letterId });
+      const nonS10 = r.sections.filter(s => ['s1', 's2', 's3', 's6'].includes(s));
+      if (nonS10.length) {
+        const deadline = addDaysIsoFromDate(r.date, 14);
+        await updateAORecord(r.ao, { status: 'notice_served', notice_served_date: r.date, noticeServedDate: r.date, consent_deadline: deadline, consentDeadline: deadline });
+        await createProjectTask({ title: `Consent deadline -- AO${r.ao.num || ''} ${r.ao.name || ''}`.trim(), description: '14-day notice consent period expired.', due_date: deadline, task_type: 'notice_consent_deadline', ao: r.ao });
+      }
+      if (r.sections.includes('s10')) {
+        const deadline = addDaysIsoFromDate(r.date, 10);
+        await updateAORecord(r.ao, { status: 's10', s10_served_date: r.date, s10ServedDate: r.date, s10_deadline: deadline, s10Deadline: deadline, consent_deadline: '', consentDeadline: '' });
+        await createProjectTask({ title: `Section 10 deadline -- AO${r.ao.num || ''} ${r.ao.name || ''}`.trim(), description: '10-day Section 10 notice period expired.', due_date: deadline, task_type: 'notice_section10_deadline', ao: r.ao });
+      }
+      logDiag('notice_recorded_from_letter', { sections: r.sections.length });
+      setRecordPosted(null);
+      window.dispatchEvent(new CustomEvent('ely:refresh-project-detail'));
+    } catch (err) {
+      logDiag('notice_record_from_letter_failed', { message: String(err?.message || err).slice(0, 300) });
+      setRecordPosted(cur => cur ? { ...cur, saving: false, error: `Could not record it: ${err?.message || err}` } : cur);
+    }
+  }, [recordPosted, saveNoticeRecord, updateAORecord, createProjectTask]);
+
   const handleOpenNoticeModal = useCallback((ao, defaultSections = []) => {
     setNoticeModal({ ao, defaultSections });
   }, []);
@@ -4996,6 +5039,38 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
       )}
 
 
+
+      {recordPosted && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div style={{ background: 'var(--bg, #fff)', color: 'var(--text)', borderRadius: 14, padding: 20, width: 380, maxWidth: '100%', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,0.4)' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Record notice as served</div>
+            <div style={{ fontSize: 12.5, color: 'var(--text2)', marginBottom: 14 }}>
+              {recordPosted.ao?.premise || recordPosted.ao?.address || recordPosted.ao?.name}. The tracked letter was already posted. This only records the notice against it. Nothing is posted or charged again.
+            </div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Date served</label>
+            <input type="date" value={recordPosted.date} onChange={e => setRecordPosted({ ...recordPosted, date: e.target.value })} style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', marginBottom: 12, boxSizing: 'border-box', background: 'var(--bg2)', color: 'var(--text)' }} />
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Sections served</div>
+            {[['s1', 'Section 1'], ['s2', 'Section 2'], ['s3', 'Section 3'], ['s6', 'Section 6'], ['s10', 'Section 10']].map(([k, label]) => (
+              <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 6 }}>
+                <input type="checkbox" checked={recordPosted.sections.includes(k)} onChange={e => setRecordPosted({ ...recordPosted, sections: e.target.checked ? [...recordPosted.sections, k] : recordPosted.sections.filter(s => s !== k) })} />
+                {label}
+              </label>
+            ))}
+            {recordPosted.sections.includes('s2') && (
+              <div style={{ margin: '6px 0 4px' }}>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Section 2(2) subsections</label>
+                <input type="text" value={recordPosted.subs} placeholder="e.g. f, n" onChange={e => setRecordPosted({ ...recordPosted, subs: e.target.value })} style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', boxSizing: 'border-box', background: 'var(--bg2)', color: 'var(--text)' }} />
+                <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 3 }}>Comma separated. Brackets are added for you.</div>
+              </div>
+            )}
+            {recordPosted.error && <div style={{ color: '#ef4444', fontSize: 12.5, marginTop: 8 }}>{recordPosted.error}</div>}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
+              <button className="btn btn-sm" disabled={recordPosted.saving} onClick={() => setRecordPosted(null)}>Cancel</button>
+              <button className="btn btn-sm btn-primary" disabled={recordPosted.saving} onClick={confirmRecordPosted}>{recordPosted.saving ? 'Recording…' : 'Record as served'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {reviewQueue && (
         <NoticeReviewModal

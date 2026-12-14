@@ -57,6 +57,7 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
   const aoKey = String(ao?.id || ao?.num || '');
   const [notices, setNotices] = useState([]);
   const [soc, setSoc] = useState(null);
+  const [unrecorded, setUnrecorded] = useState([]);
   const [wide, setWide] = useState(() => { try { return window.matchMedia('(min-width: 720px)').matches; } catch { return false; } });
   useEffect(() => {
     let mq; try { mq = window.matchMedia('(min-width: 720px)'); } catch { return undefined; }
@@ -83,6 +84,20 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
       .eq('project_id', String(projectId)).eq('ao_id', aoKey).eq('status', 'served')
       .order('notice_date', { ascending: true }).order('run_number', { ascending: true });
     const list = rows || [];
+    // Tracked letters ordered for this owner whose notice never got recorded (for example if the saving stopped part-way).
+    // They are shown so the notice can be recorded against the letter instead of being lost.
+    try {
+      const { data: orphans } = await sb.from('posted_letters')
+        .select('id, created_at, status, tracking_number, testmode, notice_id')
+        .eq('project_id', String(projectId)).eq('ao_id', aoKey).is('notice_id', null).order('created_at', { ascending: true });
+      const oids = (orphans || []).map(l => l.id);
+      let linked = new Set();
+      if (oids.length) {
+        const { data: used } = await sb.from('notices').select('posted_letter_id').in('posted_letter_id', oids);
+        linked = new Set((used || []).map(n => n.posted_letter_id));
+      }
+      setUnrecorded((orphans || []).filter(l => !linked.has(l.id)));
+    } catch { setUnrecorded([]); }
     const ids = list.map(n => n.posted_letter_id).filter(Boolean);
     const [lettersRes, copiesRes] = await Promise.all([
       ids.length ? sb.from('posted_letters').select('id, tracking_number, status, testmode, shipped_at, returned_reason').in('id', ids) : Promise.resolve({ data: [] }),
@@ -162,6 +177,14 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
       text: info.text, tracking: notice.delivery_method === 'posted' && !letter?.testmode ? info : null,
       onClick: () => window.dispatchEvent(new CustomEvent('ely:open-notice-copy', { detail: { noticeId: notice.id, aoKey } })),
       title: 'Open this notice to post a hard copy', branches,
+    });
+  }
+
+  for (const l of unrecorded) {
+    rows.push({
+      key: `u-${l.id}`, ts: tsOf(l.created_at), dot: AMBER, label: 'Letter posted — notice not recorded', date: fmtDate(l.created_at),
+      text: 'Tap to record it as served', onClick: () => window.dispatchEvent(new CustomEvent('ely:record-posted-notice', { detail: { letterId: l.id, aoKey, postedAt: l.created_at } })),
+      title: 'Record this notice as served',
     });
   }
 
