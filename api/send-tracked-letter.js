@@ -11,6 +11,7 @@
 import './lib/log-guard.js';
 import { createClient } from '@supabase/supabase-js';
 import { PDFDocument } from 'pdf-lib';
+import { straightenPdf } from './lib/pdf-straighten.js';
 import { MAX_SHEETS, letterPriceBreakdown, letterCostPence, royalMailTrackingUrl, costToPence } from './lib/letter-post.js';
 import { buildPrintForm, createPrint } from './lib/intelliprint.js';
 import { extrasBalance, poundsText } from './lib/extras.js';
@@ -52,8 +53,13 @@ export default async function handler(req, res) {
   if (!String(postcode || '').trim()) return res.status(400).json({ error: 'A postcode is needed so Royal Mail can deliver it' });
 
   let sheets;
+  let pdfToSend = pdf_b64;
   try {
-    const doc = await PDFDocument.load(Buffer.from(pdf_b64, 'base64'), { ignoreEncryption: true });
+    // The print service refuses pages marked as rotated (common with scanned or landscape attachments), so any such
+    // page is turned the right way up first. It looks identical; only the "rotated" flag is removed.
+    const fixed = await straightenPdf(Buffer.from(pdf_b64, 'base64'));
+    if (fixed.changed) pdfToSend = Buffer.from(fixed.bytes).toString('base64');
+    const doc = await PDFDocument.load(Buffer.from(pdfToSend, 'base64'), { ignoreEncryption: true });
     sheets = doc.getPageCount();
   } catch {
     return res.status(400).json({ error: 'That PDF could not be read' });
@@ -78,7 +84,7 @@ export default async function handler(req, res) {
   const live = process.env.INTELLIPRINT_LIVE === '1';
   try {
     const form = buildPrintForm({
-      pdfB64: pdf_b64, fileName: file_name || 'notice.pdf', name: recipient_name || '',
+      pdfB64: pdfToSend, fileName: file_name || 'notice.pdf', name: recipient_name || '',
       line: String(address_line).trim(), postcode: String(postcode).trim(), live,
       reference: `Nora ${project_id || ''} ${ao_id || ''}`.trim().slice(0, 100),
       blackAndWhite: process.env.INTELLIPRINT_BLACK_AND_WHITE === '1',
