@@ -6,6 +6,7 @@ import { noticeFileName } from '../../utils/noticeFileName';
 import { uploadDocument } from '../../utils/providers';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { postTrackedLetter } from '../../utils/postTrackedLetter';
+import { logDiag } from '../../utils/draftUtils';
 import useMyPlan from '../../utils/useMyPlan';
 import WalletTopUpModal from '../layout/WalletTopUpModal';
 import { MAX_SHEETS, letterPriceBreakdown, formatPounds, splitUkPostcode } from '../../../api/lib/letter-post.js';
@@ -625,6 +626,7 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
   const handleSaveConfirm = useCallback(async (saveTarget, requestedAction, postDetails) => {
     if (!pdfB64 || saving) return;
     setSaving(true);
+    logDiag('notice_save_start', { action: requestedAction, isLastAO, queueSize: aoQueue.length });
     let action = requestedAction;
     let postedLetterId = null;
 
@@ -668,6 +670,7 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
           ? `Test letter created (${posted.sheets} pages). Nothing was printed, posted or charged.`
           : `Tracked letter ordered: ${posted.sheets} pages. The tracking link will appear on the AO card.`);
         postedLetterId = posted.id || null;
+        logDiag('notice_letter_ordered', { hasLetterId: !!postedLetterId });
         action = 'save';
       } catch (err) {
         window.alert(`The letter was not sent and nothing was saved: ${err.message}`);
@@ -706,7 +709,9 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
       if (isLastAO) {
         const packs = [...completedPacks.current];
         prepareLegacyNoticeCompletion(packs);
+        logDiag('notice_complete_start', { packs: packs.length, action });
         await onComplete?.(packs, action);
+        logDiag('notice_complete_done', { packs: packs.length });
         window.dispatchEvent(new CustomEvent('ely:refresh-project-detail'));
         // Only the notices the user chose to EMAIL go into the email. Notices that were posted or just saved must
         // never ride along as attachments to another owner's email.
@@ -716,6 +721,7 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
         setQueueIndex(index => index + 1);
       }
     } catch (err) {
+      logDiag('notice_finalise_failed', { message: String(err?.message || err).slice(0, 300) });
       alert(`Could not finalise the document: ${err.message}`);
     } finally {
       setSaving(false);

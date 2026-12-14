@@ -31,6 +31,7 @@ import { daysSinceProgress } from '../../utils/aoProgress';
 import { splitDraftMessage, combineReplyAndDraft, expandNoteAndDraft } from './splitDraftMessage.js';
 import AOTrail from './AOTrail';
 import PdfEditor from '../pdf/PdfEditor';
+import { logDiag } from '../../utils/draftUtils';
 import ReplyActions from '../shared/ReplyActions';
 import { latestMessage, latestMessageText } from '../../utils/latestMessage';
 
@@ -5004,7 +5005,9 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
             setReviewQueue(null);
             const rq = reviewQueue; // capture before null
             const attachments = [];
+            try {
             for (const pack of packs) {
+              logDiag('notice_pack_start', { hasNoticeId: !!pack.noticeId, hasToken: !!pack.responseToken, delivery: pack.deliveryMethod || null });
               // NOW save workflow state — only after user confirmed
               const ao = pack.ao;
               const noticeDate = rq?.formData?.noticeDate || todayIso();
@@ -5038,8 +5041,10 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
         const activated=await activation.json();
         if(!activation.ok||!activated?.success)throw Error(activated?.error||'Could not archive original notice PDF');
       }
+      logDiag('notice_archive_done');
       await saveNoticeRecord({ editingNoticeId: pack.noticeId||rq?.editingNoticeId, ao, selectedSections: aoSections, includeCover, noticeDate, section2Subsections: aoS2Subs, worksItems: aoWorksItems, safeguarding: aoSafeguarding, tenure: tenureMap[ak] || '', deliveryMethod: pack.deliveryMethod || null, postedLetterId: pack.postedLetterId || null });
 
+              logDiag('notice_record_saved');
               const nonS10 = aoSections.filter(s => ['s1','s2','s3','s6'].includes(s));
               if (nonS10.length > 0) {
                 const deadline = addDaysIsoFromDate(noticeDate, 14);
@@ -5087,8 +5092,10 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
               } else {
                 downloadB64File(pack.pdf_b64, pack.fileName, 'application/pdf');
               }
+              logDiag('notice_pack_done');
               attachments.push({ fileName: pack.fileName, pdf_b64: pack.pdf_b64, ao: pack.ao });
             }
+            } catch (err) { logDiag('notice_complete_failed', { message: String(err?.message || err).slice(0, 300) }); throw err; }
             // Fixed 2026-09-17, real, confirmed bug reported live:
             // "Save & Email" never actually did anything beyond this
             // alert — the attachments were gathered into the array
