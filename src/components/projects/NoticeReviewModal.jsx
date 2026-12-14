@@ -708,7 +708,9 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
         prepareLegacyNoticeCompletion(packs);
         await onComplete?.(packs, action);
         window.dispatchEvent(new CustomEvent('ely:refresh-project-detail'));
-        if (action === 'save_email') openNoticeComposer(project, packs);
+        // Only the notices the user chose to EMAIL go into the email. Notices that were posted or just saved must
+        // never ride along as attachments to another owner's email.
+        if (action === 'save_email') openNoticeComposer(project, packs.filter(p => p.completionAction === 'save_email'));
       } else {
         setShowSave(false);
         setQueueIndex(index => index + 1);
