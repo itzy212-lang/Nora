@@ -197,7 +197,7 @@ function BaselineDialog({ src, initial, onSave, onCancel }) {
 }
 
 // ── One page: picture of it plus a layer you draw on ──────────────────────────
-function PageView({ zoom = 1, pdfDoc, index, tool, marks, sigSrc, sigAspect, sigBaseline, onDrawSignature, onTapText, onRemoveMark }) {
+function PageView({ zoom = 1, pdfDoc, index, tool, marks, sigSrc, sigAspect, sigBaseline, onDrawSignature, onTapText, onRemoveMark, onUpdateMark }) {
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
   const [dims, setDims] = useState({ w: 0, h: 0, wPt: 1, hPt: 1 });
@@ -242,6 +242,29 @@ function PageView({ zoom = 1, pdfDoc, index, tool, marks, sigSrc, sigAspect, sig
   };
   const tap = (e) => { if (tool === 'text') { const p = pos(e); onTapText({ u: p.u, v: p.v }); } };
 
+  // Move a placed signature by dragging it, or make it wider or narrower with the corner handle (keeps its shape)
+  const dragRef = useRef(null);
+  const startDrag = (e, m, mode) => {
+    e.stopPropagation(); e.preventDefault();
+    const r = wrapRef.current.getBoundingClientRect();
+    dragRef.current = { mode, id: m.id, r, left0: Math.min(m.u1, m.u2), startX: e.clientX, startY: e.clientY, orig: { u1: m.u1, u2: m.u2, v: m.v } };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const moveDrag = (e) => {
+    const d = dragRef.current; if (!d) return;
+    e.stopPropagation();
+    if (d.mode === 'size') {
+      const w = Math.min(1 - d.left0, Math.max(0.03, (e.clientX - d.r.left) / d.r.width - d.left0));
+      onUpdateMark?.(d.id, { u1: d.left0, u2: d.left0 + w });
+    } else {
+      const lo = Math.min(d.orig.u1, d.orig.u2); const hi = Math.max(d.orig.u1, d.orig.u2);
+      const du = Math.min(1 - hi, Math.max(-lo, (e.clientX - d.startX) / d.r.width));
+      const dv = Math.min(1 - d.orig.v, Math.max(-d.orig.v, (e.clientY - d.startY) / d.r.height));
+      onUpdateMark?.(d.id, { u1: d.orig.u1 + du, u2: d.orig.u2 + du, v: d.orig.v + dv });
+    }
+  };
+  const endDrag = () => { dragRef.current = null; };
+
   return (
     <div ref={wrapRef} style={{ position: 'relative', width: dims.w || '100%', margin: '0 auto', boxShadow: '0 1px 6px rgba(0,0,0,0.25)', background: '#fff' }}>
       <canvas ref={canvasRef} style={{ display: 'block' }} />
@@ -251,9 +274,12 @@ function PageView({ zoom = 1, pdfDoc, index, tool, marks, sigSrc, sigAspect, sig
           if (m.type === 'signature' && sigSrc && dims.w) {
             const b = signatureBox({ u1: m.u1, u2: m.u2, v: m.v, baseline: sigBaseline ?? 0.7, aspect: sigAspect, displayW: dims.w, displayH: dims.h });
             return (
-              <div key={m.id} style={{ position: 'absolute', left: `${b.u * 100}%`, top: `${b.vTop * 100}%`, width: `${b.widthU * 100}%`, height: `${b.heightV * 100}%`, outline: '1px dashed rgba(37,99,235,0.6)' }}>
+              <div key={m.id} onPointerDown={(e) => startDrag(e, m, 'move')} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} title="Drag to move"
+                style={{ position: 'absolute', left: `${b.u * 100}%`, top: `${b.vTop * 100}%`, width: `${b.widthU * 100}%`, height: `${b.heightV * 100}%`, outline: '1px dashed rgba(37,99,235,0.6)', cursor: 'move', touchAction: 'none' }}>
                 <img src={sigSrc} alt="" draggable={false} style={{ width: '100%', height: '100%', display: 'block', pointerEvents: 'none' }} />
-                <button onClick={(e) => { e.stopPropagation(); onRemoveMark(m.id); }} aria-label="Remove" style={removeStyle}>✕</button>
+                <button onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onRemoveMark(m.id); }} aria-label="Remove" style={removeStyle}>✕</button>
+                <div onPointerDown={(e) => startDrag(e, m, 'size')} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} title="Drag to resize" aria-label="Resize signature"
+                  style={{ position: 'absolute', right: -9, bottom: -9, width: 20, height: 20, borderRadius: 5, background: '#2563eb', border: '2px solid #fff', cursor: 'nwse-resize', touchAction: 'none', boxShadow: '0 1px 4px rgba(0,0,0,0.4)' }} />
               </div>
             );
           }
@@ -617,7 +643,7 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
         <div onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); stepZoom(side, e.deltaY < 0 ? 1 : -1); } }} style={{ flex: 1, overflow: 'auto', paddingBottom: 90, touchAction: 'pan-x pan-y pinch-zoom' }}>
           <PageView key={`${p.key}-${split ? 's' : 'o'}-${narrow ? 'n' : 'w'}`} zoom={zooms[side]} pdfDoc={docs[p.source]} index={p.index} tool={tool} marks={pageMarks(p.key)} sigSrc={sig.src} sigAspect={sig.aspect} sigBaseline={sig.baseline}
             onDrawSignature={(line) => drawSignature(p.key, line)} onTapText={(at) => { setTextAt({ pageKey: p.key, ...at }); setTextValue(''); }}
-            onRemoveMark={(id) => setMarks(m => m.filter(x => x.id !== id))} />
+            onRemoveMark={(id) => setMarks(m => m.filter(x => x.id !== id))} onUpdateMark={(id, patch) => setMarks(m => m.map(x => (x.id === id ? { ...x, ...patch } : x)))} />
         </div>
       </div>
     );
@@ -646,7 +672,7 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
             {sig.src && <button onClick={() => setAskBaseline(true)} style={{ ...dBtn('ghost'), whiteSpace: 'nowrap' }}>Signature line</button>}
             {canSplit && <button onClick={() => setSplit(v => !v)} style={{ ...dBtn(split ? 'primary' : 'ghost'), whiteSpace: 'nowrap' }}>{split ? '▣ Split on' : '▥ Split'}</button>}
           </div>
-          {tool === 'sign' && <div style={{ padding: '6px 14px', fontSize: 12.5, background: '#1a2340', color: '#93c5fd' }}>Draw a line where the signature should sit. Drag along the line; it is placed on it. Tap ✕ on a signature to remove it.</div>}
+          {tool === 'sign' && <div style={{ padding: '6px 14px', fontSize: 12.5, background: '#1a2340', color: '#93c5fd' }}>Draw a line where the signature should sit. Then drag the blue corner to make it bigger or smaller, drag the signature to move it, or tap ✕ to remove it.</div>}
           {tool === 'text' && <div style={{ padding: '6px 14px', fontSize: 12.5, background: '#1a2340', color: '#93c5fd' }}>Tap where the text should start.</div>}
 
           {narrow ? (
