@@ -5,6 +5,7 @@
  * Props: project, onClose, onOpenComposer
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import sb from '../../supabaseClient';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { getCurrentUserEmail, getCurrentUserUuid, getUserStorageInfo } from '../../utils/getCurrentUserEmail';
@@ -292,6 +293,9 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [split, setSplit] = useState(false);
+  const [selMode, setSelMode] = useState(false);
+  const [selected, setSelected] = useState(() => new Set());
+  const lastPicked = useRef(null);
   const [viewKeys, setViewKeys] = useState([null, null]);   // page key shown in the left / right pane
   const [activePane, setActivePane] = useState(0);
   const [zooms, setZooms] = useState([1, 1]);                // zoom of the left / right pane, each on its own
@@ -368,10 +372,37 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
   }, [firstId]);
 
   const movePage = (i, d) => setPages(p => { const n = [...p]; const j = i + d; if (j < 0 || j >= n.length) return p; [n[i], n[j]] = [n[j], n[i]]; return n; });
-  const deletePage = (i) => {
-    if (pages.length === 1) { alert('A PDF needs at least one page.'); return; }
-    const key = pages[i].key;
-    setPages(p => p.filter(x => x.key !== key)); setMarks(m => m.filter(x => x.pageKey !== key));
+  // Remove one or more pages. The pane that was showing a removed page moves on to the page that now sits at the same
+  // place, so deleting page 28 leaves you looking at what used to be page 29.
+  const deleteKeys = (keys) => {
+    const gone = new Set(keys);
+    const left = pages.filter(x => !gone.has(x.key));
+    if (!left.length) { alert('A PDF needs at least one page.'); return false; }
+    const after = (oldKey) => {
+      if (!gone.has(oldKey)) return oldKey;
+      const i = pages.findIndex(x => x.key === oldKey);
+      const newIdx = Math.min(left.length - 1, i - pages.slice(0, i).filter(x => gone.has(x.key)).length);
+      return left[Math.max(0, newIdx)].key;
+    };
+    const at = insertAt == null ? null : insertAt - pages.slice(0, insertAt).filter(x => gone.has(x.key)).length;
+    setViewKeys(v => [after(v[0]), after(v[1] || v[0])]);
+    setPages(left);
+    setMarks(m => m.filter(x => !gone.has(x.pageKey)));
+    setSelected(new Set());
+    setInsertAt(at);
+    return true;
+  };
+  const deletePage = (i) => { deleteKeys([pages[i].key]); };
+  const toggleSelect = (key, shift) => {
+    setSelected(prev => {
+      const n = new Set(prev);
+      const i = pages.findIndex(x => x.key === key);
+      const j = lastPicked.current == null ? -1 : pages.findIndex(x => x.key === lastPicked.current);
+      if (shift && j >= 0) { const [a, b] = i < j ? [i, j] : [j, i]; for (let k = a; k <= b; k++) n.add(pages[k].key); }
+      else if (n.has(key)) n.delete(key); else n.add(key);
+      return n;
+    });
+    lastPicked.current = key;
   };
 
   const needSignature = () => {
@@ -437,9 +468,9 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
 
   const pageMarks = useCallback((key) => marks.filter(m => m.pageKey === key), [marks]);
 
-  return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderBottom: '1px solid var(--border)', background: 'var(--bg2)', flexShrink: 0 }}>
+  return createPortal((
+    <div style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 'calc(10px + env(safe-area-inset-top, 0px)) 14px 10px', borderBottom: '1px solid var(--border)', background: 'var(--bg2)', flexShrink: 0 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 14 }}>PDF editor</div>
           {firstId && <div style={{ fontSize: 11.5, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{names[firstId]} · saves a copy, original untouched</div>}
@@ -458,9 +489,21 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
             <button onClick={() => chooseTool('sign')} style={{ ...btn(tool === 'sign'), whiteSpace: 'nowrap' }}>✍ Signature</button>
             <button onClick={() => chooseTool('text')} style={{ ...btn(tool === 'text'), whiteSpace: 'nowrap' }}>T Text / date</button>
             <button onClick={() => setAdding(true)} style={{ ...btn(), whiteSpace: 'nowrap' }}>＋ Add document</button>
+            <button onClick={() => { setSelMode(v => !v); setSelected(new Set()); lastPicked.current = null; }} style={{ ...btn(selMode), whiteSpace: 'nowrap' }}>{selMode ? '☑ Selecting' : '☐ Select pages'}</button>
             {canSplit && <button onClick={() => setSplit(v => !v)} style={{ ...btn(split), whiteSpace: 'nowrap' }}>{split ? '▣ Split on' : '▥ Split'}</button>}
             {sig.src && <button onClick={() => setAskBaseline(true)} style={{ ...btn(), whiteSpace: 'nowrap' }}>Signature line</button>}
           </div>
+          {selMode && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 14px', background: '#fef2f2', borderBottom: '1px solid var(--border)', fontSize: 12.5, flexShrink: 0 }}>
+              <span style={{ fontWeight: 600 }}>{selected.size} selected</span>
+              <span style={{ color: 'var(--text3)' }}>Tap pages to pick them. Shift-click picks a range.</span>
+              <div style={{ flex: 1 }} />
+              <button onClick={() => setSelected(new Set(pages.map(x => x.key)))} style={miniBtnLight}>All</button>
+              <button onClick={() => setSelected(new Set())} style={miniBtnLight}>None</button>
+              <button disabled={!selected.size} onClick={() => { if (window.confirm(`Remove ${selected.size} page${selected.size === 1 ? '' : 's'} from this PDF? The original files are not changed.`)) deleteKeys([...selected]); }}
+                style={{ ...miniBtn, background: '#b91c1c', opacity: selected.size ? 1 : 0.5 }}>Remove selected</button>
+            </div>
+          )}
           {tool === 'sign' && <div style={{ padding: '6px 14px', fontSize: 12.5, background: 'var(--blue-bg, #eff6ff)', color: 'var(--blue)' }}>Draw a line with your finger where the signature should sit. Drag along the line; it is placed on it. Tap ✕ on a signature to remove it.</div>}
           {tool === 'text' && <div style={{ padding: '6px 14px', fontSize: 12.5, background: 'var(--blue-bg, #eff6ff)', color: 'var(--blue)' }}>Tap where the text should start.</div>}
           <div style={{ flex: 1, display: 'flex', flexDirection: narrow ? 'column' : 'row', minHeight: 0, background: '#475569' }}>
@@ -481,13 +524,14 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
                 );
                 if (!p) return gap;
                 const inLeft = viewKeys[0] === p.key; const inRight = split && viewKeys[1] === p.key;
-                const border = inRight ? '#16a34a' : inLeft ? '#2563eb' : 'var(--border)';
+                const border = selected.has(p.key) ? '#dc2626' : inRight ? '#16a34a' : inLeft ? '#2563eb' : 'var(--border)';
                 const hasMarks = marks.some(m => m.pageKey === p.key);
                 return [gap, (
-                  <button key={p.key} onClick={() => setViewKeys(v => (activePane === 1 && split ? [v[0], p.key] : [p.key, v[1]]))} aria-label={`Show page ${i + 1}`}
+                  <button key={p.key} onClick={(e) => { if (selMode) toggleSelect(p.key, e.shiftKey); setViewKeys(v => (activePane === 1 && split ? [v[0], p.key] : [p.key, v[1]])); }} aria-label={`Show page ${i + 1}`}
                     style={{ display: 'block', position: 'relative', flexShrink: 0, padding: 0, border: `2px solid ${border}`, borderRadius: 4, background: '#fff', cursor: 'pointer', overflow: 'hidden', lineHeight: 0 }}>
                     <Thumb pdfDoc={docs[p.source]} index={p.index} w={narrow ? 52 : 86} />
                     <span style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: 'rgba(15,23,42,0.78)', color: '#fff', fontSize: 10, lineHeight: '14px', textAlign: 'center' }}>{i + 1}{hasMarks ? ' ✎' : ''}</span>
+                    {selMode && <span style={{ position: 'absolute', top: 3, left: 3, width: 18, height: 18, borderRadius: 4, border: '2px solid #fff', background: selected.has(p.key) ? '#dc2626' : 'rgba(15,23,42,0.45)', color: '#fff', fontSize: 12, lineHeight: '14px', textAlign: 'center' }}>{selected.has(p.key) ? '✓' : ''}</span>}
                   </button>
                 )];
               })}
@@ -528,6 +572,13 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
         </>
       )}
 
+      {stage === 'edit' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px calc(10px + env(safe-area-inset-bottom, 0px))', borderTop: '1px solid var(--border)', background: 'var(--bg2)', flexShrink: 0 }}>
+          <span style={{ flex: 1, fontSize: 12.5, color: 'var(--text2)' }}>{pages.length} page{pages.length === 1 ? '' : 's'}{marks.length ? ` · ${marks.length} added` : ''}</span>
+          <button onClick={save} disabled={busy} style={btn(true)}>{busy ? 'Saving…' : 'Save copy'}</button>
+        </div>
+      )}
+
       {stage === 'saved' && result && (
         <div style={{ padding: 20, overflowY: 'auto' }}>
           <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>{result.saved ? '✓ Saved a copy to the project folder' : 'Your copy is ready'}</div>
@@ -564,6 +615,7 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
         </div>
       )}
     </div>
-  );
+  ), document.body);
 }
+const miniBtnLight = { padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 12, cursor: 'pointer' };
 const miniBtn = { padding: '5px 10px', borderRadius: 8, border: 'none', background: '#334155', color: '#e2e8f0', fontSize: 12, cursor: 'pointer' };
