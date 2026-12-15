@@ -3479,17 +3479,27 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
   useEffect(() => {
     if (tab !== 'emails' || !sb) return;
 
-    setEmailsLoading(true);
-
-    sb.from('emails')
-      .select('id,subject,sender_name,sender_email,to_email,direction,received_at,sent_at,is_read,body_preview,body,raw_recipients')
-      .eq('project_id', project.id)
-      .order('received_at', { ascending: false })
-      .limit(50)
-      .then(({ data }) => {
-        setEmails(data || []);
-        setEmailsLoading(false);
-      });
+    let cancelled = false;
+    const load = (first) => {
+      if (first) setEmailsLoading(true);
+      sb.from('emails')
+        .select('id,subject,sender_name,sender_email,to_email,direction,received_at,sent_at,is_read,body_preview,body,raw_recipients')
+        .eq('project_id', project.id)
+        .order('received_at', { ascending: false, nullsFirst: false })
+        .limit(100)
+        .then(({ data, error }) => {
+          if (cancelled) return;
+          if (error) console.warn('[project emails] load failed:', error.message);
+          else setEmails(data || []);
+          setEmailsLoading(false);
+        });
+    };
+    load(true);
+    // Reload when an email is linked from the Inbox, or the project is refreshed, so the tab never shows an old list.
+    const again = () => load(false);
+    window.addEventListener('ely:email-linked', again);
+    window.addEventListener('ely:refresh-project-detail', again);
+    return () => { cancelled = true; window.removeEventListener('ely:email-linked', again); window.removeEventListener('ely:refresh-project-detail', again); };
   }, [tab, project.id]);
 
   // Reset folder selection when leaving documents tab

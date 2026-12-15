@@ -1535,16 +1535,22 @@ async function linkEmailToProject(email, projectId, source = 'manual_inbox_link'
     project_match_source: source,
   };
 
-  await sb.from('emails').update(updatePayload).eq('id', email.id);
+  // The save is checked: the database can answer "no error" yet change nothing (for example when the email belongs to a
+  // different sign-in). Asking for the changed row back shows whether it really saved.
+  const { data: saved, error: linkError } = await sb.from('emails').update(updatePayload).eq('id', email.id).select('id');
+  if (linkError) throw linkError;
+  if (!saved || saved.length === 0) throw new Error('The link did not save (no matching email for your sign-in).');
 
   if (email.thread_id) {
-    await sb.from('emails').update({
+    const { error: threadError } = await sb.from('emails').update({
       project_id: projectId,
       link_status: 'auto_linked',
       project_match_confidence: 90,
       project_match_source: 'thread_inherited',
     }).eq('thread_id', email.thread_id).neq('id', email.id);
+    if (threadError) console.warn('Linking the rest of the thread failed:', threadError.message);
   }
+  window.dispatchEvent(new CustomEvent('ely:email-linked', { detail: { projectId } }));
 
   await insertProjectMemoryForEmail(email, projectId, source);
 }
@@ -1579,7 +1585,7 @@ function ProjectLinkBanner({ email, onLinked }) {
       setDismissed(true);
     } catch (err) {
       console.warn('Project link failed:', err?.message || err);
-      alert('Could not link this email to the project. Please try again.');
+      alert(`Could not link this email to the project: ${err?.message || 'please try again.'}`);
     }
     setSaving(false);
   };
