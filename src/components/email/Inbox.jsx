@@ -2724,6 +2724,27 @@ export default function Inbox({ onOpenComposer, onNavigate, resetKey, onLoadMore
             console.warn('[attachment recheck] error:', err);
           }
         })();
+        // Links can change elsewhere (another device, the project screen, the automatic linker), and the saved copy
+        // never learns of it because only newer emails are fetched. Re-read the link fields for the recent emails.
+        (async () => {
+          try {
+            const recent = [...cached].sort((a, b) => new Date(b.received_at || 0) - new Date(a.received_at || 0)).slice(0, 400);
+            const fresh = new Map();
+            for (let i = 0; i < recent.length; i += 100) {
+              const ids = recent.slice(i, i + 100).map(e => e.id).filter(Boolean);
+              if (!ids.length) continue;
+              const { data } = await sb.from('emails').select('id,project_id,link_status,manually_linked').in('id', ids);
+              (data || []).forEach(r => fresh.set(r.id, r));
+            }
+            const changed = recent.filter(e => { const r = fresh.get(e.id); return r && ((r.project_id || null) !== (e.project_id || null) || (r.link_status || null) !== (e.link_status || null)); });
+            if (!changed.length || cancelled) return;
+            changed.forEach(e => { const r = fresh.get(e.id); updateCachedEmail(e.id, { project_id: r.project_id, link_status: r.link_status, manually_linked: r.manually_linked }); });
+            const byId = new Map(changed.map(e => [e.id, fresh.get(e.id)]));
+            dispatch({ type: 'SET_EMAILS', payload: (emailsRef.current?.length ? emailsRef.current : cached).map(e => byId.has(e.id) ? { ...e, project_id: byId.get(e.id).project_id, link_status: byId.get(e.id).link_status, manually_linked: byId.get(e.id).manually_linked } : e) });
+          } catch (err) {
+            console.warn('[link recheck] error:', err);
+          }
+        })();
         // Same fix as above — genuinely sync with Outlook first, not
         // just check the local database.
         try {
@@ -3140,6 +3161,14 @@ if (syncErr) throw syncErr;
 
 
   const handleEmailLinked = async (email, projectId) => {
+    // The list reloads from a saved copy on this device; without this the old (unlinked) copy came back after a refresh.
+    try {
+      state.emails.forEach(e => {
+        const sameEmail = e.id === email.id;
+        const sameThread = email.thread_id && e.thread_id === email.thread_id;
+        if (sameEmail || sameThread) updateCachedEmail(e.id, { project_id: projectId, link_status: sameEmail ? 'manually_linked' : 'auto_linked', manually_linked: sameEmail ? true : e.manually_linked });
+      });
+    } catch { /* cache is best-effort */ }
     dispatch({ type: 'SET_EMAILS', payload: state.emails.map(e => {
       const sameEmail = e.id === email.id;
       const sameThread = email.thread_id && e.thread_id === email.thread_id;
@@ -3218,6 +3247,7 @@ if (syncErr) throw syncErr;
       }).in('id', ids);
 
       await Promise.all(selectedEmails.map(email => insertProjectMemoryForEmail(email, bulkProjectId, 'manual_bulk_inbox')));
+      try { ids.forEach(id => updateCachedEmail(id, { project_id: bulkProjectId, link_status: 'manually_linked', manually_linked: true })); } catch { /* cache is best-effort */ }
 
       dispatch({ type: 'SET_EMAILS', payload: state.emails.map(e => checkedIds.has(e.id)
         ? {
