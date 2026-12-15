@@ -405,9 +405,8 @@ function getAOStatusMeta(ao, projectRole = 'BO', addedAt = null) {
 }
 
 function fmtGBP(v) {
-  return `£${(parseFloat(v) || 0).toLocaleString('en-GB', {
-    minimumFractionDigits: 0,
-  })}`;
+  const n = parseFloat(v) || 0;
+  return `£${n.toLocaleString('en-GB', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
 
 function getAOColour(ao, projectRole = 'BO', addedAt = null) {
@@ -5896,7 +5895,13 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
                 { label: 'Projected', val: fmtGBP(project.fee), colour: 'var(--text)' },
                 { label: 'Invoiced', val: fmtGBP(project.fee_invoiced), colour: parseFloat(project.fee_invoiced) > 0 ? 'var(--blue)' : 'var(--red)' },
                 { label: 'Paid', val: fmtGBP(project.fee_paid), colour: parseFloat(project.fee_paid) > 0 ? 'var(--green)' : 'var(--text3)' },
-                { label: 'Outstanding', val: fmtGBP((parseFloat(project.fee_invoiced) || 0) - (parseFloat(project.fee_paid) || 0)), colour: 'var(--amber)' },
+                { label: 'Outstanding invoices', val: fmtGBP((parseFloat(project.fee_invoiced) || 0) - (parseFloat(project.fee_paid) || 0)), colour: 'var(--amber)' },
+                (() => {
+                  const left = (parseFloat(project.fee) || 0) - (parseFloat(project.fee_invoiced) || 0);
+                  return left < 0
+                    ? { label: 'Invoiced over projected', val: fmtGBP(-left), colour: 'var(--red)' }
+                    : { label: 'Left to invoice', val: fmtGBP(left), colour: left > 0 ? 'var(--text)' : 'var(--green)' };
+                })(),
               ].map(({ label, val, colour }) => (
                 <div key={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 12.5 }}>
                   <span style={{ color: 'var(--text2)' }}>{label}</span>
