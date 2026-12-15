@@ -274,6 +274,52 @@ function Thumb({ pdfDoc, index, w }) {
   return <div ref={boxRef} style={{ width: w, minHeight: h, background: '#fff', lineHeight: 0 }}><canvas ref={ref} style={{ display: 'block' }} /></div>;
 }
 
+// ── Where should an added document go? (same choices as the notice screen) ──
+const INSERT_OPTIONS = [
+  { value: 'after_last', label: 'After last page' },
+  { value: 'after_current', label: 'After current page' },
+  { value: 'after_first', label: 'After first page' },
+  { value: 'after_number', label: 'After page…' },
+];
+function PositionDialog({ name, currentIdx, total, onConfirm, onCancel }) {
+  const [mode, setMode] = useState('after_last');
+  const [num, setNum] = useState('');
+  const go = () => {
+    let at = total;
+    if (mode === 'after_current') at = currentIdx + 1;
+    else if (mode === 'after_first') at = 1;
+    else if (mode === 'after_number') { const n = Number.parseInt(num, 10); at = Number.isFinite(n) ? Math.max(0, Math.min(total, n)) : total; }
+    onConfirm(at);
+  };
+  return (
+    <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 30, padding: 16 }}>
+      <div style={{ background: '#161820', border: '1px solid #2a2d3a', borderRadius: 12, padding: 24, width: 380, maxWidth: '100%' }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: '#f1f5f9', marginBottom: 4 }}>Add document</div>
+        <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 16, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
+        <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>Insert position</div>
+        {INSERT_OPTIONS.map(o => (
+          <label key={o.value} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#94a3b8', marginBottom: 8, cursor: 'pointer' }}>
+            <input type="radio" name="insertMode" checked={mode === o.value} onChange={() => setMode(o.value)} style={{ accentColor: '#3b82f6' }} />
+            {o.label}{o.value === 'after_current' ? ` (page ${currentIdx + 1})` : ''}
+          </label>
+        ))}
+        {mode === 'after_number' && <input type="number" min={0} max={total} value={num} onChange={e => setNum(e.target.value)} placeholder={`0–${total}`} autoFocus
+          style={{ marginLeft: 24, width: 80, padding: '4px 8px', background: '#1e2130', border: '1px solid #334155', borderRadius: 4, color: '#e2e8f0', fontSize: 13 }} />}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+          <button onClick={onCancel} style={dBtn('ghost')}>Cancel</button>
+          <button onClick={go} style={dBtn('primary')}>Insert</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+const dBtn = (kind, off) => ({
+  padding: '8px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: off ? 'not-allowed' : 'pointer', opacity: off ? 0.5 : 1,
+  border: kind === 'ghost' ? '1px solid #2a2d3a' : 'none',
+  background: kind === 'primary' ? '#3b82f6' : kind === 'danger' ? '#b91c1c' : 'transparent',
+  color: kind === 'ghost' ? '#94a3b8' : '#fff',
+});
+
 // ── The editor ────────────────────────────────────────────────────────────────
 export default function PdfEditor({ project, onClose, onOpenComposer }) {
   const [stage, setStage] = useState('pick');          // pick | edit | saved
@@ -305,7 +351,8 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
     const n = [...z]; n[side] = next; return n;
   });
   const setZoom = (side, v) => setZooms(z => { const n = [...z]; n[side] = v; return n; });
-  const [insertAt, setInsertAt] = useState(null);           // where an added document goes; null = the end
+  const [pendingAdd, setPendingAdd] = useState(null);       // a document picked from the folder, waiting for its position
+  const [mobileOpen, setMobileOpen] = useState(false);      // phone: page list or the page itself
   const [winW, setWinW] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
   useEffect(() => {
     const on = () => setWinW(window.innerWidth);
@@ -337,9 +384,6 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
     })();
   }, []);
 
-  const insertRef = useRef(null);
-  useEffect(() => { insertRef.current = insertAt; }, [insertAt]);
-
   // Keep both panes pointing at pages that still exist
   useEffect(() => {
     if (!pages.length) return;
@@ -349,11 +393,10 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
       const nb = has(b) ? b : (pages[Math.min(1, pages.length - 1)].key);
       return na === a && nb === b ? [a, b] : [na, nb];
     });
-    setInsertAt(v => (v == null ? v : Math.min(v, pages.length)));
   }, [pages]);
   useEffect(() => { if (!canSplit && split) setSplit(false); }, [canSplit, split]);
 
-  const addSource = useCallback(async ({ name, bytes, folderId }) => {
+  const insertDoc = useCallback(async ({ name, bytes, folderId }, position) => {
     const id = uid();
     try {
       const pdfjs = await loadPdfjs();
@@ -362,13 +405,16 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
       setDocs(d => ({ ...d, [id]: doc }));
       setNames(n => ({ ...n, [id]: name }));
       const added = Array.from({ length: doc.numPages }, (_, i) => ({ key: uid(), source: id, index: i }));
-      setPages(p => { const at = insertRef.current == null ? p.length : Math.min(Math.max(insertRef.current, 0), p.length); return [...p.slice(0, at), ...added, ...p.slice(at)]; });
-      if (insertRef.current != null) { insertRef.current += added.length; setInsertAt(insertRef.current); }
-      setViewKeys(v => [v[0] || added[0].key, v[1]]);
+      setPages(p => { const at = Math.min(Math.max(position ?? p.length, 0), p.length); return [...p.slice(0, at), ...added, ...p.slice(at)]; });
+      setViewKeys(v => (activePane === 1 && split ? [v[0], added[0].key] : [added[0].key, v[1]]));
       if (!firstId) { setFirstId(id); setSaveFolderId(folderId); }
-      setStage('edit'); setAdding(false); setError('');
-    } catch (e) { setError(`Could not open that PDF: ${e.message}`); setAdding(false); }
-  }, [firstId]);
+      setStage('edit'); setAdding(false); setPendingAdd(null); setError('');
+    } catch (e) { setError(`Could not open that PDF: ${e.message}`); setAdding(false); setPendingAdd(null); }
+  }, [firstId, activePane, split]);
+  // The first document opens straight away; any later one asks where it should go.
+  const addSource = useCallback((item) => {
+    if (firstId) { setPendingAdd(item); setAdding(false); } else insertDoc(item, 0);
+  }, [firstId, insertDoc]);
 
   const movePage = (i, d) => setPages(p => { const n = [...p]; const j = i + d; if (j < 0 || j >= n.length) return p; [n[i], n[j]] = [n[j], n[i]]; return n; });
   // Remove one or more pages. The pane that was showing a removed page moves on to the page that now sits at the same
@@ -383,12 +429,10 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
       const newIdx = Math.min(left.length - 1, i - pages.slice(0, i).filter(x => gone.has(x.key)).length);
       return left[Math.max(0, newIdx)].key;
     };
-    const at = insertAt == null ? null : insertAt - pages.slice(0, insertAt).filter(x => gone.has(x.key)).length;
     setViewKeys(v => [after(v[0]), after(v[1] || v[0])]);
     setPages(left);
     setMarks(m => m.filter(x => !gone.has(x.pageKey)));
     setSelected(new Set());
-    setInsertAt(at);
     return true;
   };
   const deletePage = (i) => { deleteKeys([pages[i].key]); };
@@ -467,117 +511,127 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
 
   const pageMarks = useCallback((key) => marks.filter(m => m.pageKey === key), [marks]);
 
-  return createPortal((
-    <div style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 'calc(10px + env(safe-area-inset-top, 0px)) 14px 10px', borderBottom: '1px solid var(--border)', background: 'var(--bg2)', flexShrink: 0 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: 14 }}>PDF editor</div>
-          {firstId && <div style={{ fontSize: 11.5, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{names[firstId]} · saves a copy, original untouched</div>}
+  const curSide = split ? activePane : 0;
+  const curKey = viewKeys[curSide];
+  const curIdx = Math.max(0, pages.findIndex(x => x.key === curKey));
+  const allSel = pages.length > 0 && selected.size === pages.length;
+
+  const pageCard = (p, i) => {
+    const sel = selected.has(p.key);
+    const inLeft = viewKeys[0] === p.key; const inRight = split && viewKeys[1] === p.key;
+    const edge = inRight ? '#22c55e' : inLeft ? '#3b82f6' : sel ? '#64748b' : '#2a2d3a';
+    const open = () => { setViewKeys(v => (curSide === 1 ? [v[0], p.key] : [p.key, v[1]])); if (narrow) setMobileOpen(true); };
+    return (
+      <div key={p.key} onClick={open} style={{ position: 'relative', display: 'flex', gap: 9, padding: 8, marginBottom: 8, background: inLeft || inRight ? '#1a2340' : '#191c26', border: `1px solid ${edge}`, borderRadius: 7, cursor: 'pointer', alignItems: narrow ? 'center' : 'flex-start' }}>
+        <input type="checkbox" checked={sel} onClick={e => { e.stopPropagation(); toggleSelect(p.key, e.shiftKey); }} onChange={() => {}} aria-label={`Select page ${i + 1}`}
+          style={{ marginTop: narrow ? 0 : 3, width: narrow ? 20 : 14, height: narrow ? 20 : 14, flexShrink: 0, accentColor: '#3b82f6', cursor: 'pointer' }} />
+        <div style={{ width: 48, flexShrink: 0, borderRadius: 2, overflow: 'hidden', background: '#fff' }}><Thumb pdfDoc={docs[p.source]} index={p.index} w={48} /></div>
+        <div style={{ minWidth: 0, paddingTop: 2, flex: 1 }}>
+          <div style={{ fontSize: 12, color: '#e2e8f0', fontWeight: inLeft || inRight ? 600 : 500 }}>Page {i + 1}{marks.some(m => m.pageKey === p.key) ? ' ✎' : ''}</div>
+          <div title={names[p.source]} style={{ marginTop: 5, fontSize: 10, color: '#64748b', lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{names[p.source]}</div>
         </div>
-        {stage === 'edit' && <button onClick={save} disabled={busy} style={btn(true)}>{busy ? 'Saving…' : 'Save copy'}</button>}
-        <button onClick={tryClose} aria-label="Close" style={{ ...btn(), padding: '9px 13px' }}>✕</button>
+      </div>
+    );
+  };
+
+  const sidebarHead = (
+    <div style={{ padding: 10, borderBottom: '1px solid #2a2d3a' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <span style={{ fontSize: 11, fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{pages.length} pages</span>
+        <button onClick={() => setSelected(allSel ? new Set() : new Set(pages.map(x => x.key)))} disabled={!pages.length} style={{ background: 'transparent', border: 0, color: '#93c5fd', fontSize: 11, cursor: 'pointer' }}>{allSel ? 'Clear all' : 'Select all'}</button>
+      </div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        <button onClick={() => setAdding(true)} style={{ ...dBtn('ghost'), padding: '6px 8px', flex: 1, fontSize: 11 }}>+ Attach PDF</button>
+        <button onClick={() => { if (selected.size && window.confirm(`Delete ${selected.size} selected page${selected.size === 1 ? '' : 's'} from the PDF?`)) deleteKeys([...selected]); }} disabled={!selected.size}
+          style={{ ...dBtn('danger', !selected.size), padding: '6px 8px', flex: 1, fontSize: 11 }}>Delete {selected.size || ''}</button>
+      </div>
+    </div>
+  );
+
+  const paneView = (side) => {
+    const key = viewKeys[side];
+    const i = pages.findIndex(x => x.key === key);
+    const p = pages[i];
+    if (!p) return null;
+    const go = (j) => setViewKeys(v => (side ? [v[0], pages[j].key] : [pages[j].key, v[1]]));
+    return (
+      <div key={side} onPointerDown={() => setActivePane(side)} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, outline: split && activePane === side ? `2px solid ${side ? '#22c55e' : '#3b82f6'}` : 'none', outlineOffset: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#1f2937', fontSize: 12, padding: '0 0 6px', flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 600, marginRight: 4 }}>Page {i + 1} of {pages.length}</span>
+          <button onClick={() => go(i - 1)} disabled={i === 0} aria-label="Previous page" style={miniBtn}>◀</button>
+          <button onClick={() => go(i + 1)} disabled={i === pages.length - 1} aria-label="Next page" style={miniBtn}>▶</button>
+          <span style={{ width: 8 }} />
+          <button onClick={() => stepZoom(side, -1)} disabled={zooms[side] <= ZSTEPS[0]} aria-label="Zoom out" style={{ ...miniBtn, minWidth: 30, fontSize: 15 }}>−</button>
+          <span style={{ minWidth: 38, textAlign: 'center' }}>{Math.round(zooms[side] * 100)}%</span>
+          <button onClick={() => stepZoom(side, 1)} disabled={zooms[side] >= ZSTEPS[ZSTEPS.length - 1]} aria-label="Zoom in" style={{ ...miniBtn, minWidth: 30, fontSize: 15 }}>+</button>
+          <button onClick={() => setZoom(side, 1)} style={miniBtn}>Fit width</button>
+          <button onClick={() => setZoom(side, 2)} style={miniBtn}>200%</button>
+        </div>
+        <div onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); stepZoom(side, e.deltaY < 0 ? 1 : -1); } }} style={{ flex: 1, overflow: 'auto', paddingBottom: 90, touchAction: 'pan-x pan-y pinch-zoom' }}>
+          <PageView key={`${p.key}-${split ? 's' : 'o'}-${narrow ? 'n' : 'w'}`} zoom={zooms[side]} pdfDoc={docs[p.source]} index={p.index} tool={tool} marks={pageMarks(p.key)} sigSrc={sig.src} sigAspect={sig.aspect} sigBaseline={sig.baseline}
+            onDrawSignature={(line) => drawSignature(p.key, line)} onTapText={(at) => { setTextAt({ pageKey: p.key, ...at }); setTextValue(''); }}
+            onRemoveMark={(id) => setMarks(m => m.filter(x => x.id !== id))} />
+        </div>
+      </div>
+    );
+  };
+
+  return createPortal((
+    <div style={{ position: 'fixed', inset: 0, zIndex: 3000, background: '#0f1117', display: 'flex', flexDirection: 'column', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      '--bg': '#0f1117', '--bg2': '#161820', '--bg3': '#191c26', '--text': '#f1f5f9', '--text2': '#94a3b8', '--text3': '#64748b', '--border': '#2a2d3a', '--blue': '#3b82f6', '--blue-bg': '#1a2340', color: '#f1f5f9' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 'env(safe-area-inset-top, 0px) 20px 0', minHeight: 52, background: '#161820', borderBottom: '1px solid #2a2d3a', flexShrink: 0, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, overflow: 'hidden' }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: '#f1f5f9', whiteSpace: 'nowrap' }}>PDF editor</span>
+          {firstId && <span style={{ fontSize: 12, color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{names[firstId]} · saves a copy, original untouched</span>}
+        </div>
+        <button onClick={tryClose} disabled={busy} style={dBtn('ghost', busy)}>Close</button>
       </div>
 
-      {error && <div style={{ background: '#fef2f2', color: '#b91c1c', padding: '8px 14px', fontSize: 13 }}>{error}</div>}
+      {error && <div style={{ background: '#451a1a', color: '#fecaca', padding: '8px 14px', fontSize: 13 }}>{error}</div>}
 
       {stage === 'pick' && <Picker project={project} title="Open a document" onPick={addSource} onCancel={onClose} />}
 
       {stage === 'edit' && (
         <>
-          <div style={{ display: 'flex', gap: 8, padding: '8px 14px', borderBottom: '1px solid var(--border)', overflowX: 'auto', flexShrink: 0 }}>
-            <button onClick={() => chooseTool('sign')} style={{ ...btn(tool === 'sign'), whiteSpace: 'nowrap' }}>✍ Signature</button>
-            <button onClick={() => chooseTool('text')} style={{ ...btn(tool === 'text'), whiteSpace: 'nowrap' }}>T Text / date</button>
-            <button onClick={() => setAdding(true)} style={{ ...btn(), whiteSpace: 'nowrap' }}>＋ Add document</button>
-            {canSplit && <button onClick={() => setSplit(v => !v)} style={{ ...btn(split), whiteSpace: 'nowrap' }}>{split ? '▣ Split on' : '▥ Split'}</button>}
-            {sig.src && <button onClick={() => setAskBaseline(true)} style={{ ...btn(), whiteSpace: 'nowrap' }}>Signature line</button>}
+          <div style={{ display: 'flex', gap: 8, padding: '8px 14px', borderBottom: '1px solid #2a2d3a', overflowX: 'auto', flexShrink: 0, background: '#13151e' }}>
+            <button onClick={() => chooseTool('sign')} style={{ ...dBtn(tool === 'sign' ? 'primary' : 'ghost'), whiteSpace: 'nowrap' }}>✍ Signature</button>
+            <button onClick={() => chooseTool('text')} style={{ ...dBtn(tool === 'text' ? 'primary' : 'ghost'), whiteSpace: 'nowrap' }}>T Text / date</button>
+            {sig.src && <button onClick={() => setAskBaseline(true)} style={{ ...dBtn('ghost'), whiteSpace: 'nowrap' }}>Signature line</button>}
+            {canSplit && <button onClick={() => setSplit(v => !v)} style={{ ...dBtn(split ? 'primary' : 'ghost'), whiteSpace: 'nowrap' }}>{split ? '▣ Split on' : '▥ Split'}</button>}
           </div>
-          {selected.size > 0 && (
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 14px', background: '#fef2f2', borderBottom: '1px solid var(--border)', fontSize: 12.5, flexShrink: 0 }}>
-              <span style={{ fontWeight: 600 }}>{selected.size} selected</span>
-              <span style={{ color: 'var(--text3)' }}>Shift-click a box to pick a range.</span>
-              <div style={{ flex: 1 }} />
-              <button onClick={() => setSelected(new Set(pages.map(x => x.key)))} style={miniBtnLight}>All</button>
-              <button onClick={() => setSelected(new Set())} style={miniBtnLight}>None</button>
-              <button disabled={!selected.size} onClick={() => { if (window.confirm(`Remove ${selected.size} page${selected.size === 1 ? '' : 's'} from this PDF? The original files are not changed.`)) deleteKeys([...selected]); }}
-                style={{ ...miniBtn, background: '#b91c1c', opacity: selected.size ? 1 : 0.5 }}>Remove selected</button>
+          {tool === 'sign' && <div style={{ padding: '6px 14px', fontSize: 12.5, background: '#1a2340', color: '#93c5fd' }}>Draw a line where the signature should sit. Drag along the line; it is placed on it. Tap ✕ on a signature to remove it.</div>}
+          {tool === 'text' && <div style={{ padding: '6px 14px', fontSize: 12.5, background: '#1a2340', color: '#93c5fd' }}>Tap where the text should start.</div>}
+
+          {narrow ? (
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              {!mobileOpen ? (
+                <>
+                  {sidebarHead}
+                  <div style={{ flex: 1, overflowY: 'auto', padding: 10, paddingBottom: 90 }}>{pages.map(pageCard)}</div>
+                </>
+              ) : (
+                <>
+                  <div style={{ padding: '8px 14px', borderBottom: '1px solid #2a2d3a', flexShrink: 0 }}><button onClick={() => setMobileOpen(false)} style={dBtn('ghost')}>← Pages</button></div>
+                  <div style={{ flex: 1, background: '#d1d5db', padding: 6, display: 'flex', minHeight: 0 }}>{paneView(0)}</div>
+                </>
+              )}
+            </div>
+          ) : (
+            <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+              <aside style={{ width: 230, background: '#13151e', borderRight: '1px solid #2a2d3a', display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
+                {sidebarHead}
+                <div style={{ flex: 1, overflowY: 'auto', padding: 10 }}>{pages.map(pageCard)}</div>
+              </aside>
+              <main style={{ flex: 1, minWidth: 0, background: '#d1d5db', display: 'flex', gap: 12, padding: 12, overflow: 'hidden' }}>
+                {(split ? [0, 1] : [0]).map(paneView)}
+              </main>
             </div>
           )}
-          {tool === 'sign' && <div style={{ padding: '6px 14px', fontSize: 12.5, background: 'var(--blue-bg, #eff6ff)', color: 'var(--blue)' }}>Draw a line with your finger where the signature should sit. Drag along the line; it is placed on it. Tap ✕ on a signature to remove it.</div>}
-          {tool === 'text' && <div style={{ padding: '6px 14px', fontSize: 12.5, background: 'var(--blue-bg, #eff6ff)', color: 'var(--blue)' }}>Tap where the text should start.</div>}
-          <div style={{ flex: 1, display: 'flex', flexDirection: narrow ? 'column' : 'row', minHeight: 0, background: '#475569' }}>
-            <div aria-label="Pages" style={narrow
-              ? { display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: 2, overflowX: 'auto', padding: '6px 8px', background: 'var(--bg2)', borderBottom: '1px solid var(--border)', flexShrink: 0 }
-              : { width: 118, overflowY: 'auto', padding: '8px 10px 80px', background: 'var(--bg2)', borderRight: '1px solid var(--border)', flexShrink: 0 }}>
-              {[...pages, null].map((p, i) => {
-                const gapOn = (insertAt == null ? pages.length : insertAt) === i;
-                const gap = (
-                  <button key={`gap${i}`} onClick={() => setInsertAt(i)} title={gapOn ? 'New documents go here' : 'Put new documents here'}
-                    style={narrow
-                      ? { flexShrink: 0, width: gapOn ? 14 : 8, alignSelf: 'stretch', minHeight: 56, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, display: 'flex', justifyContent: 'center' }
-                      : { display: 'flex', alignItems: 'center', gap: 4, width: '100%', height: gapOn ? 20 : 12, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, color: '#ea580c', fontSize: 10, fontWeight: 700 }}>
-                    {narrow
-                      ? <span style={{ width: gapOn ? 3 : 1, height: '100%', background: gapOn ? '#ea580c' : 'var(--border)', borderRadius: 2 }} />
-                      : <><span style={{ flex: 1, height: gapOn ? 3 : 1, background: gapOn ? '#ea580c' : 'var(--border)', borderRadius: 2 }} />{gapOn && <span>add here</span>}<span style={{ flex: 1, height: gapOn ? 3 : 1, background: gapOn ? '#ea580c' : 'var(--border)', borderRadius: 2 }} /></>}
-                  </button>
-                );
-                if (!p) return gap;
-                const inLeft = viewKeys[0] === p.key; const inRight = split && viewKeys[1] === p.key;
-                const border = selected.has(p.key) ? '#dc2626' : inRight ? '#16a34a' : inLeft ? '#2563eb' : 'var(--border)';
-                const hasMarks = marks.some(m => m.pageKey === p.key);
-                return [gap, (
-                  <button key={p.key} onClick={() => { setViewKeys(v => (activePane === 1 && split ? [v[0], p.key] : [p.key, v[1]])); }} aria-label={`Show page ${i + 1}`}
-                    style={{ display: 'block', position: 'relative', flexShrink: 0, padding: 0, border: `2px solid ${border}`, borderRadius: 4, background: '#fff', cursor: 'pointer', overflow: 'hidden', lineHeight: 0 }}>
-                    <Thumb pdfDoc={docs[p.source]} index={p.index} w={narrow ? 52 : 86} />
-                    <span style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: 'rgba(15,23,42,0.78)', color: '#fff', fontSize: 10, lineHeight: '14px', textAlign: 'center' }}>{i + 1}{hasMarks ? ' ✎' : ''}</span>
-                    <span role="checkbox" aria-checked={selected.has(p.key)} aria-label={`Select page ${i + 1}`} tabIndex={0}
-                      onClick={(e) => { e.stopPropagation(); toggleSelect(p.key, e.shiftKey); }}
-                      onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); toggleSelect(p.key, e.shiftKey); } }}
-                      style={{ position: 'absolute', top: 3, left: 3, width: 20, height: 20, borderRadius: 4, border: '2px solid #fff', background: selected.has(p.key) ? '#dc2626' : 'rgba(15,23,42,0.5)', color: '#fff', fontSize: 13, lineHeight: '16px', textAlign: 'center', cursor: 'pointer', boxShadow: '0 0 0 1px rgba(15,23,42,0.4)' }}>{selected.has(p.key) ? '✓' : ''}</span>
-                  </button>
-                )];
-              })}
-            </div>
-            <div style={{ flex: 1, minWidth: 0, display: 'flex', gap: 10, padding: narrow ? 6 : 12, minHeight: 0 }}>
-              {(split ? [0, 1] : [0]).map(side => {
-                const key = viewKeys[side];
-                const i = pages.findIndex(x => x.key === key);
-                const p = pages[i];
-                if (!p) return null;
-                return (
-                  <div key={side} onPointerDown={() => setActivePane(side)} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, outline: split && activePane === side ? `2px solid ${side ? '#16a34a' : '#2563eb'}` : 'none', outlineOffset: 2, borderRadius: 2 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#e2e8f0', fontSize: 12, padding: '0 0 6px', flexWrap: 'wrap' }}>
-                      <span style={{ flex: 1, minWidth: 80, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Page {i + 1} of {pages.length}{p.source !== firstId ? ` · ${names[p.source]}` : ''}</span>
-                      <button onClick={() => setViewKeys(v => { const j = Math.max(0, i - 1); return side ? [v[0], pages[j].key] : [pages[j].key, v[1]]; })} disabled={i === 0} aria-label="Previous page" style={miniBtn}>◀</button>
-                      <button onClick={() => setViewKeys(v => { const j = Math.min(pages.length - 1, i + 1); return side ? [v[0], pages[j].key] : [pages[j].key, v[1]]; })} disabled={i === pages.length - 1} aria-label="Next page" style={miniBtn}>▶</button>
-                      <button onClick={() => movePage(i, -1)} disabled={i === 0} title="Move this page earlier" style={miniBtn}>▲</button>
-                      <button onClick={() => movePage(i, 1)} disabled={i === pages.length - 1} title="Move this page later" style={miniBtn}>▼</button>
-                      <button onClick={() => deletePage(i)} style={{ ...miniBtn, background: '#7f1d1d' }}>Remove</button>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#e2e8f0', fontSize: 12, paddingBottom: 6 }}>
-                      <button onClick={() => stepZoom(side, -1)} disabled={zooms[side] <= ZSTEPS[0]} aria-label="Zoom out" style={{ ...miniBtn, minWidth: 34, fontSize: 16 }}>−</button>
-                      <span style={{ minWidth: 42, textAlign: 'center' }}>{Math.round(zooms[side] * 100)}%</span>
-                      <button onClick={() => stepZoom(side, 1)} disabled={zooms[side] >= ZSTEPS[ZSTEPS.length - 1]} aria-label="Zoom in" style={{ ...miniBtn, minWidth: 34, fontSize: 16 }}>+</button>
-                      <button onClick={() => setZoom(side, 1)} style={miniBtn}>Fit width</button>
-                      <button onClick={() => setZoom(side, 2)} style={miniBtn}>200%</button>
-                    </div>
-                    <div onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); stepZoom(side, e.deltaY < 0 ? 1 : -1); } }} style={{ flex: 1, overflow: 'auto', paddingBottom: 60, touchAction: 'pan-x pan-y pinch-zoom' }}>
-                      <PageView key={`${p.key}-${split ? 's' : 'o'}-${winW < 700 ? 'n' : 'w'}`} zoom={zooms[side]} pdfDoc={docs[p.source]} index={p.index} tool={tool} marks={pageMarks(p.key)} sigSrc={sig.src} sigAspect={sig.aspect} sigBaseline={sig.baseline}
-                        onDrawSignature={(line) => drawSignature(p.key, line)} onTapText={(at) => { setTextAt({ pageKey: p.key, ...at }); setTextValue(''); }}
-                        onRemoveMark={(id) => setMarks(m => m.filter(x => x.id !== id))} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </>
-      )}
 
-      {stage === 'edit' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px calc(10px + env(safe-area-inset-bottom, 0px))', borderTop: '1px solid var(--border)', background: 'var(--bg2)', flexShrink: 0 }}>
-          <span style={{ flex: 1, fontSize: 12.5, color: 'var(--text2)' }}>{pages.length} page{pages.length === 1 ? '' : 's'}{marks.length ? ` · ${marks.length} added` : ''}</span>
-          <button onClick={save} disabled={busy} style={btn(true)}>{busy ? 'Saving…' : 'Save copy'}</button>
-        </div>
+          <button onClick={save} disabled={busy} style={{ ...dBtn('primary', busy), position: 'fixed', right: 24, bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', zIndex: 750, padding: '11px 22px', fontSize: 14, boxShadow: '0 10px 30px rgba(15,23,42,0.35)' }}>
+            {busy ? 'Saving…' : 'Save copy →'}
+          </button>
+        </>
       )}
 
       {stage === 'saved' && result && (
@@ -594,15 +648,16 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
         </div>
       )}
 
-      {(stage === 'pick' || adding) && stage !== 'pick' && (
-        <div style={{ position: 'absolute', inset: 0, background: 'var(--bg)', zIndex: 15, display: 'flex', flexDirection: 'column' }}>
-          <Picker project={project} title="Add a document at the orange mark" onPick={addSource} onCancel={() => setAdding(false)} />
+      {adding && stage !== 'pick' && (
+        <div style={{ position: 'absolute', inset: 0, background: '#0f1117', zIndex: 15, display: 'flex', flexDirection: 'column' }}>
+          <Picker project={project} title="Add a document" onPick={addSource} onCancel={() => setAdding(false)} />
         </div>
       )}
+      {pendingAdd && <PositionDialog name={pendingAdd.name} currentIdx={curIdx} total={pages.length} onConfirm={(at) => insertDoc(pendingAdd, at)} onCancel={() => setPendingAdd(null)} />}
       {askBaseline && sig.src && <BaselineDialog src={sig.src} initial={sig.baseline} onSave={saveBaseline} onCancel={() => setAskBaseline(false)} />}
       {textAt && (
         <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div style={{ background: 'var(--bg)', borderRadius: 14, padding: 18, width: '100%', maxWidth: 400 }}>
+          <div style={{ background: '#161820', border: '1px solid #2a2d3a', borderRadius: 14, padding: 18, width: '100%', maxWidth: 400 }}>
             <div style={{ fontWeight: 700, marginBottom: 8 }}>Add text</div>
             <input autoFocus value={textValue} onChange={e => setTextValue(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') confirmText(); }} placeholder="Type here"
               style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', fontSize: 16, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg2)', color: 'var(--text)' }} />
@@ -618,5 +673,4 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
     </div>
   ), document.body);
 }
-const miniBtnLight = { padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 12, cursor: 'pointer' };
 const miniBtn = { padding: '5px 10px', borderRadius: 8, border: 'none', background: '#334155', color: '#e2e8f0', fontSize: 12, cursor: 'pointer' };
