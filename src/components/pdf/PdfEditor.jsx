@@ -161,7 +161,7 @@ function BaselineDialog({ src, initial, onSave, onCancel }) {
 }
 
 // ── One page: picture of it plus a layer you draw on ──────────────────────────
-function PageView({ pdfDoc, index, tool, marks, sigSrc, sigAspect, sigBaseline, onDrawSignature, onTapText, onRemoveMark }) {
+function PageView({ zoom = 1, pdfDoc, index, tool, marks, sigSrc, sigAspect, sigBaseline, onDrawSignature, onTapText, onRemoveMark }) {
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
   const [dims, setDims] = useState({ w: 0, h: 0, wPt: 1, hPt: 1 });
@@ -172,20 +172,23 @@ function PageView({ pdfDoc, index, tool, marks, sigSrc, sigAspect, sigBaseline, 
     (async () => {
       try {
         const page = await pdfDoc.getPage(index + 1);
-        const cssW = Math.min(wrapRef.current?.parentElement?.clientWidth || 600, 900);
+        const cssW = Math.min(wrapRef.current?.parentElement?.clientWidth || 600, 1100) * zoom;
         const base = page.getViewport({ scale: 1 });
         const scale = cssW / base.width;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        let dpr = Math.min(window.devicePixelRatio || 1, 2);
+        // A very large canvas fails on phones and tablets, so draw it a little less sharp rather than not at all
+        const px = (cssW * dpr) * (base.height * scale * dpr);
+        if (px > 16e6) dpr = Math.max(0.5, dpr * Math.sqrt(16e6 / px));
         const vp = page.getViewport({ scale: scale * dpr });
         const c = canvasRef.current; if (!c || cancelled) return;
-        c.width = vp.width; c.height = vp.height; c.style.width = `${cssW}px`; c.style.height = `${vp.height / dpr}px`;
-        setDims({ w: cssW, h: vp.height / dpr, wPt: base.width, hPt: base.height });
+        c.width = vp.width; c.height = vp.height; c.style.width = `${cssW}px`; c.style.height = `${base.height * scale}px`;
+        setDims({ w: cssW, h: base.height * scale, wPt: base.width, hPt: base.height });
         task = page.render({ canvasContext: c.getContext('2d'), viewport: vp });
         await task.promise;
       } catch { /* render cancelled */ }
     })();
     return () => { cancelled = true; try { task?.cancel(); } catch { /* ignore */ } };
-  }, [pdfDoc, index]);
+  }, [pdfDoc, index, zoom]);
 
   const pos = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -291,6 +294,14 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
   const [split, setSplit] = useState(false);
   const [viewKeys, setViewKeys] = useState([null, null]);   // page key shown in the left / right pane
   const [activePane, setActivePane] = useState(0);
+  const [zooms, setZooms] = useState([1, 1]);                // zoom of the left / right pane, each on its own
+  const ZSTEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
+  const stepZoom = (side, dir) => setZooms(z => {
+    const cur = z[side]; const i = ZSTEPS.findIndex(x => x >= cur - 0.001);
+    const next = ZSTEPS[Math.min(ZSTEPS.length - 1, Math.max(0, (dir > 0 ? (ZSTEPS[i] > cur + 0.001 ? i : i + 1) : i - 1)))];
+    const n = [...z]; n[side] = next; return n;
+  });
+  const setZoom = (side, v) => setZooms(z => { const n = [...z]; n[side] = v; return n; });
   const [insertAt, setInsertAt] = useState(null);           // where an added document goes; null = the end
   const [winW, setWinW] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
   useEffect(() => {
@@ -497,8 +508,15 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
                       <button onClick={() => movePage(i, 1)} disabled={i === pages.length - 1} title="Move this page later" style={miniBtn}>▼</button>
                       <button onClick={() => deletePage(i)} style={{ ...miniBtn, background: '#7f1d1d' }}>Remove</button>
                     </div>
-                    <div style={{ flex: 1, overflow: 'auto', paddingBottom: 60 }}>
-                      <PageView key={`${p.key}-${split ? 's' : 'o'}-${winW < 700 ? 'n' : 'w'}`} pdfDoc={docs[p.source]} index={p.index} tool={tool} marks={pageMarks(p.key)} sigSrc={sig.src} sigAspect={sig.aspect} sigBaseline={sig.baseline}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#e2e8f0', fontSize: 12, paddingBottom: 6 }}>
+                      <button onClick={() => stepZoom(side, -1)} disabled={zooms[side] <= ZSTEPS[0]} aria-label="Zoom out" style={{ ...miniBtn, minWidth: 34, fontSize: 16 }}>−</button>
+                      <span style={{ minWidth: 42, textAlign: 'center' }}>{Math.round(zooms[side] * 100)}%</span>
+                      <button onClick={() => stepZoom(side, 1)} disabled={zooms[side] >= ZSTEPS[ZSTEPS.length - 1]} aria-label="Zoom in" style={{ ...miniBtn, minWidth: 34, fontSize: 16 }}>+</button>
+                      <button onClick={() => setZoom(side, 1)} style={miniBtn}>Fit width</button>
+                      <button onClick={() => setZoom(side, 2)} style={miniBtn}>200%</button>
+                    </div>
+                    <div onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); stepZoom(side, e.deltaY < 0 ? 1 : -1); } }} style={{ flex: 1, overflow: 'auto', paddingBottom: 60, touchAction: 'pan-x pan-y pinch-zoom' }}>
+                      <PageView key={`${p.key}-${split ? 's' : 'o'}-${winW < 700 ? 'n' : 'w'}`} zoom={zooms[side]} pdfDoc={docs[p.source]} index={p.index} tool={tool} marks={pageMarks(p.key)} sigSrc={sig.src} sigAspect={sig.aspect} sigBaseline={sig.baseline}
                         onDrawSignature={(line) => drawSignature(p.key, line)} onTapText={(at) => { setTextAt({ pageKey: p.key, ...at }); setTextValue(''); }}
                         onRemoveMark={(id) => setMarks(m => m.filter(x => x.id !== id))} />
                     </div>
