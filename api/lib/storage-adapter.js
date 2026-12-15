@@ -53,6 +53,19 @@ async function oneDriveAdapter(ctx) {
       }
       return { id: item?.id, name: item?.name || name, webUrl: item?.webUrl || null };
     },
+    // A big file sent in pieces: start, then one call per piece (see api/lib/upload-session.js)
+    async beginUpload(folderId, name) {
+      const s = await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(folderId)}:/${encodeURIComponent(name)}:/createUploadSession`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'rename', name } }) });
+      const session = await s.json().catch(() => ({}));
+      if (!s.ok || !session.uploadUrl) throw new Error(session?.error?.message || `Could not start upload (${s.status})`);
+      return session.uploadUrl;
+    },
+    async uploadPiece(url, range, buffer) {
+      const r = await fetch(url, { method: 'PUT', headers: { 'Content-Length': String(buffer.length), 'Content-Range': range.header }, body: buffer });
+      if (r.status === 200 || r.status === 201) { const d = await r.json().catch(() => ({})); return { done: true, item: { id: d.id, name: d.name, webUrl: d.webUrl || null } }; }
+      if (r.status === 202) return { done: false };
+      throw new Error(`Upload piece failed (${r.status})`);
+    },
     async download(itemId) {
       const m = await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(itemId)}`, { headers: auth });
       if (!m.ok) throw new Error(`Could not read file details (${m.status})`);
@@ -87,6 +100,23 @@ async function googleDriveAdapter(ctx) {
     async upload(folderId, name, buffer, mime) {
       const u = await driveUploadFile(token, { parentFolderId: folderId, filename: name, buffer, mimeType: mime });
       return { id: u.id, name: u.name || name, webUrl: u.webViewLink || null };
+    },
+    async beginUpload(folderId, name, size, mime) {
+      const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,webViewLink,name', {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime || 'application/octet-stream', 'X-Upload-Content-Length': String(size) },
+        body: JSON.stringify({ name, parents: [folderId] }),
+      });
+      if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e?.error?.message || `Could not start upload (${r.status})`); }
+      const loc = r.headers.get('location');
+      if (!loc) throw new Error('Google Drive did not return an upload address');
+      return loc;
+    },
+    async uploadPiece(url, range, buffer) {
+      const r = await fetch(url, { method: 'PUT', headers: { 'Content-Length': String(buffer.length), 'Content-Range': range.header }, body: buffer });
+      if (r.status === 200 || r.status === 201) { const d = await r.json().catch(() => ({})); return { done: true, item: { id: d.id, name: d.name, webUrl: d.webViewLink || null } }; }
+      if (r.status === 308) return { done: false };
+      throw new Error(`Upload piece failed (${r.status})`);
     },
     async download(itemId) {
       const mr = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(itemId)}?fields=name,mimeType,size`, { headers: auth });

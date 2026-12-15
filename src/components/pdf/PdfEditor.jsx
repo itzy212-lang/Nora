@@ -47,12 +47,28 @@ async function downloadPdf(item) {
   return bytes;
 }
 
+// Save a file of any size: small ones in one go, bigger ones in pieces (api/storage-upload.js)
+async function saveToFolder(me, folderId, name, bytes, b64) {
+  if (bytes.length <= MAX_UPLOAD_BYTES) { await uploadDocument(me.uuid, me.email, folderId, name, b64, 'application/pdf'); return { name }; }
+  const start = await api('/api/storage-upload', { action: 'begin', user_id: me.email, user_uuid: me.uuid, folder_id: folderId, name, size: bytes.length, mime: 'application/pdf' });
+  const piece = start.pieceBytes || 2621440;
+  let item = null;
+  for (let at = 0; at < bytes.length; at += piece) {
+    const part = bytes.subarray(at, Math.min(at + piece, bytes.length));
+    const out = await api('/api/storage-upload', { action: 'piece', user_id: me.email, user_uuid: me.uuid, session: start.session, offset: at, total: bytes.length, base64: bytesToBase64(part) });
+    if (out.done) item = out.item;
+  }
+  if (!item) throw new Error('The upload did not finish');
+  return { name: item.name || name };
+}
+
 // ── Picking a document from the project's folder ──────────────────────────────
 function Picker({ project, title, onPick, onCancel }) {
   const [stack, setStack] = useState([]);       // [{id,name}]
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(true);
   const [err, setErr] = useState('');
+  const [progress, setProgress] = useState('');
   const [rootId, setRootId] = useState(null);
   const fileRef = useRef(null);
 
@@ -81,21 +97,33 @@ function Picker({ project, title, onPick, onCancel }) {
     return () => { live = false; };
   }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const choose = async (item) => {
+  const [picked, setPicked] = useState([]);          // ids ticked in this folder, in the order ticked
+  useEffect(() => { setPicked([]); }, [current?.id]);
+  const pdfs = items.filter(isPdfItem);
+  const togglePick = (id) => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
+  const chooseMany = async () => {
     setBusy(true); setErr('');
-    try { onPick({ name: item.name.replace(/(\.pdf)?$/i, '.pdf'), bytes: await downloadPdf(item), folderId: current.id }); }
-    catch (e) { setErr(e.message); setBusy(false); }
+    try {
+      const out = [];
+      for (let n = 0; n < picked.length; n++) {
+        const item = items.find(i => i.id === picked[n]);
+        setProgress(`Loading ${n + 1} of ${picked.length}…`);
+        out.push({ name: item.name.replace(/(\.pdf)?$/i, '.pdf'), bytes: await downloadPdf(item), folderId: current.id });
+      }
+      setProgress('');
+      onPick(out);
+    } catch (e) { setErr(e.message); setBusy(false); setProgress(''); }
   };
   const fromDevice = async (e) => {
-    const f = e.target.files?.[0]; e.target.value = '';
-    if (!f) return;
-    onPick({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), folderId: rootId });
+    const files = [...(e.target.files || [])]; e.target.value = '';
+    if (!files.length) return;
+    onPick(await Promise.all(files.map(async f => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), folderId: rootId }))));
   };
 
   return (
     <div style={{ padding: 16, overflowY: 'auto', flex: 1 }}>
       <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>{title}</div>
-      <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 12 }}>Pick a PDF from this project's folder. Your original is never changed.</div>
+      <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 12 }}>Tick one or more PDFs from this project's folder (they go in the order you tick them). Your originals are never changed.</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10, fontSize: 12.5 }}>
         {stack.map((s, i) => (
           <button key={s.id} onClick={() => setStack(stack.slice(0, i + 1))} style={{ background: 'none', border: 'none', color: i === stack.length - 1 ? 'var(--text)' : 'var(--blue)', cursor: 'pointer', padding: 0, fontWeight: i === stack.length - 1 ? 700 : 500 }}>
@@ -103,14 +131,20 @@ function Picker({ project, title, onPick, onCancel }) {
           </button>
         ))}
       </div>
-      {busy && <div style={{ color: 'var(--text3)', fontSize: 13, padding: '12px 0' }}>Loading…</div>}
+      {busy && <div style={{ color: 'var(--text3)', fontSize: 13, padding: '12px 0' }}>{progress || 'Loading…'}</div>}
       {err && <div style={{ color: '#dc2626', fontSize: 13, padding: '8px 0' }}>{err}</div>}
+      {!busy && pdfs.length > 1 && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+          <button onClick={() => setPicked(picked.length === pdfs.length ? [] : pdfs.map(i => i.id))} style={{ background: 'transparent', border: 0, color: 'var(--blue)', fontSize: 12, cursor: 'pointer' }}>{picked.length === pdfs.length ? 'Clear all' : 'Select all PDFs'}</button>
+        </div>
+      )}
       {!busy && items.map(it => {
         const ok = it.folder || isPdfItem(it);
+        const n = picked.indexOf(it.id);
         return (
-          <button key={it.id} disabled={!ok} onClick={() => (it.folder ? setStack([...stack, { id: it.id, name: it.name }]) : choose(it))}
-            style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 10, textAlign: 'left', padding: '11px 12px', marginBottom: 6, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg2)', color: ok ? 'var(--text)' : 'var(--text3)', opacity: ok ? 1 : 0.5, cursor: ok ? 'pointer' : 'default', fontSize: 13.5 }}>
-            <span>{it.folder ? '📁' : '📄'}</span>
+          <button key={it.id} disabled={!ok} onClick={() => (it.folder ? setStack([...stack, { id: it.id, name: it.name }]) : togglePick(it.id))}
+            style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 10, textAlign: 'left', padding: '11px 12px', marginBottom: 6, borderRadius: 10, border: `1px solid ${n >= 0 ? 'var(--blue)' : 'var(--border)'}`, background: n >= 0 ? 'var(--blue-bg)' : 'var(--bg2)', color: ok ? 'var(--text)' : 'var(--text3)', opacity: ok ? 1 : 0.5, cursor: ok ? 'pointer' : 'default', fontSize: 13.5 }}>
+            {it.folder ? <span>📁</span> : ok ? <span aria-hidden="true" style={{ width: 20, height: 20, flexShrink: 0, borderRadius: 4, border: `2px solid ${n >= 0 ? 'var(--blue)' : 'var(--text3)'}`, background: n >= 0 ? 'var(--blue)' : 'transparent', color: '#fff', fontSize: 11, lineHeight: '16px', textAlign: 'center', fontWeight: 700 }}>{n >= 0 ? n + 1 : ''}</span> : <span>📄</span>}
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
             {!ok && <span style={{ fontSize: 11 }}>PDF only</span>}
           </button>
@@ -118,7 +152,8 @@ function Picker({ project, title, onPick, onCancel }) {
       })}
       {!busy && !err && items.length === 0 && <div style={{ color: 'var(--text3)', fontSize: 13 }}>This folder is empty.</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-        <input ref={fileRef} type="file" accept="application/pdf" style={{ display: 'none' }} onChange={fromDevice} />
+        <input ref={fileRef} type="file" accept="application/pdf" multiple style={{ display: 'none' }} onChange={fromDevice} />
+        {picked.length > 0 && <button onClick={chooseMany} disabled={busy} style={btn(true)}>Add {picked.length} selected</button>}
         <button onClick={() => fileRef.current?.click()} style={btn()}>From this device</button>
         <button onClick={onCancel} style={btn()}>Cancel</button>
       </div>
@@ -396,6 +431,7 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
   }, [pages]);
   useEffect(() => { if (!canSplit && split) setSplit(false); }, [canSplit, split]);
 
+  const firstRef = useRef(null);
   const insertDoc = useCallback(async ({ name, bytes, folderId }, position) => {
     const id = uid();
     try {
@@ -407,14 +443,22 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
       const added = Array.from({ length: doc.numPages }, (_, i) => ({ key: uid(), source: id, index: i }));
       setPages(p => { const at = Math.min(Math.max(position ?? p.length, 0), p.length); return [...p.slice(0, at), ...added, ...p.slice(at)]; });
       setViewKeys(v => (activePane === 1 && split ? [v[0], added[0].key] : [added[0].key, v[1]]));
-      if (!firstId) { setFirstId(id); setSaveFolderId(folderId); }
+      if (!firstRef.current) { firstRef.current = id; setFirstId(id); setSaveFolderId(folderId); }
       setStage('edit'); setAdding(false); setPendingAdd(null); setError('');
-    } catch (e) { setError(`Could not open that PDF: ${e.message}`); setAdding(false); setPendingAdd(null); }
-  }, [firstId, activePane, split]);
+      return added.length;
+    } catch (e) { setError(`Could not open ${name}: ${e.message}`); setAdding(false); setPendingAdd(null); return 0; }
+  }, [activePane, split]);
+  // Several documents go in one after another from the chosen place, in the order they were ticked
+  const insertMany = useCallback(async (items, position) => {
+    let at = position;
+    for (const it of items) { const n = await insertDoc(it, at); if (at != null) at += n; }
+  }, [insertDoc]);
   // The first document opens straight away; any later one asks where it should go.
-  const addSource = useCallback((item) => {
-    if (firstId) { setPendingAdd(item); setAdding(false); } else insertDoc(item, 0);
-  }, [firstId, insertDoc]);
+  const addSource = useCallback((picked) => {
+    const items = Array.isArray(picked) ? picked : [picked];
+    if (!items.length) return;
+    if (firstRef.current) { setPendingAdd(items); setAdding(false); } else insertMany(items, 0);
+  }, [insertMany]);
 
   const movePage = (i, d) => setPages(p => { const n = [...p]; const j = i + d; if (j < 0 || j >= n.length) return p; [n[i], n[j]] = [n[j], n[i]]; return n; });
   // Remove one or more pages. The pane that was showing a removed page moves on to the page that now sits at the same
@@ -470,7 +514,10 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
     setTextAt(null); setTextValue(''); setTool('view');
   };
 
-  const save = async () => {
+  const [saveName, setSaveName] = useState(null);   // the name box before saving; null = closed
+  const defaultName = () => `${(names[firstId] || 'Document.pdf').replace(/\.pdf$/i, '')} - ${marks.some(m => m.type === 'signature') ? 'signed' : 'edited'}.pdf`;
+  const save = async (chosen) => {
+    setSaveName(null);
     setBusy(true); setError('');
     try {
       const order = pages.map(p => p.key);
@@ -479,18 +526,18 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
         marks: marks.map(m => ({ ...m, page: order.indexOf(m.pageKey) })).filter(m => m.page >= 0),
         signature: sig.bytes ? { bytes: sig.bytes, baseline: sig.baseline ?? 0.7 } : null,
       });
-      const base = (names[firstId] || 'Document.pdf').replace(/\.pdf$/i, '');
-      const name = `${base} - ${marks.some(m => m.type === 'signature') ? 'signed' : 'edited'}.pdf`;
+      let name = String(chosen || defaultName()).replace(/[\\/:*?"<>|]/g, '-').trim();
+      if (!/\.pdf$/i.test(name)) name += '.pdf';
       const b64 = bytesToBase64(bytes);
       let saved = false; let note = '';
-      if (bytes.length <= MAX_UPLOAD_BYTES && saveFolderId) {
+      if (saveFolderId) {
         try {
           const me = await whoAmI();
-          await uploadDocument(me.uuid, me.email, saveFolderId, name, b64, 'application/pdf');
+          const done = await saveToFolder(me, saveFolderId, name, bytes, b64);
           saved = true;
-        } catch (e) { note = `Could not save to the project folder (${e.message}).`; }
-      } else if (!saveFolderId) note = 'No folder to save into.';
-      else note = 'This file is too large to save from here. Download it instead.';
+          if (done.name && done.name !== name) { note = `A file called ${name} was already there, so this one was saved as ${done.name}.`; name = done.name; }
+        } catch (e) { note = `Could not save to the project folder (${e.message}). You can still download it or email it.`; }
+      } else note = 'No folder to save into.';
       setResult({ name, b64, saved, note, size: bytes.length });
       setStage('saved');
     } catch (e) { setError(`Could not build the PDF: ${e.message}`); }
@@ -628,7 +675,7 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
             </div>
           )}
 
-          <button onClick={save} disabled={busy} style={{ ...dBtn('primary', busy), position: 'fixed', right: 24, bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', zIndex: 750, padding: '11px 22px', fontSize: 14, boxShadow: '0 10px 30px rgba(15,23,42,0.35)' }}>
+          <button onClick={() => setSaveName(defaultName())} disabled={busy} style={{ ...dBtn('primary', busy), position: 'fixed', right: 24, bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', zIndex: 750, padding: '11px 22px', fontSize: 14, boxShadow: '0 10px 30px rgba(15,23,42,0.35)' }}>
             {busy ? 'Saving…' : 'Save copy →'}
           </button>
         </>
@@ -653,7 +700,22 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
           <Picker project={project} title="Add a document" onPick={addSource} onCancel={() => setAdding(false)} />
         </div>
       )}
-      {pendingAdd && <PositionDialog name={pendingAdd.name} currentIdx={curIdx} total={pages.length} onConfirm={(at) => insertDoc(pendingAdd, at)} onCancel={() => setPendingAdd(null)} />}
+      {pendingAdd && <PositionDialog name={pendingAdd.length === 1 ? pendingAdd[0].name : `${pendingAdd.length} documents`} currentIdx={curIdx} total={pages.length} onConfirm={(at) => { const items = pendingAdd; setPendingAdd(null); insertMany(items, at); }} onCancel={() => setPendingAdd(null)} />}
+      {saveName !== null && (
+        <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 30, padding: 16 }}>
+          <div style={{ background: '#161820', border: '1px solid #2a2d3a', borderRadius: 12, padding: 24, width: 440, maxWidth: '100%' }}>
+            <div style={{ fontSize: 15, fontWeight: 600, color: '#f1f5f9', marginBottom: 4 }}>Save a copy</div>
+            <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 14 }}>{pages.length} page{pages.length === 1 ? '' : 's'}. It is saved into the project folder; the original files are not changed.</div>
+            <label htmlFor="pdf-save-name" style={{ fontSize: 12, color: '#64748b' }}>File name</label>
+            <input id="pdf-save-name" autoFocus value={saveName} onChange={e => setSaveName(e.target.value)} onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === 'Enter' && saveName.trim()) save(saveName); }}
+              style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: '10px 12px', fontSize: 16, borderRadius: 8, border: '1px solid #334155', background: '#1e2130', color: '#f1f5f9' }} />
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button onClick={() => setSaveName(null)} style={dBtn('ghost')}>Cancel</button>
+              <button onClick={() => save(saveName)} disabled={!saveName.trim()} style={dBtn('primary', !saveName.trim())}>Save</button>
+            </div>
+          </div>
+        </div>
+      )}
       {askBaseline && sig.src && <BaselineDialog src={sig.src} initial={sig.baseline} onSave={saveBaseline} onCancel={() => setAskBaseline(false)} />}
       {textAt && (
         <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
