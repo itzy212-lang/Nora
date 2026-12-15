@@ -293,7 +293,6 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [split, setSplit] = useState(false);
-  const [selMode, setSelMode] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
   const lastPicked = useRef(null);
   const [viewKeys, setViewKeys] = useState([null, null]);   // page key shown in the left / right pane
@@ -489,14 +488,13 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
             <button onClick={() => chooseTool('sign')} style={{ ...btn(tool === 'sign'), whiteSpace: 'nowrap' }}>✍ Signature</button>
             <button onClick={() => chooseTool('text')} style={{ ...btn(tool === 'text'), whiteSpace: 'nowrap' }}>T Text / date</button>
             <button onClick={() => setAdding(true)} style={{ ...btn(), whiteSpace: 'nowrap' }}>＋ Add document</button>
-            <button onClick={() => { setSelMode(v => !v); setSelected(new Set()); lastPicked.current = null; }} style={{ ...btn(selMode), whiteSpace: 'nowrap' }}>{selMode ? '☑ Selecting' : '☐ Select pages'}</button>
             {canSplit && <button onClick={() => setSplit(v => !v)} style={{ ...btn(split), whiteSpace: 'nowrap' }}>{split ? '▣ Split on' : '▥ Split'}</button>}
             {sig.src && <button onClick={() => setAskBaseline(true)} style={{ ...btn(), whiteSpace: 'nowrap' }}>Signature line</button>}
           </div>
-          {selMode && (
+          {selected.size > 0 && (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '6px 14px', background: '#fef2f2', borderBottom: '1px solid var(--border)', fontSize: 12.5, flexShrink: 0 }}>
               <span style={{ fontWeight: 600 }}>{selected.size} selected</span>
-              <span style={{ color: 'var(--text3)' }}>Tap pages to pick them. Shift-click picks a range.</span>
+              <span style={{ color: 'var(--text3)' }}>Shift-click a box to pick a range.</span>
               <div style={{ flex: 1 }} />
               <button onClick={() => setSelected(new Set(pages.map(x => x.key)))} style={miniBtnLight}>All</button>
               <button onClick={() => setSelected(new Set())} style={miniBtnLight}>None</button>
@@ -527,11 +525,14 @@ export default function PdfEditor({ project, onClose, onOpenComposer }) {
                 const border = selected.has(p.key) ? '#dc2626' : inRight ? '#16a34a' : inLeft ? '#2563eb' : 'var(--border)';
                 const hasMarks = marks.some(m => m.pageKey === p.key);
                 return [gap, (
-                  <button key={p.key} onClick={(e) => { if (selMode) toggleSelect(p.key, e.shiftKey); setViewKeys(v => (activePane === 1 && split ? [v[0], p.key] : [p.key, v[1]])); }} aria-label={`Show page ${i + 1}`}
+                  <button key={p.key} onClick={() => { setViewKeys(v => (activePane === 1 && split ? [v[0], p.key] : [p.key, v[1]])); }} aria-label={`Show page ${i + 1}`}
                     style={{ display: 'block', position: 'relative', flexShrink: 0, padding: 0, border: `2px solid ${border}`, borderRadius: 4, background: '#fff', cursor: 'pointer', overflow: 'hidden', lineHeight: 0 }}>
                     <Thumb pdfDoc={docs[p.source]} index={p.index} w={narrow ? 52 : 86} />
                     <span style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: 'rgba(15,23,42,0.78)', color: '#fff', fontSize: 10, lineHeight: '14px', textAlign: 'center' }}>{i + 1}{hasMarks ? ' ✎' : ''}</span>
-                    {selMode && <span style={{ position: 'absolute', top: 3, left: 3, width: 18, height: 18, borderRadius: 4, border: '2px solid #fff', background: selected.has(p.key) ? '#dc2626' : 'rgba(15,23,42,0.45)', color: '#fff', fontSize: 12, lineHeight: '14px', textAlign: 'center' }}>{selected.has(p.key) ? '✓' : ''}</span>}
+                    <span role="checkbox" aria-checked={selected.has(p.key)} aria-label={`Select page ${i + 1}`} tabIndex={0}
+                      onClick={(e) => { e.stopPropagation(); toggleSelect(p.key, e.shiftKey); }}
+                      onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); toggleSelect(p.key, e.shiftKey); } }}
+                      style={{ position: 'absolute', top: 3, left: 3, width: 20, height: 20, borderRadius: 4, border: '2px solid #fff', background: selected.has(p.key) ? '#dc2626' : 'rgba(15,23,42,0.5)', color: '#fff', fontSize: 13, lineHeight: '16px', textAlign: 'center', cursor: 'pointer', boxShadow: '0 0 0 1px rgba(15,23,42,0.4)' }}>{selected.has(p.key) ? '✓' : ''}</span>
                   </button>
                 )];
               })}
