@@ -120,3 +120,15 @@ begin
   return new;
 end;
 $function$;
+
+-- Follow-up (same day, also applied): emails.user_id holds the mailbox address, so an incoming email from the
+-- mailbox's own address is also treated as the user's own mail.
+do $$
+declare d text;
+begin
+  select pg_get_functiondef(p.oid) into d from pg_proc p where p.proname = 'auto_link_incoming_email_on_insert' and p.pronamespace = 'public'::regnamespace;
+  if d like '%v_own := exists%' and d not like '%lower(coalesce(new.user_id::text%' then
+    d := replace(d, 'v_own := exists', 'v_own := lower(new.sender_email) = lower(coalesce(new.user_id::text, '''')) or exists');
+    execute d;
+  end if;
+end $$;
