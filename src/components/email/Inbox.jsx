@@ -3733,7 +3733,6 @@ if (syncErr) throw syncErr;
               </span>
             </div>
           )}
-          {!isMobile && selectedEmail?.project_id && <div style={{padding:'7px 14px',borderBottom:'1px solid var(--border)',flexShrink:0}}><button onClick={() => onOpenProject?.(selectedEmail.project_id)} style={{padding:'6px 12px',borderRadius:99,border:'1px solid var(--blue)',background:'var(--blue-bg)',color:'var(--blue)',fontSize:13,fontWeight:600,cursor:'pointer'}}>📁 Open linked project</button></div>}
           {/* 2026-10-17: on a phone the open email (iframe + every inline image
               converted to a data URL) sat fully loaded UNDER the composer, doubling
               memory exactly while drafting - the only place "Aw, Snap!" happens.
