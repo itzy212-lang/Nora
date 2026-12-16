@@ -4,11 +4,12 @@
 import { runCalendarSync } from './calendar-sync.js';
 import { outlookAdapter, CalendarPermissionError } from './calendar-outlook.js';
 import { googleAdapter } from './calendar-google.js';
+import { homiAdapter, homiConfigured } from './calendar-homi.js';
 
 // The calendar can be a different one from the mail: calendar_provider if the user chose one, otherwise the email provider.
 export async function providerFor(db, userId) {
   const { data } = await db.from('user_integrations').select('email_provider, calendar_provider').eq('user_id', userId).maybeSingle();
-  const pick = v => (v === 'gmail' ? 'gmail' : v === 'outlook' ? 'outlook' : null);
+  const pick = v => (v === 'gmail' ? 'gmail' : v === 'outlook' ? 'outlook' : v === 'homi' ? 'homi' : null);
   return pick(data?.calendar_provider) || pick(data?.email_provider);
 }
 
@@ -22,10 +23,12 @@ export async function connectionsFor(db, userId) {
     emailProvider: integ?.email_provider || null,
     outlook: !!(accounts || []).length,
     gmail: !!integ?.gmail_refresh_token,
+    homi: homiConfigured(), // Homi needs no sign-in here: it is linked by email address and a shared key set on the server
   };
 }
 
 async function buildAdapter(db, userId, provider, timeZone) {
+  if (provider === 'homi') return homiAdapter({ db, userId });
   if (provider === 'gmail') {
     const { data: integration } = await db.from('user_integrations').select('*').eq('user_id', userId).maybeSingle();
     if (!integration?.gmail_refresh_token) throw new CalendarPermissionError('Google is not connected');

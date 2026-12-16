@@ -5,7 +5,8 @@ import { startGoogleConnect } from '../../utils/connectGoogle';
 // Settings > Integrations: two-way sync between Nora's calendar and the user's own Outlook or Google calendar.
 // Which one is whichever they use for email. Same for every user.
 
-const NAME = { outlook: 'Outlook', gmail: 'Google' };
+const NAME = { outlook: 'Outlook', gmail: 'Google', homi: 'Homi' };
+const LABEL = { outlook: 'Outlook / Microsoft 365', gmail: 'Google Calendar', homi: 'Homi (family calendar)' };
 
 async function call(action, extra = {}) {
   const res = await fetch('/api/calendar-sync', {
@@ -54,25 +55,35 @@ export default function CalendarSyncSettings() {
       <h3>Calendar sync</h3>
       <p style={{ color: 'var(--text3)', fontSize: 13, marginBottom: 8 }}>Which calendar do you use? It does not have to be the same as your email.</p>
       <div style={{ display: 'flex', gap: 15, marginBottom: 12 }}>
-        {['outlook', 'gmail'].map(p => (
+        {['outlook', 'gmail', 'homi'].map(p => (
           <label key={p} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <input type="radio" name="calendar_provider" checked={info.provider === p} disabled={busy} onChange={() => choose(p)} />
-            <span>{p === 'outlook' ? 'Outlook / Microsoft 365' : 'Google Calendar'}</span>
+            <span>{LABEL[p]}</span>
           </label>
         ))}
       </div>
-      {!info.provider ? null : !connected ? (
+      {!info.provider ? null : !connected && info.provider === 'homi' ? (
+        <p style={{ marginBottom: 12, fontSize: 13, color: 'var(--text3)' }}>The link to Homi has not been set up on this server yet.</p>
+      ) : !connected ? (
         <div style={{ marginBottom: 12, fontSize: 13 }}>
           {provider} is not connected yet. Connect it to use its calendar{info.provider === 'gmail' && info.connections?.emailProvider !== 'gmail' ? ' (your email stays as it is)' : ''}.
           <div style={{ marginTop: 8 }}><button className="btn btn-sm btn-primary" style={btn} onClick={reconnect}>Connect {provider}</button></div>
         </div>
       ) : (
         <>
+          {info.provider === 'homi' ? (
+            <p style={{ color: 'var(--text3)', fontSize: 13, marginBottom: 12 }}>
+              Two-way sync with your Homi calendar, matched by your email address. Nora's appointments (Schedules of Condition, site visits, meetings and calls)
+              appear in Homi in full for you only; the rest of your family sees just that you are busy. Your Homi events appear in Nora's calendar as read-only
+              busy blocks so you can see what clashes. Changes made in Nora come across; they are changed in Nora, not in Homi. Nothing in Nora is deleted by the sync.
+            </p>
+          ) : (
           <p style={{ color: 'var(--text3)', fontSize: 13, marginBottom: 12 }}>
             Two-way sync with your {provider} calendar. Nora's appointments (Schedules of Condition, site visits, meetings and calls) are written to a
             separate calendar called "Nora", and your other appointments appear in Nora's calendar as read-only busy blocks so you can see when you are free.
             Changes made in either place come across; if both change, the latest edit wins. Nothing in Nora is deleted by the sync. Tasks and deadlines are not synced.
           </p>
+          )}
 
           {info.needsReconnect && (
             <div style={{ background: 'var(--amber-bg, #fff7e0)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 13 }}>
@@ -103,7 +114,7 @@ export default function CalendarSyncSettings() {
           )}
           {message && <p style={{ fontSize: 12, color: 'var(--red, #b42318)', marginTop: 8 }}>{message}</p>}
           {info.enabled === false && (
-            <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 8 }}>Turning it off leaves your calendar and the "Nora" calendar in it exactly as they are.</p>
+            <p style={{ fontSize: 12, color: 'var(--text3)', marginTop: 8 }}>{info.provider === 'homi' ? 'Turning it off leaves your Homi calendar exactly as it is.' : 'Turning it off leaves your calendar and the "Nora" calendar in it exactly as they are.'}</p>
           )}
         </>
       )}

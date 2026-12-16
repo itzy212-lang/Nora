@@ -25,8 +25,8 @@ async function handler(req, res, auth) {
   const connections = await connectionsFor(db, userId);
 
   if (action === 'setProvider') {
-    const next = req.body?.provider === 'gmail' ? 'gmail' : req.body?.provider === 'outlook' ? 'outlook' : null;
-    if (!next) return res.status(400).json({ error: 'Choose Outlook or Google' });
+    const next = ['gmail', 'outlook', 'homi'].includes(req.body?.provider) ? req.body.provider : null;
+    if (!next) return res.status(400).json({ error: 'Choose Outlook, Google or Homi' });
     if (next !== provider) {
       if (provider) {
         // Leave their old calendar and its "Nora" calendar exactly as they are; only stop syncing and drop the read-only busy copies.
@@ -40,7 +40,7 @@ async function handler(req, res, auth) {
     provider = next;
   }
 
-  if (!provider) return res.status(200).json({ provider: null, enabled: false, connections, message: 'Choose Outlook or Google for your calendar.' });
+  if (!provider) return res.status(200).json({ provider: null, enabled: false, connections, message: 'Choose Outlook, Google or Homi for your calendar.' });
 
   const { data: state } = await db.from('calendar_sync_state').select('*').eq('user_id', userId).eq('provider', provider).maybeSingle();
   const summary = row => ({

@@ -142,7 +142,7 @@ export async function runCalendarSync({ db, adapter, userId, provider, timeZone 
       // Missing from the list: confirm it is really gone before treating it as deleted.
       ext = await adapter.get(link.external_id);
       if (!ext) {
-        const note = `Removed from your ${provider === 'gmail' ? 'Google' : 'Outlook'} calendar on ${ymd(now)}.`;
+        const note = `Removed from your ${provider === 'gmail' ? 'Google' : provider === 'homi' ? 'Homi' : 'Outlook'} calendar on ${ymd(now)}.`;
         await db.from('tasks').update({ status: 'complete', completed_at: now.toISOString(), comment: [task.comment, note].filter(Boolean).join('\n') }).eq('id', task.id);
         await db.from('calendar_sync_links').delete().eq('id', link.id);
         result.closedHere++;
