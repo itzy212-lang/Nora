@@ -983,6 +983,9 @@ export default async function handler(req, res) {
     const ownAccountEmails = new Set(authUsersList.map(u => (u.email || '').toLowerCase()).filter(Boolean));
 
     const results = { processed: 0, skipped: 0, drafted: 0, errors: 0 };
+    // Why emails were passed over this run, so the log explains itself (counts only, no names or content).
+    const skipWhy = {};
+    const skip = (why) => { results.skipped++; skipWhy[why] = (skipWhy[why] || 0) + 1; };
 
     // Local Surveyors Direct sales leads: read, save to Leads, diary follow-up
     // and fixed-wording reply. Self-contained and off by default per account
@@ -1022,12 +1025,12 @@ export default async function handler(req, res) {
       try { setUsageContext({ userId: await resolveOwnerUserId(email.user_id), projectId: email.project_id }); } catch { /* tracking only */ }
       // Local Surveyors Direct's own emails (leads, invoices, notices) are handled
       // above or are not for Nora to answer. Never draft or send a reply to them.
-      if (isFromLeadSender(email)) { results.skipped++; continue; }
+      if (isFromLeadSender(email)) { skip('lead sender'); continue; }
       {
         const draftOwnerId = await resolveOwnerUserId(email.user_id);
-        if (!autoResponse.canDraft(draftOwnerId)) { results.skipped++; continue; }
+        if (!autoResponse.canDraft(draftOwnerId)) { skip('automatic drafting not switched on for this account'); continue; }
         // Never write in someone's name without knowing it: a subscriber with no surveyor name set is left alone.
-        if (!hasSurveyorName(identityFor(draftOwnerId))) { results.skipped++; continue; }
+        if (!hasSurveyorName(identityFor(draftOwnerId))) { skip('no surveyor name set'); continue; }
       }
       const automaticResponseAllowed = autoResponse.canDraft(await resolveOwnerUserId(email.user_id));
       // AOS invoice payment chases are handled by the dedicated two-stage
@@ -1037,7 +1040,7 @@ export default async function handler(req, res) {
         const chaseAOs = Array.isArray(chaseProject?.aos) ? chaseProject.aos : [];
         const from = String(email.sender_email || '').toLowerCase().trim();
         if (chaseAOs.some(a => [a.surv_email, a.surveyorEmail].some(v => String(v || '').toLowerCase().trim() === from))) {
-          results.skipped++;
+          skip('invoice chase handled separately');
           continue;
         }
       }
@@ -1066,12 +1069,12 @@ export default async function handler(req, res) {
         .in('status', ['pending', 'skipped'])
         .limit(1);
 
-      if (existingRows?.length) { results.skipped++; continue; }
+      if (existingRows?.length) { skip('already has a draft or was already held'); continue; }
 
-      if (ownAccountEmails.has((email.sender_email || '').toLowerCase())) { results.skipped++; continue; }
+      if (ownAccountEmails.has((email.sender_email || '').toLowerCase())) { skip('sent from one of our own mailboxes'); continue; }
 
       const skipReason = shouldSkip(email);
-      if (skipReason) { results.skipped++; continue; }
+      if (skipReason) { skip(skipReason); continue; }
 
       // Added 2026-09-20, on request: ai_category existed as a column
       // and was already referenced by shouldSkip() above, but nothing
@@ -1139,7 +1142,7 @@ export default async function handler(req, res) {
       // same place and same effect as the marketing skip - no draft,
       // no send, nothing created at all.
       if (emailCategory === 'marketing' || emailCategory === 'acknowledgment_only') {
-        results.skipped++;
+        skip(emailCategory === 'marketing' ? 'marketing' : 'thank-you / acknowledgment only (no reply by design)');
         continue;
       }
 
@@ -1161,7 +1164,7 @@ export default async function handler(req, res) {
       const autoSendEnabled = automaticResponseAllowed && autoResponse.canSend(ownerUserId);
       const eligibility = await computeSendEligibility(email, supabase, ownerUserId);
       if (!eligibility.eligible) {
-        results.skipped++;
+        skip('not eligible to send yet: ' + String(eligibility.reason || eligibility.why || 'availability or timing rule').slice(0, 80));
         continue;
       }
 
@@ -1853,8 +1856,8 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
               model: modelFor('email_draft_auto').model
             });
             if (holdError) throw holdError;
-            console.log('[cron-auto-draft] Held for professional review:', email.id);
-            results.skipped++;
+            console.log('[cron-auto-draft] Held for professional review:', email.id, '- reason:', String(safety.reason || 'none given').slice(0, 300));
+            skip('held for professional review');
             continue;
           }
         }
@@ -1920,7 +1923,7 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
           } catch (e) {
             console.warn('[cron-auto-draft] could not remember skip decision:', e.message);
           }
-          results.skipped++;
+          skip('judged not addressed to Nora');
           continue;
         }
 
@@ -2286,6 +2289,7 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
     } catch(e) { console.warn('[cron-auto-draft] Embedding backfill error:', e.message); }
 
     console.log('[cron-auto-draft] Done:', results, 'Chasers:', chaserResults);
+    if (results.skipped) console.log('[cron-auto-draft] Why skipped:', JSON.stringify(skipWhy));
     return res.status(200).json({ ok: true, ...results, chasers: chaserResults });
 
   } catch (err) {

@@ -19,7 +19,7 @@ describe('cron-auto-draft: per-subscriber permission', () => {
     const firstAi = source.indexOf('api.openai.com/v1/chat/completions', source.indexOf('for (const email of scopedEmails)'));
     expect(gate).toBeGreaterThan(0);
     expect(firstAi).toBeGreaterThan(gate);
-    expect(source).toMatch(/if \(!autoResponse\.canDraft\(draftOwnerId\)\) \{ results\.skipped\+\+; continue; \}/);
+    expect(source).toMatch(/if \(!autoResponse\.canDraft\(draftOwnerId\)\) \{ skip\('[^']*'\); continue; \}/);
   });
   it('sends only when the owner is permitted to send, never on a fixed user id', () => {
     expect(source).toContain('autoResponse.canSend(ownerUserId)');
