@@ -105,3 +105,35 @@ describe('H. D4 remains capable of detecting a wrong-section site note as a defe
     expect(result.findings.some(f => f.type === 'wrong_section' && f.source_item_ids.includes('c-27'))).toBe(true);
   });
 });
+
+import { mergeSiteNotes } from '../soc-brain-v2/reconciliation.js';
+
+describe('I. a site note keeps what the surveyor actually said', () => {
+  it('"no scaffolding..." is not reduced to the element "scaffolding"', () => {
+    const active = [{ claim_id: 'c-1', note_sequence: 5, section_id: FB, element: 'scaffolding', disposition: 'site_general_note', status: 'active', raw_fragment: "No scaffolding can be placed on the adjoining owner's land." }];
+    const items = buildDeterministicItems({ sections, claims: { active, superseded: [] } });
+    expect(items[0].resolved_content).toBe("No scaffolding can be placed on the adjoining owner's land.");
+  });
+  it('falls back to the structured fields only when there is no dictated text', () => {
+    const active = [{ claim_id: 'c-2', note_sequence: 6, section_id: FB, element: 'scaffolding', disposition: 'site_general_note', status: 'active', raw_fragment: '' }];
+    const items = buildDeterministicItems({ sections, claims: { active, superseded: [] } });
+    expect(items[0].resolved_content).toBe('scaffolding');
+  });
+});
+
+describe('J. one dictated site note stays one site note', () => {
+  it('claims split from the same note are merged in dictation order', () => {
+    const active = [
+      { claim_id: 'c-1', note_sequence: 9, section_id: FB, element: 'fireplace', disposition: 'site_general_note', status: 'active', raw_fragment: 'Open fireplaces.' },
+      { claim_id: 'c-2', note_sequence: 9, section_id: FB, element: 'chimney breasts', disposition: 'site_general_note', status: 'active', raw_fragment: 'If the chimney breasts are being removed, the building owner needs to arrange access to the adjoining owner\'s property to seal up any open fireplaces.' },
+      { claim_id: 'c-3', note_sequence: 12, section_id: FB, element: null, disposition: 'site_general_note', status: 'active', raw_fragment: 'Garden access note.' },
+    ];
+    const items = buildDeterministicItems({ sections, claims: { active, superseded: [] } });
+    const merged = mergeSiteNotes(items.filter(i => i.is_site_note));
+    expect(merged).toHaveLength(2);
+    expect(merged[0].resolved_content).toContain('Open fireplaces.');
+    expect(merged[0].resolved_content).toContain('seal up any open fireplaces');
+    expect(merged[0].merged_item_ids).toEqual(['c-1', 'c-2']);
+    expect(merged[1].resolved_content).toBe('Garden access note.');
+  });
+});

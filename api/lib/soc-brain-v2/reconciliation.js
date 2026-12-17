@@ -90,6 +90,58 @@ function resolvedContentFor(claim) {
 }
 
 /**
+ * A site note is the surveyor's own dictated point, so its text is what
+ * he actually said (the claim's raw_fragment), not the structured
+ * fields joined together. Joining fields turned "no scaffolding can be
+ * placed on the adjoining owner's land" into the single word
+ * "scaffolding" whenever only `element` was filled in. The joined
+ * fields are only a fallback when there is no dictated text.
+ */
+function siteNoteContentFor(claim) {
+  const own = (claim.raw_fragment || claim.content || '').trim();
+  return own || resolvedContentFor(claim);
+}
+
+/**
+ * One dictated site note is one site note. The live step may split a
+ * single dictation into several site_general_note claims (each with
+ * its own fragment), which used to come out as separate unlinked
+ * lines. Claims from the same note are merged here, in dictation
+ * order, with duplicate wording removed. Pure view over the items:
+ * the individual items stay in `items` for full evidence accounting.
+ */
+export function mergeSiteNotes(siteNoteItems) {
+  const byNote = new Map();
+  const order = [];
+  for (const item of siteNoteItems) {
+    const key = item.source_note_sequence ?? item.id;
+    if (!byNote.has(key)) { byNote.set(key, []); order.push(key); }
+    byNote.get(key).push(item);
+  }
+  return order.map(key => {
+    const group = byNote.get(key);
+    if (group.length === 1) return group[0];
+    const seen = new Set();
+    const parts = [];
+    for (const g of group) {
+      const text = (g.resolved_content || '').trim();
+      const norm = text.toLowerCase();
+      if (!text || seen.has(norm)) continue;
+      // skip a fragment already wholly contained in text kept so far
+      if (parts.some(p => p.toLowerCase().includes(norm))) continue;
+      seen.add(norm);
+      parts.push(text);
+    }
+    return {
+      ...group[0],
+      resolved_content: parts.join(' '),
+      raw_provenance: group.flatMap(g => g.raw_provenance || []),
+      merged_item_ids: group.map(g => g.id),
+    };
+  });
+}
+
+/**
  * Fixed 2026-09-19, close-out pass: a resolved claim's raw_provenance
  * previously showed only that claim's own note - so a clarification
  * answer like "The party wall." carried no visible support for the
@@ -141,7 +193,7 @@ export function buildDeterministicItems(canonicalInput) {
       section_id: claim.section_id,
       section_name: section?.display_name || claim.section || null,
       element: claim.element,
-      resolved_content: resolvedContentFor(claim),
+      resolved_content: isSiteNote(claim.disposition) ? siteNoteContentFor(claim) : resolvedContentFor(claim),
       raw_provenance: buildProvenanceChain(claim, allClaims),
       disposition: claim.disposition,
       status: claim.status,
@@ -398,7 +450,7 @@ export async function reconcile(supabase, { sessionId, projectId, aoId, apiKey, 
     // `items` too (full evidence accounting is preserved), this is
     // an additional, convenient view onto the same data, not a
     // separate source of truth.
-    site_notes: allItems.filter(i => i.is_site_note),
+    site_notes: mergeSiteNotes(allItems.filter(i => i.is_site_note)),
     excluded,
   };
 }
