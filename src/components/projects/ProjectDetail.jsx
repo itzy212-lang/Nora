@@ -3480,6 +3480,29 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
 
   upcoming.sort((a, b) => new Date(a.date) - new Date(b.date));
 
+  // Reads the project's new documents (not drawings or structural calculations) into Nora's project memory, quietly, at
+  // most once every six hours per project. Only files not yet read are processed; see api/index-project-documents.js.
+  useEffect(() => {
+    if (!project?.id || !(project.onedrive_folder_id || project.google_drive_folder_id)) return undefined;
+    const key = `nora.docIndex.${project.id}`;
+    try { if (Date.now() - Number(localStorage.getItem(key) || 0) < 6 * 3600 * 1000) return undefined; } catch { /* no storage: just run */ }
+    let cancelled = false;
+    (async () => {
+      try {
+        for (let i = 0; i < 12 && !cancelled; i++) {
+          const res = await fetch('/api/index-project-documents', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ project_id: project.id, max_files: 4 }),
+          });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok) return;
+          if (d.done) { try { localStorage.setItem(key, String(Date.now())); } catch { /* ignore */ } return; }
+        }
+      } catch { /* best effort */ }
+    })();
+    return () => { cancelled = true; };
+  }, [project?.id, project?.onedrive_folder_id, project?.google_drive_folder_id]);
+
   useEffect(() => {
     if (tab !== 'emails' || !sb) return;
 

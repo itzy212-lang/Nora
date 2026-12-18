@@ -106,6 +106,9 @@
     }
   ],
   "functions": {
+    "api/index-project-documents.js": {
+      "maxDuration": 120
+    },
     "api/save-attachments-to-storage.js": {
       "maxDuration": 60
     },

@@ -503,7 +503,7 @@ async function loadProjectBundle(projectId) {
   );
 
   const projectMemory = await safeSelect('project_memory', '*', q =>
-    q.eq('project_id', projectId).order('created_at', { ascending: false }).limit(100) // 26 Nov 2026: was 30; the 10,000-character budget in Working Memory still caps what is shown
+    q.eq('project_id', projectId).neq('source_type', 'document').order('created_at', { ascending: false }).limit(100) // 26 Nov 2026: was 30; the 10,000-character budget in Working Memory still caps what is shown
   );
 
   // Load SOC reports for this project (all AOs)
@@ -578,7 +578,7 @@ async function loadProjectFacts(projectId) {
   );
 
   const projectMemory = await safeSelect('project_memory', '*', q =>
-    q.eq('project_id', projectId).order('created_at', { ascending: false }).limit(100) // 26 Nov 2026: was 30; the 10,000-character budget in Working Memory still caps what is shown
+    q.eq('project_id', projectId).neq('source_type', 'document').order('created_at', { ascending: false }).limit(100) // 26 Nov 2026: was 30; the 10,000-character budget in Working Memory still caps what is shown
   );
 
   const socReports = await safeSelect(

@@ -160,6 +160,8 @@ function extractProjectMemory(projectBundle) {
     // mirror.
     const isRawEmailOrNoise = sourceType === 'email'
       || metaSource === 'manual_preview_banner' || metaSource === 'manual_attachment_popup';
+    // Sections read from project files are found by semantic search only, so they cannot push the extracted facts out.
+    if (sourceType === 'document') continue;
     if (isRawEmailOrNoise) continue;
     const text = String(rec.content || rec.summary || '').trim();
     if (!text) continue;
