@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import ProjectFilePicker from '../email/ProjectFilePicker';
 import sb from '../../supabaseClient';
 import { getCurrentUserEmail } from '../../utils/getCurrentUserEmail';
 import { saveAdjoiningOwners } from '../../utils/adjoiningOwners';
@@ -272,8 +273,10 @@ function openNoticeComposer(project, packs) {
   }));
 }
 
-function AttachModal({ currentPageIdx, totalPages, onConfirm, onClose }) {
+function AttachModal({ currentPageIdx, totalPages, projectId, onConfirm, onClose }) {
   const [file, setFile] = useState(null);
+  const [showProjectFiles, setShowProjectFiles] = useState(false);
+  const [pickError, setPickError] = useState('');
   const [insertMode, setInsertMode] = useState('after_last');
   const [pageNum, setPageNum] = useState('');
   const fileRef = useRef();
@@ -294,10 +297,17 @@ function AttachModal({ currentPageIdx, totalPages, onConfirm, onClose }) {
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}>
       <div style={{ background: '#161820', border: '1px solid #2a2d3a', borderRadius: 12, padding: 24, width: 380, maxWidth: '92vw' }}>
         <div style={{ fontSize: 15, fontWeight: 600, color: '#f1f5f9', marginBottom: 16 }}>Attach PDF</div>
-        <div onClick={() => fileRef.current?.click()} style={{ border: '1.5px dashed #334155', borderRadius: 8, padding: 20, textAlign: 'center', cursor: 'pointer', marginBottom: 16, color: file ? '#e2e8f0' : '#64748b', fontSize: 13 }}>
-          {file ? `✓ ${file.name}` : 'Click to select a PDF'}
-          <input ref={fileRef} type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={e => setFile(e.target.files?.[0] || null)} />
+        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+          <div onClick={() => fileRef.current?.click()} style={{ border: '1.5px dashed #334155', borderRadius: 8, padding: 20, textAlign: 'center', cursor: 'pointer', marginBottom: 16, color: file ? '#e2e8f0' : '#64748b', fontSize: 13 , flex: 1, marginBottom: 0 }}>
+            From this computer
+            <input ref={fileRef} type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={e => { setPickError(''); setFile(e.target.files?.[0] || null); }} />
+          </div>
+          <div onClick={() => setShowProjectFiles(true)} style={{ border: '1.5px dashed #334155', borderRadius: 8, padding: 20, textAlign: 'center', cursor: 'pointer', marginBottom: 16, color: file ? '#e2e8f0' : '#64748b', fontSize: 13 , flex: 1, marginBottom: 0 }}>
+            From project files
+          </div>
         </div>
+        {file && <div style={{ fontSize: 12.5, color: '#e2e8f0', marginBottom: 12, wordBreak: 'break-word' }}>✓ {file.name}</div>}
+        {pickError && <div style={{ fontSize: 12, color: '#f87171', marginBottom: 8 }}>{pickError}</div>}
         <div style={{ marginBottom: 16 }}>
           <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>Insert position</div>
           {INSERT_OPTIONS.map(opt => (
@@ -315,6 +325,20 @@ function AttachModal({ currentPageIdx, totalPages, onConfirm, onClose }) {
           <button onClick={handleConfirm} disabled={!file} style={btn('primary', !file)}>Insert</button>
         </div>
       </div>
+      {showProjectFiles && (
+        <ProjectFilePicker
+          projectId={projectId}
+          onClose={() => setShowProjectFiles(false)}
+          onAttach={(files) => {
+            // Notices are built from PDFs, so only a PDF can go in. If several were ticked the first PDF is used.
+            const pdf = (files || []).find(f => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name));
+            if (!pdf) { setPickError('That file is not a PDF. Pick a PDF from the project.'); return; }
+            const bytes = Uint8Array.from(atob(pdf.base64), c => c.charCodeAt(0));
+            setPickError('');
+            setFile(new File([bytes], pdf.name, { type: 'application/pdf' }));
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -875,7 +899,7 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
         </button>
       )}
 
-      {showAttach && <AttachModal currentPageIdx={currentPageIdx} totalPages={pages.length} onConfirm={handleAttachConfirm} onClose={() => setShowAttach(false)} />}
+      {showAttach && <AttachModal currentPageIdx={currentPageIdx} totalPages={pages.length} projectId={project?.id} onConfirm={handleAttachConfirm} onClose={() => setShowAttach(false)} />}
       {showSave && <SaveModal project={project} ao={currentEntry.ao} saving={saving} pageCount={pages.length} copyMode={!!currentEntry.copyOfNoticeId} onConfirm={handleSaveConfirm} onClose={() => setShowSave(false)} />}
     </div>
   );
