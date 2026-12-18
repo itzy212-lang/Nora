@@ -34,6 +34,7 @@ export default function ChatInputBar({
   loading = false,
   stopSignal = 0,
   liveDictation = false,
+  onFilesPicked = null, // when given, the + button hands the chosen files to the page to upload, instead of reading one as text
 }) {
   const textareaRef = useRef(null);
   const liveBaseRef = useRef('');
@@ -85,6 +86,12 @@ export default function ChatInputBar({
 
   // File attach — read as text client-side, no upload needed
   const handleFileChange = useCallback((e) => {
+    if (typeof onFilesPicked === 'function') {
+      const picked = Array.from(e.target.files || []);
+      e.target.value = '';
+      if (picked.length) onFilesPicked(picked);
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
@@ -96,7 +103,7 @@ export default function ChatInputBar({
     };
     reader.onerror = () => setAttachedFile({ name: file.name, text: '' });
     reader.readAsText(file);
-  }, []);
+  }, [onFilesPicked]);
 
   // Voice: the mic records, Whisper transcribes, and the finished text is
   // added to whatever is already in the box (typed text is never replaced).
@@ -179,7 +186,8 @@ export default function ChatInputBar({
           type="file"
           style={{ display: 'none' }}
           onChange={handleFileChange}
-          accept=".txt,.pdf,.docx,.doc,.csv,.md,.json"
+          multiple={typeof onFilesPicked === 'function'}
+          accept={typeof onFilesPicked === 'function' ? '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp,image/*,application/pdf' : '.txt,.pdf,.docx,.doc,.csv,.md,.json'}
         />
         <button
           type="button"

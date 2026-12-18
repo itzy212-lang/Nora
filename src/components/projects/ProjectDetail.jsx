@@ -3130,6 +3130,7 @@ function ProjectChat({ project, onOpenComposer, onAddAdjoiningOwner }) {
               value={input}
               onChange={setInput}
               onSend={({ text, file }) => handleSend(text, file)}
+              onFilesPicked={(files) => handleFilesSelected({ target: { files, value: '' } })}
               placeholder={`Ask about ${projectRef}...`}
               disabled={loading || uploading}
               loading={loading}
