@@ -15,7 +15,7 @@ import { waitUntil } from '@vercel/functions';
 import { resolveArchitectureVersion, buildDiagnosticsEnvelope } from './lib/v2-operating-system.js';
 import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-resolution.js';
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
-import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
+import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 // PHASE 2A — Stage 1 strategic reasoning modules (Phase 1 deliverables, unmodified).
 import { findNamedCorrespondentAddresses, formatRecipients, dedupeNearDuplicateEmails, emailEvidenceHeader } from './lib/named-correspondent.js';
 import { loadStatutoryReference } from './lib/statutory-reference.js';
@@ -1403,9 +1403,13 @@ async function runV2Pipeline({
   // Main Chat only: a new-project proposal (see NEW_PROJECT_CONTRACT in
   // v2-prompt-assembly.js) is taken out of the reply by the same kind of
   // fixed-marker split. The user confirms it in the app before anything is created.
+  // Project Chat only: an adjoining-owner proposal (NEW_AO_CONTRACT) is taken out the same way.
+  const aoSplit = surface === 'project_chat' && modeHint !== 'draft'
+    ? splitNewAoProposal(replyText)
+    : { reply: replyText, proposal: null };
   const projectSplit = surface === 'main_chat' && modeHint !== 'draft'
     ? splitNewProjectProposal(replyText)
-    : { reply: replyText, proposal: null };
+    : { reply: aoSplit.reply, proposal: null };
   const { reply: splitReply, draft: splitDraft } = splitDraftFromCommentary(projectSplit.reply);
 
   const diagnostics = buildDiagnosticsEnvelope({
@@ -1458,6 +1462,7 @@ async function runV2Pipeline({
   // Carried on the diagnostics object (after it was logged above) so the call
   // site's destructuring, which several tests pin, stays exactly as it was.
   diagnostics.new_project_proposal = projectSplit.proposal;
+  diagnostics.new_ao_proposal = aoSplit.proposal;
   if (surface === 'main_chat') {
     // Shows whether a new-project request produced a card: marker present in the model's reply, and whether it parsed.
     const sawMarker = typeof replyText === 'string' && replyText.includes('<<<NEW_PROJECT>>>');
@@ -1986,8 +1991,17 @@ function hasExplicitReviewRequest(prompt = '') {
   );
 }
 
+// Asking Nora to add/create an adjoining owner (proposal card in Project Chat). Not a booking, send or other action.
+function isAddAdjoiningOwnerRequest(prompt = '') {
+  const p = String(prompt || '').toLowerCase();
+  return /\b(add|create|set up|setup|put in|new)\b[^.?!]{0,40}\b(adjoining owner|adjoining owners|adjoining property|\bao\b)/i.test(p)
+    || /\b(adjoining owner|adjoining property)\b[^.?!]{0,30}\b(add|create|set up)/i.test(p);
+}
+
 function hasExecuteIntent(prompt = '', body = {}) {
   const p = normalisePromptForIntent(prompt).toLowerCase();
+
+  if (isAddAdjoiningOwnerRequest(p) && !body?.pending_booking_confirm) return false;
 
   if (body?.pending_booking_confirm || body?.case_review_confirmed || body?.email_search) return true;
 
@@ -3134,7 +3148,7 @@ export default async function handler(req, res) {
     }
 
     // ── Detect new booking intent ─────────────────────────────────────────
-    const bookingIntent = canBook && !['draft', 'review'].includes(modeHint) ? parseBookingIntent(prompt) : null;    if (bookingIntent && (bookingIntent.rawDate || bookingIntent.rawProject)) {
+    const bookingIntent = canBook && !['draft', 'review'].includes(modeHint) && !isAddAdjoiningOwnerRequest(prompt) ? parseBookingIntent(prompt) : null;    if (bookingIntent && (bookingIntent.rawDate || bookingIntent.rawProject)) {
       // Build a confirmation prompt for GPT to flesh out the details
       const taskTypeLabels = {
         soc: 'Schedule of Condition',
@@ -3798,7 +3812,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
         console.log('[nora-v2] response served', {
           surface: body.surface, mode: modeHint, model: diagnostics.model_returned, hasDraft: !!draft,
         });
-        return res.status(200).json({ reply: replyText, draft, draftType: draft ? 'email' : null, mode: modeHint, architecture_version: 'v2', pending_project: diagnostics?.new_project_proposal || null });
+        return res.status(200).json({ reply: replyText, draft, draftType: draft ? 'email' : null, mode: modeHint, architecture_version: 'v2', pending_project: diagnostics?.new_project_proposal || null, pending_ao: diagnostics?.new_ao_proposal || null });
       } catch (v2Err) {
         console.error('[nora-v2] pipeline failed:', v2Err.message);
         return res.status(500).json({ error: 'Nora V2 request failed', detail: v2Err.message });

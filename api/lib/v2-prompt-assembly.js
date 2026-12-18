@@ -35,6 +35,22 @@ ${NEW_PROJECT_END}
 - property_address: the address of the property as stated, with its postcode if given. service_address: only if a separate correspondence address is stated; otherwise empty.
 - Anything not stated stays as an empty string. Never invent or infer a name, address, email, phone or works description.`;
 
+const NEW_AO_START = '<<<NEW_AO>>>';
+const NEW_AO_END = '<<<END_NEW_AO>>>';
+const NEW_AO_CONTRACT = `
+
+NEW ADJOINING OWNER: Only when the user explicitly asks you to add, create or set up an adjoining owner (AO) on this project, for example "add an adjoining owner using the details in Richard Fitzgerald's email", propose one from the email they name. Do not do this for any other request.
+- Find the email they name among this project's emails in this prompt. If more than one email could be the one, or you cannot find it, ask which one instead of guessing and add no block.
+- In plain language, say what you found for the owner(s) and the property, and say plainly anything you could not find. Do not say the adjoining owner has been added: the app shows the user a card with an "Add adjoining owner" button and adds it only when they press that button. Typing "confirm" in the chat does nothing, so never ask them to type it.
+- Then, at the very end of your reply, add exactly one block of JSON between the markers ${NEW_AO_START} and ${NEW_AO_END}, on their own lines, in this shape:
+${NEW_AO_START}
+{"premise":"","service_address":"","owners":[{"name":"","email":"","phone":""}]}
+${NEW_AO_END}
+- premise: the adjoining owner's property address. service_address: only if the email gives a separate address for serving notices or a registered address; otherwise leave it empty (the app then uses the property address for both).
+- owners: at most two. Copy each full name EXACTLY as written in the email; never shorten, correct, translate or guess a name.
+- email: the owner's own email address. If the email is from the owner, or from the person writing for them, use the address the email was sent from. Include a phone number only if one is actually stated for that person.
+- Anything not stated stays as an empty string. Never invent or infer a name, address, email or phone.`;
+
 function buildSurfaceContract(surface, modeHint) {
   const isDraft = modeHint === 'draft';
   // Added 2026-09-03, on request: a dedicated place to request a
@@ -60,7 +76,7 @@ function buildSurfaceContract(surface, modeHint) {
     return 'SURFACE: Clause request. The user needs a short, professional clause for a party wall notice or award, written the way a practising party wall surveyor / chartered surveyor actually drafts one — not an email, not an explanation, not a conversation, and not simply the wording of the request corrected and tidied up. Output ONLY the clause itself: no preamble ("Here is a clause for..."), no explanation of what it does or why, no sign-off, no surrounding paragraph of context.\n\nWrite this the way it would genuinely appear inside a real award or notice, not as a standalone description of the work:\n- If the request is a description of works for a schedule (what will be done), use the standard construction: "To [verb]..." (e.g. "To demolish the existing party fence wall and rebuild it as a party wall..."), the convention used throughout real notices and schedules of works.\n- If the request is instead a condition, obligation, or provision (access, hours of working, damage, security, making good, temporary protection, and similar) — the more common kind of clause actually asked for — draft it as a genuine award/notice provision: refer to the parties as "the Building Owner" and "the Adjoining Owner" (capitalised, as defined terms are used in a real award), and use the obligation language surveyors actually draft with: "shall", "shall be entitled to", "shall make good... to the reasonable satisfaction of", "at the expense of the Building Owner", "upon reasonable notice", "in accordance with good building practice". A genuine surveyor clause states who must do what, under what condition, to what standard — not just a polished sentence describing the general idea.\n- Use correct party wall terminology throughout, not the original phrasing of the request: "line of junction" (not "same line as the existing wall"), "party wall", "party fence wall", "party structure" used precisely and distinctly, "underpin", "cut into", "make good" and similar standard terms where they are the accurate word for the operation described, even if the user did not use them.\n- Get singular and plural right for the actual parties on this project, not a generic default: if the project data available in this prompt shows a single building owner, write "the Building Owner" (singular) throughout, matching however the project data itself refers to them — never "the Building Owners" or a generic plural default when only one person actually holds that role. The same applies to adjoining owners. Real award and notice templates often default to plural phrasing regardless of the actual number of people involved; that convention is wrong here whenever the true number is known from the project data, and getting it right matters more than matching a generic template.\n- Get the possessive apostrophe right to match that same actual count: a single Building Owner takes the Building Owner\'s (apostrophe before the s); two or more Building Owners takes the Building Owners\' (apostrophe after the s, no second s). The same rule applies to Adjoining Owner(s). This follows directly from the same singular/plural fact already established from the project data — get the count right first, then the apostrophe follows automatically from it.\n- Always capitalise Building Owner and Adjoining Owner as the defined terms they are in a real award or notice — never building owner or adjoining owner in lower case, in any form (singular, plural, or possessive).\n- If this clause is one sub-clause under a numbered parent clause that already names the party and establishes the obligation (e.g. "2. The Building Owner shall..." followed by "(a) ensure that..." "(b) provide..."), do not repeat "the Building Owner shall" at the start of every sub-clause — the parent clause already carries that subject and structure. A sub-clause in that position starts directly with the action itself ("Ensure that...", "Provide adequate..."), the way numbered sub-clauses in a real award are actually written. Only restate the party explicitly where the sub-clause genuinely shifts to a different party or is a standalone clause with no parent establishing the subject already. A works-description clause (the "To [verb]..." form above) never names the Building Owner at all — it describes the work itself.\n- Where the type of work or provision clearly corresponds to a specific part of the Act (e.g. building astride the line of junction under section 1(2), cutting into a party structure under section 2(2)(f), underpinning under section 6, security for expenses under section 12), and the request or project context makes the correct subsection unambiguous, reference it briefly and correctly — e.g. "...in accordance with section 2(2)(a) of the Party Wall etc. Act 1996". Never guess or force a section reference where it is not clearly the right one; an accurate clause with no section reference is far better than one with a wrong or invented one.\n- Do not just correct the grammar of what was typed while keeping the same structure and framing throughout — a real surveyor drafting this clause would not start from the sentence given by the client and polish it; they would write the clause a party wall award actually needs.\n\nKeep it as short as the point genuinely requires; a single sentence is often correct, two or three only where the substance needs it. If the request is ambiguous, produce the single most standard, defensible version of the clause a surveyor would actually draft, rather than asking a clarifying question — this is a drafting tool, not a discussion.';
   }
   if (surface === 'project_chat' && !isDraft) {
-    return 'SURFACE: Project Chat, discuss mode. Collaborate before drafting where the user is still working through the position, and treat their detailed dictation as the starting strategy rather than replacing it with a fresh analysis. Preserve confirmed project spellings, names and roles exactly. Do not draft until asked. When the user says the discussion is complete and asks for a draft, stop discussing and produce the draft. How to analyse, what history to use and what to include are governed by the Universal Brain.';
+    return 'SURFACE: Project Chat, discuss mode. Collaborate before drafting where the user is still working through the position, and treat their detailed dictation as the starting strategy rather than replacing it with a fresh analysis. Preserve confirmed project spellings, names and roles exactly. Do not draft until asked. When the user says the discussion is complete and asks for a draft, stop discussing and produce the draft. How to analyse, what history to use and what to include are governed by the Universal Brain.' + NEW_AO_CONTRACT;
   }
   if (surface === 'main_chat' && !isDraft) {
     return 'SURFACE: Main Chat. Provide general collaboration. Preserve representation. Do not confuse the authenticated user with email senders or represented parties. Do not automatically respond in email format merely because the user has pasted an email.' + NEW_PROJECT_CONTRACT;
@@ -172,6 +188,28 @@ function splitNewProjectProposal(rawText) {
   return { reply, proposal };
 }
 
+// Mechanical split for an adjoining-owner proposal, like splitNewProjectProposal. The user confirms it in the app.
+function splitNewAoProposal(rawText) {
+  if (!rawText) return { reply: '', proposal: null };
+  const startIdx = rawText.indexOf(NEW_AO_START);
+  const endIdx = rawText.indexOf(NEW_AO_END);
+  if (startIdx === -1) return { reply: rawText.trim(), proposal: null };
+  const before = rawText.slice(0, startIdx).trim();
+  const after = endIdx > startIdx ? rawText.slice(endIdx + NEW_AO_END.length).trim() : '';
+  const reply = [before, after].filter(Boolean).join('\n\n').trim();
+  if (endIdx === -1 || endIdx < startIdx) return { reply, proposal: null };
+  let obj = null;
+  try { obj = JSON.parse(rawText.slice(startIdx + NEW_AO_START.length, endIdx).replace(/```json|```/g, '').trim()); } catch { obj = null; }
+  if (!obj || typeof obj !== 'object') return { reply, proposal: null };
+  const owners = (Array.isArray(obj.owners) ? obj.owners : [])
+    .map((o) => ({ name: clean(o?.name), email: clean(o?.email), phone: clean(o?.phone) }))
+    .filter((o) => o.name)
+    .slice(0, 2);
+  const proposal = { premise: clean(obj.premise), service_address: clean(obj.service_address), owners };
+  if (!proposal.premise && owners.length === 0) return { reply, proposal: null };
+  return { reply, proposal };
+}
+
 // Experimental change, 2026-08-22, on direct request — traced to a real,
 // evidenced miss: reviewed an actual project chat transcript against the
 // email it produced and confirmed the user's own instruction ('identify
@@ -257,4 +295,4 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   return { prompt, sections };
 }
 
-export { DRAFT_REPAIR_INSTRUCTION, assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, splitNewProjectProposal, FINAL_VALIDATION_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END, NEW_PROJECT_START, NEW_PROJECT_END };
+export { DRAFT_REPAIR_INSTRUCTION, assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, NEW_AO_START, NEW_AO_END, FINAL_VALIDATION_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END, NEW_PROJECT_START, NEW_PROJECT_END };

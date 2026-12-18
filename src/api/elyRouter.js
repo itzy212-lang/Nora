@@ -86,5 +86,7 @@ export async function callEly({
     // New-project proposal from Main Chat. This function only passes on the fields listed here, so without this line
     // the proposal was dropped on arrival and the Create project card never appeared.
     pending_project: data.pending_project || null,
+    // Project Chat: a proposed adjoining owner, shown as a card with an Add adjoining owner button.
+    pending_ao: data.pending_ao || null,
   };
 }

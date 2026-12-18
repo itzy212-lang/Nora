@@ -7,6 +7,7 @@ import { useApp } from '../../state/appStore';
 import TaskEditModal from './TaskEditModal';
 import LandRegistryUpload from './LandRegistryUpload';
 import { useEly } from '../../hooks/useEly';
+import AddAdjoiningOwnerCard from '../chat/AddAdjoiningOwnerCard';
 import { usePendingReply, markPendingReply, clearPendingReply } from '../../hooks/usePendingReply';
 import { saveAdjoiningOwners } from '../../utils/adjoiningOwners';
 import { sortAOsNumerically } from '../../utils/aoUtils';
@@ -2216,7 +2217,7 @@ function S104BSurveyorModal({ ao, onSave, onClose }) {
 }
 
 
-function ProjectChat({ project, onOpenComposer }) {
+function ProjectChat({ project, onOpenComposer, onAddAdjoiningOwner }) {
   const projectId = String(project?.id || '');
   const projectRef = project?.ref || project?.name || 'this project';
   const windowWidth = useWindowWidth();
@@ -2508,6 +2509,8 @@ function ProjectChat({ project, onOpenComposer }) {
           // 3 Dec 2026: when there is a draft, keep it WITH the note. The old `reply || draft` dropped the draft whenever
           // Nora also wrote a note outside it.
           content: result.draft ? combineReplyAndDraft(result.reply, result.draft) : (result.reply || result.documentText || result.replyText || 'Done.'),
+          // A proposed adjoining owner: shown as a card with an Add adjoining owner button.
+          newAoProposal: result.pending_ao || null,
         },
       ]);
 
@@ -2861,6 +2864,8 @@ function ProjectChat({ project, onOpenComposer }) {
           )}
         </div>
       )}
+
+      {msg.newAoProposal && <AddAdjoiningOwnerCard proposal={msg.newAoProposal} onAdd={onAddAdjoiningOwner} />}
 
       {split.draft && (
         <div style={{
@@ -3973,7 +3978,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
     if (saveError) {
       console.error('[handleSaveAO] Save failed:', saveError.message);
       alert(`Failed to save AO: ${saveError.message}`);
-      return;
+      return false;
     }
 
     setProject(prev => ({
@@ -4095,6 +4100,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
         }
       }
     }
+    return true;
   }, [project, role, dispatch]);
 
   // Added 2026-09-10, on request: "a few projects I've done where
@@ -6203,7 +6209,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
         </div>
       )}
 
-      {tab === 'chat' && <ProjectChat project={project} onOpenComposer={onOpenComposer} />}
+      {tab === 'chat' && <ProjectChat project={project} onOpenComposer={onOpenComposer} onAddAdjoiningOwner={form => handleSaveAO(form, null)} />}
 
       {/* Task create/edit modal */}
       {taskModal && (
