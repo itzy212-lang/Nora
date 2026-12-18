@@ -665,6 +665,8 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
           pdfB64, project, ao: currentEntry.ao, name: postDetails?.name, line: postDetails?.line,
           postcode: postDetails?.postcode, expectedPricePence: postDetails?.expectedPricePence,
           fileName: `${currentEntry.ao?.premise || 'Notice'}_Pack.pdf`,
+          // Refreshing here reloads the whole project page and drops the review screen before the next owner's pack.
+          refresh: isLastAO,
         });
         window.alert(posted.testmode
           ? `Test letter created (${posted.sheets} pages). Nothing was printed, posted or charged.`

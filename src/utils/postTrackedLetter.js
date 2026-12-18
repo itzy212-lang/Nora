@@ -6,7 +6,7 @@
 // to send if it no longer matches. Provider-neutral: no email or storage provider is involved.
 import sb from '../supabaseClient';
 
-export async function postTrackedLetter({ pdfB64, project, ao, name, line, postcode, expectedPricePence, fileName, noticeId }) {
+export async function postTrackedLetter({ pdfB64, project, ao, name, line, postcode, expectedPricePence, fileName, noticeId, refresh = true }) {
   const { data: { session } } = await sb.auth.getSession();
   const res = await fetch('/api/send-tracked-letter', {
     method: 'POST',
@@ -18,6 +18,8 @@ export async function postTrackedLetter({ pdfB64, project, ao, name, line, postc
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || 'The letter could not be sent');
-  window.dispatchEvent(new CustomEvent('ely:refresh-project-detail'));
+  // The project page reloads itself on this event, which closes the notice review screen. Callers in the middle of a
+  // multi-owner pack pass refresh:false and refresh once at the end.
+  if (refresh) window.dispatchEvent(new CustomEvent('ely:refresh-project-detail'));
   return json;
 }
