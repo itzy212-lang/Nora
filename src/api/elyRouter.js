@@ -83,5 +83,8 @@ export async function callEly({
     workflowStage: data.workflowStage || workflowStage || null,
     instructionSet: data.instructionSet || null,
     model: data.model || null,
+    // New-project proposal from Main Chat. This function only passes on the fields listed here, so without this line
+    // the proposal was dropped on arrival and the Create project card never appeared.
+    pending_project: data.pending_project || null,
   };
 }
