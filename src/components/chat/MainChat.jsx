@@ -631,7 +631,11 @@ export default function MainChat({ onOpenComposer, onClose }) {
 
   const appendAssistantMessagesFromResult = useCallback((result, wantsDraft) => {
     console.log('[MainChat] appendAssistantMessagesFromResult memory_save_proposal:', result.memory_save_proposal);
-    if (!wantsDraft) {
+    // A new-project proposal only ever comes back from a non-draft reply, but the words "email" / "write" in
+    // "set this email up as a new project" make the page think a draft was asked for, and the draft branch below
+    // never attaches the project card (18 Dec 2026: Nora said "press Confirm" and there was no card). If the
+    // server returned a proposal, show it through the plain branch, which attaches the card.
+    if (!wantsDraft || (result.pending_project && !result.draft)) {
       if (result.draft) {
         setMessages(prev => [...prev, {
           id: uid(),

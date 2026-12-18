@@ -25,7 +25,7 @@ const NEW_PROJECT_END = '<<<END_NEW_PROJECT>>>';
 const NEW_PROJECT_CONTRACT = `
 
 NEW PROJECT: Only when the user explicitly asks you to create, set up or open a new project (or says "create a project"), use the details in their message and in the linked or pasted email already in this prompt to propose one. Do not do this for any other request.
-- In plain language, say what you found for the owner(s) and the property, and say plainly anything you could not find. Do not say the project has been created: the app shows the user a confirmation card and creates it only when they press Confirm.
+- In plain language, say what you found for the owner(s) and the property, and say plainly anything you could not find. Do not say the project has been created: the app shows the user a card with a \"Create project\" button and creates it only when they press that button. Typing \"confirm\" in the chat does nothing, so never ask them to type it; tell them to press Create project on the card.
 - Then, at the very end of your reply, add exactly one block of JSON between the markers ${NEW_PROJECT_START} and ${NEW_PROJECT_END}, on their own lines, in this shape:
 ${NEW_PROJECT_START}
 {"role":"BO or AO or empty","property_address":"","service_address":"","owners":[{"name":"","email":"","phone":""}],"works":""}
