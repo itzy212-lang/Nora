@@ -683,7 +683,7 @@ async function semanticSearchProject(projectId, userPrompt, limit = 20) {
 // 18 Dec 2026: passages from the project's own files (and letters saved to the project) have their own search, so the
 // thousands of email facts cannot outrank them, and their own working-memory category (projectDocuments). Also lists
 // which files have been read and which were left out (drawings etc.), so Nora can say "that one wasn't read".
-async function loadProjectDocuments(projectId, queryText, limit = 6) {
+async function loadProjectDocuments(projectId, queryText, limit = 8) {
   const sb = getSupabase();
   const out = [];
   if (!sb || !projectId) return out;
@@ -708,10 +708,34 @@ async function loadProjectDocuments(projectId, queryText, limit = 6) {
     const embedding = (await embedRes.json()).data?.[0]?.embedding;
     if (!embedding) return out;
     const { data: hits } = await sb.rpc('match_project_documents', { p_project_id: projectId, query_embedding: embedding, match_limit: limit });
+    // A hit on one section brings in the WHOLE file it belongs to (best-matching files first), so Nora reads the
+    // document itself and not just the closest fragments. The category budget (12,000 characters) is the only limit;
+    // a file that will not fit whole is cut after the sections that matched.
+    const BUDGET = 11000;
+    let used = 0;
+    const done = new Set();
     for (const h of hits || []) {
+      const isFile = h.metadata?.source === 'project_file' && h.source_id;
+      const key = isFile ? `file:${h.source_id}` : `row:${h.id}`;
+      if (done.has(key)) continue;
+      done.add(key);
+      let sections = [h];
+      if (isFile) {
+        const { data: all } = await sb.from('project_memory').select('id, source_id, title, content, metadata, created_at')
+          .eq('project_id', projectId).eq('source_type', 'document').eq('source_id', h.source_id);
+        if (all?.length) sections = all.sort((x, y) => (x.metadata?.section || 0) - (y.metadata?.section || 0));
+      }
       const label = h.metadata?.file_name || h.title || 'project file';
-      const part = h.metadata?.section ? ` (section ${h.metadata.section} of ${h.metadata.of})` : '';
-      out.push({ id: h.id, content: `[From ${label}${part}]\n${h.content}`, date: h.created_at, evidential_status: 'project_file_text' });
+      const text = sections.map((x) => x.content).join('\n');
+      const chunk = `[From ${label}${isFile ? ' — complete text' : ''}]\n${text}`;
+      if (used + chunk.length > BUDGET) {
+        if (!out.some((o) => o.evidential_status === 'project_file_text')) {
+          out.push({ id: h.id, content: chunk.slice(0, BUDGET), date: h.created_at, evidential_status: 'project_file_text' });
+        }
+        break;
+      }
+      out.push({ id: h.id, content: chunk, date: h.created_at, evidential_status: 'project_file_text' });
+      used += chunk.length;
     }
   } catch (err) {
     console.warn('[ely-smart] project documents lookup failed (non-fatal):', err.message);
