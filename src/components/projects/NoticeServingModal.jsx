@@ -83,13 +83,23 @@ export default function NoticeServingModal({ project, ao, aos = [], defaultSecti
   // when the project only has one AO, so there's nothing meaningful
   // left to choose, but the picker itself still looks and works the
   // same as it always has.
-  const [selectedAOKeys, setSelectedAOKeys] = useState(
-    lockedToSingleAO && ao ? [aoKey(ao)] : (initialSelectedAO ? [aoKey(initialSelectedAO)] : [])
-  );
+  // Coming back from the review screen ("Back to Edit") the form is reopened with what was served, so the same
+  // owners stay ticked and the works typed against them show again.
+  const [selectedAOKeys, setSelectedAOKeys] = useState(() => {
+    if (lockedToSingleAO && ao) return [aoKey(ao)];
+    if (Array.isArray(prefillData?.aos) && prefillData.aos.length) return prefillData.aos.map(aoKey);
+    return initialSelectedAO ? [aoKey(initialSelectedAO)] : [];
+  });
 
   // Per-section, per-AO selection: { [sectionKey]: Set of aoKeys }
   // When single AO locked, all selected sections apply to that AO automatically
-  const [sectionAOMap, setSectionAOMap] = useState({});
+  const [sectionAOMap, setSectionAOMap] = useState(() => {
+    const out = {};
+    Object.entries(prefillData?.aoSectionMap || {}).forEach(([ak, secs]) => {
+      (secs || []).forEach(sec => { (out[sec] = out[sec] || new Set()).add(ak); });
+    });
+    return out;
+  });
 
   // Which sections are globally selected (at least one AO assigned)
   const [selected, setSelected] = useState(defaultSections || []);
