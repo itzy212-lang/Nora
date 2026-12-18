@@ -30,6 +30,11 @@ export default function NewProjectCard({ proposal, email = null }) {
     setError('');
     try {
       const { form, sameAddr } = proposalToForm(proposal);
+      // The email the project was set up from: its sender is the owner's contact, so their address goes on the first
+      // owner when the email itself named no address for that owner.
+      const senderAddr = String(email?.sender_email || email?.from_email || '').trim();
+      const ownerKey = form.role === 'AO' ? 'ao1' : 'bo1';
+      if (senderAddr && !String(form[ownerKey]?.email || '').trim()) form[ownerKey].email = senderAddr;
       const ref = await getNextRef();
       const { data: { user } } = await sb.auth.getUser();
       const project = await createProjectRecord({
