@@ -6,6 +6,7 @@ import { useApp } from '../../state/appStore';
 import ChatMessage, { normaliseDraftText } from './ChatMessage';
 import ChatInputBar from '../shared/ChatInputBar';
 import NewProjectCard from './NewProjectCard';
+import SaveToProjectBar, { looksLikeLetter } from './SaveToProjectBar';
 import { uid } from '../../utils/formatters';
 import sb from '../../supabaseClient';
 
@@ -1363,6 +1364,7 @@ export default function MainChat({ onOpenComposer, onClose }) {
                     onAttachQuote={handleAttachQuote}
                     onPreviewQuote={handlePreviewQuote}
                   />
+                  {looksLikeLetter(msg) && <SaveToProjectBar text={msg.draft || msg.content} projects={state.projects || []} defaultProjectId={selectedProjectId || ''} />}
                   {msg.newProjectProposal && <NewProjectCard proposal={msg.newProjectProposal} email={msg.newProjectEmail || null} />}
                   {msg.memorySaveProposal && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 16px 12px', padding: '10px 14px', background: 'var(--bg2)', borderRadius: 12, border: '1px solid var(--border)' }}>
