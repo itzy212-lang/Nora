@@ -179,10 +179,13 @@ export default function App() {
 
   useEffect(() => {
     if (!sb) { setAuthChecked(true); return; }
+    // The splash screen waits for this check. If it never answers (a phone that has just woken up, a stale sign-in that is
+    // being refreshed, a dropped connection) or fails, the app used to sit on the splash screen for ever. It now gives up
+    // after 8 seconds and carries on; if the sign-in does arrive later, onAuthStateChange below still signs the user in.
+    const giveUp = setTimeout(() => setAuthChecked(true), 8000);
     sb.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) dispatch({ type: 'SET_USER', payload: session.user });
-      setAuthChecked(true);
-    });
+    }).catch(() => {}).finally(() => { clearTimeout(giveUp); setAuthChecked(true); });
     // Fixed 2026-09-17, real, confirmed bug — this was the actual
     // cause of navigating between screens (e.g. Inbox -> Invoicing ->
     // Inbox) appearing to wipe and reload everything, not just email:
@@ -208,7 +211,7 @@ export default function App() {
         dispatch({ type: 'SET_USER', payload: null });
       }
     });
-    return () => subscription.unsubscribe();
+    return () => { clearTimeout(giveUp); subscription.unsubscribe(); };
   }, [dispatch]);
 
   useEffect(() => {
