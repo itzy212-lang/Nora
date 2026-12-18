@@ -680,6 +680,45 @@ async function semanticSearchProject(projectId, userPrompt, limit = 20) {
   }
 }
 
+// 18 Dec 2026: passages from the project's own files (and letters saved to the project) have their own search, so the
+// thousands of email facts cannot outrank them, and their own working-memory category (projectDocuments). Also lists
+// which files have been read and which were left out (drawings etc.), so Nora can say "that one wasn't read".
+async function loadProjectDocuments(projectId, queryText, limit = 6) {
+  const sb = getSupabase();
+  const out = [];
+  if (!sb || !projectId) return out;
+  try {
+    const { data: files } = await sb.from('project_documents').select('name, status, reason').eq('project_id', projectId).order('indexed_at', { ascending: false }).limit(60);
+    if (files?.length) {
+      const read = files.filter(f => f.status === 'indexed').map(f => f.name);
+      const left = files.filter(f => f.status !== 'indexed').slice(0, 15).map(f => `${f.name} (${f.reason || f.status})`);
+      out.push({
+        id: 'project_files_index',
+        content: `FILES IN THIS PROJECT'S FOLDER. Read into project memory: ${read.length ? read.join('; ') : 'none yet'}.${left.length ? ` Not read: ${left.join('; ')}.` : ''}`,
+        evidential_status: 'project_file_index',
+      });
+    }
+    const OPENAI_KEY = process.env.OPENAI_API_KEY;
+    if (!OPENAI_KEY || !queryText) return out;
+    const embedRes = await fetch('https://api.openai.com/v1/embeddings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_KEY}` },
+      body: JSON.stringify({ model: 'text-embedding-3-small', input: String(queryText).slice(0, 8000), dimensions: 1536 }),
+    });
+    if (!embedRes.ok) return out;
+    const embedding = (await embedRes.json()).data?.[0]?.embedding;
+    if (!embedding) return out;
+    const { data: hits } = await sb.rpc('match_project_documents', { p_project_id: projectId, query_embedding: embedding, match_limit: limit });
+    for (const h of hits || []) {
+      const label = h.metadata?.file_name || h.title || 'project file';
+      const part = h.metadata?.section ? ` (section ${h.metadata.section} of ${h.metadata.of})` : '';
+      out.push({ id: h.id, content: `[From ${label}${part}]\n${h.content}`, date: h.created_at, evidential_status: 'project_file_text' });
+    }
+  } catch (err) {
+    console.warn('[ely-smart] project documents lookup failed (non-fatal):', err.message);
+  }
+  return out;
+}
+
 // ── Clause library: match a new clause request against the user's own
 // saved example clauses ────────────────────────────────────────────────
 // Added 2026-09-10, on request: reuses the same embedding pattern as
@@ -1207,7 +1246,10 @@ async function runV2Pipeline({
   const alreadyIncludedIds = new Set([
     ...orderedEmailContext.map((e) => e.id).filter(Boolean),
   ]);
-  const { emailChatResults, memoryResults } = splitSemanticResults(searchResults);
+  const split = splitSemanticResults(searchResults);
+  const { emailChatResults } = split;
+  // Sections of project files come through projectDocuments below, not through the general memory search.
+  const memoryResults = split.memoryResults.filter((r) => r.metadata?.source_type !== 'document' && r.metadata?.source_type !== 'saved_letter');
   const semanticResultsFiltered = filterByMatchedAnchor(
     excludeExistingIds(emailChatResults, alreadyIncludedIds),
     { project, requestText }
@@ -1221,6 +1263,9 @@ async function runV2Pipeline({
   // may still surface additional memory rows not already covered — those
   // are merged in as a supplement, deduped against the direct set by ID,
   // never replacing it.
+  const projectDocuments = effectiveProjectId && prompt
+    ? await loadProjectDocuments(effectiveProjectId, buildConversationSearchQuery(prompt, chatHistory))
+    : [];
   const directProjectMemory = extractProjectMemory(projectBundle);
   const directMemoryIds = new Set(directProjectMemory.map((m) => m.id).filter(Boolean));
   const supplementalMemoryFromSearch = filterByMatchedAnchor(
@@ -1315,6 +1360,7 @@ async function runV2Pipeline({
       author: r.metadata?.sender_name || r.metadata?.role, evidential_status: `semantic_${r.content_type}`,
     })),
     projectMemory: [...directProjectMemory, ...supplementalMemoryFromSearch],
+    projectDocuments,
     projectChatHistory,
     chatHistory: (chatHistory || []).slice(-40).map((m, i) => ({ id: `history_${i}`, content: `${m.role}: ${m.content}` })),
   };

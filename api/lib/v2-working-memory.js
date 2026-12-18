@@ -72,6 +72,7 @@ const DRAFT_LENGTH_THRESHOLD = 300; // matches src/hooks/useEly.js's own thresho
 const CATEGORY_BUDGETS = Object.freeze({
   projectFacts: 14000,      // matches V1's compactJson(bundleWithoutNotes, 14000)
   projectMemory: 10000,     // deliberately capped, unlike V1's uncapped section
+  projectDocuments: 12000,  // 18 Dec 2026: passages read from the project's own files and saved letters; own budget so the 100 newest memory facts cannot use it up
   projectChatHistory: 8000, // matches V1's ALL PROJECT NOTES & CHAT cap
   keywordMatches: 12000,    // 26 Nov 2026: quotations around literal times/dates in email bodies; 30 Nov 2026: plus emails of a day the user names ("on the third")
 });
@@ -93,12 +94,13 @@ const CATEGORY_PRIORITY = Object.freeze([
   'confirmedProjectAnchors',
   'projectFacts',
   'projectMemory',
+  'projectDocuments',
   'projectChatHistory',
   'semanticResults',
   'chatHistory',
 ]);
 
-const PROTECTED_CATEGORIES = Object.freeze(['confirmedProjectAnchors', 'currentDraftState', 'projectMemory']);
+const PROTECTED_CATEGORIES = Object.freeze(['confirmedProjectAnchors', 'currentDraftState', 'projectMemory', 'projectDocuments']);
 // projectMemory added (2026-08-06 verification): must be governed by its
 // character budget alone, not the general 8-item cap — otherwise a 9th+
 // valid standing fact would be silently dropped even with budget to

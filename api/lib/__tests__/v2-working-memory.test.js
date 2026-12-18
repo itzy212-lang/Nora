@@ -28,6 +28,7 @@ describe('assembleWorkingMemory — priority order', () => {
       'confirmedProjectAnchors',
       'projectFacts',
       'projectMemory',
+      'projectDocuments', // 18 Dec 2026: passages from project files and saved letters, own budget
       'projectChatHistory',
       'semanticResults',
       'chatHistory',
@@ -612,5 +613,17 @@ describe('filterByMatchedAnchor — shared town/postcode must not discard corres
   it('keeps an email that only shares London / the postcode, drops one about the other owner', () => {
     const out = filterByMatchedAnchor(items, { project, requestText: 'Is this project, 20 Harcourt Road, agreed on a third surveyor?' });
     expect(out.map(i => i.id)).toEqual(['reply']);
+  });
+});
+
+describe('projectDocuments category (18 Dec 2026)', () => {
+  it('has its own budget, so a full projectMemory cannot crowd out passages read from project files', () => {
+    const facts = Array.from({ length: 60 }, (_, i) => ({ id: `f${i}`, content: 'fact '.repeat(60) })); // ~18,000 chars, over the 10,000 budget
+    const wm = assembleWorkingMemory({
+      projectMemory: facts,
+      projectDocuments: [{ id: 'd1', content: '[From title register]\nPROPRIETOR: A B of 290 Long Lane' }],
+    });
+    expect(wm.included.some((i) => i.category === 'projectDocuments' && i.source_id === 'd1')).toBe(true);
+    expect(CATEGORY_BUDGETS.projectDocuments).toBeGreaterThan(0);
   });
 });
