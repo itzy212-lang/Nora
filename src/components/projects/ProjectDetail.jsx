@@ -3485,7 +3485,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
   useEffect(() => {
     if (!project?.id || !(project.onedrive_folder_id || project.google_drive_folder_id)) return undefined;
     const key = `nora.docIndex.${project.id}`;
-    try { if (Date.now() - Number(localStorage.getItem(key) || 0) < 6 * 3600 * 1000) return undefined; } catch { /* no storage: just run */ }
+    try { if (Date.now() - Number(localStorage.getItem(key) || 0) < 10 * 60 * 1000) return undefined; } catch { /* no storage: just run */ }
     let cancelled = false;
     (async () => {
       try {
