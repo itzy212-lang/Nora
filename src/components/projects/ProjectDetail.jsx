@@ -8,6 +8,7 @@ import TaskEditModal from './TaskEditModal';
 import LandRegistryUpload from './LandRegistryUpload';
 import { useEly } from '../../hooks/useEly';
 import AddAdjoiningOwnerCard from '../chat/AddAdjoiningOwnerCard';
+import { freshenProjectDocuments, freshenProjectDocumentsWithin } from '../../utils/indexProjectDocuments';
 import { usePendingReply, markPendingReply, clearPendingReply } from '../../hooks/usePendingReply';
 import { saveAdjoiningOwners } from '../../utils/adjoiningOwners';
 import { sortAOsNumerically } from '../../utils/aoUtils';
@@ -2471,6 +2472,8 @@ function ProjectChat({ project, onOpenComposer, onAddAdjoiningOwner }) {
 
     sendingRef.current = true;
     try {
+      // A file saved to the project folder a moment ago is read in first (at most a 20 second wait, and only if the folder was not checked in the last minute).
+      await freshenProjectDocumentsWithin(project, 20000);
       const result = await send(promptForEly, {
         projectId,
         onUserSaved: (sid) => markPendingReply(projectId ? `project_chat.${projectId}` : null, sid),
@@ -2530,7 +2533,7 @@ function ProjectChat({ project, onOpenComposer, onAddAdjoiningOwner }) {
     } finally {
       sendingRef.current = false;
     }
-  }, [input, attachedFiles, loading, uploading, send, projectId, refreshProjectSessions]);
+  }, [input, attachedFiles, loading, uploading, send, projectId, project, refreshProjectSessions]);
 
   const sortedSessions = [...(projectSessions || [])].sort((a, b) => {
     const at = new Date(a.last_message_at || a.updated_at || a.created_at || 0).getTime();
@@ -3480,28 +3483,11 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
 
   upcoming.sort((a, b) => new Date(a.date) - new Date(b.date));
 
-  // Reads the project's new documents (not drawings or structural calculations) into Nora's project memory, quietly, at
-  // most once every six hours per project. Only files not yet read are processed; see api/index-project-documents.js.
+  // Reads the project's new documents (not drawings or structural calculations) into Nora's project memory, quietly,
+  // when the project opens. Project Chat also does it just before answering. See api/index-project-documents.js.
   useEffect(() => {
-    if (!project?.id || !(project.onedrive_folder_id || project.google_drive_folder_id)) return undefined;
-    const key = `nora.docIndex.${project.id}`;
-    try { if (Date.now() - Number(localStorage.getItem(key) || 0) < 10 * 60 * 1000) return undefined; } catch { /* no storage: just run */ }
-    let cancelled = false;
-    (async () => {
-      try {
-        for (let i = 0; i < 12 && !cancelled; i++) {
-          const res = await fetch('/api/index-project-documents', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ project_id: project.id, max_files: 4 }),
-          });
-          const d = await res.json().catch(() => ({}));
-          if (!res.ok) return;
-          if (d.done) { try { localStorage.setItem(key, String(Date.now())); } catch { /* ignore */ } return; }
-        }
-      } catch { /* best effort */ }
-    })();
-    return () => { cancelled = true; };
-  }, [project?.id, project?.onedrive_folder_id, project?.google_drive_folder_id]);
+    if (project?.id) freshenProjectDocuments(project, { minAgeMs: 10 * 60 * 1000 });
+  }, [project?.id, project?.onedrive_folder_id, project?.google_drive_folder_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (tab !== 'emails' || !sb) return;
