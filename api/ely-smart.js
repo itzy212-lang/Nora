@@ -1458,6 +1458,13 @@ async function runV2Pipeline({
   // Carried on the diagnostics object (after it was logged above) so the call
   // site's destructuring, which several tests pin, stays exactly as it was.
   diagnostics.new_project_proposal = projectSplit.proposal;
+  if (surface === 'main_chat') {
+    // Shows whether a new-project request produced a card: marker present in the model's reply, and whether it parsed.
+    const sawMarker = typeof replyText === 'string' && replyText.includes('<<<NEW_PROJECT>>>');
+    if (sawMarker || /create project|new project|card/i.test(String(replyText || ''))) {
+      console.log('[nora-v2] new-project', { markerInReply: sawMarker, proposalParsed: !!projectSplit.proposal, mode: modeHint });
+    }
+  }
   return { replyText: correctedReply, draft: correctedDraft, diagnostics };
 }
 
