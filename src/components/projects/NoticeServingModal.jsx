@@ -87,7 +87,8 @@ export default function NoticeServingModal({ project, ao, aos = [], defaultSecti
   // owners stay ticked and the works typed against them show again.
   const [selectedAOKeys, setSelectedAOKeys] = useState(() => {
     if (lockedToSingleAO && ao) return [aoKey(ao)];
-    if (Array.isArray(prefillData?.aos) && prefillData.aos.length) return prefillData.aos.map(aoKey);
+    const back = prefillData?.batchAOs || prefillData?.aos;
+    if (Array.isArray(back) && back.length) return back.map(aoKey);
     return initialSelectedAO ? [aoKey(initialSelectedAO)] : [];
   });
 
