@@ -65,7 +65,7 @@ describe('surface contract ownership', () => {
   it('tells the model never to invent and that the app, not Nora, creates the project', () => {
     const c = buildSurfaceContract('main_chat', 'discuss');
     expect(c).toMatch(/never invent/i);
-    expect(c).toMatch(/Confirm|confirmation card/);
+    expect(c).toMatch(/Create project|confirmation card/);
     expect(c).toMatch(/EXACTLY/);
   });
 

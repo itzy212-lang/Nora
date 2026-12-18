@@ -40,8 +40,12 @@ export default function NewProjectCard({ proposal, email = null }) {
       // The email Nora read to build this project goes into it too, as if it had been linked from the Inbox.
       if (email?.id) {
         try {
-          const { linkEmailToProject } = await import('../email/Inbox');
-          await linkEmailToProject(email, project.id, 'new_project_from_chat');
+          // Already linked (the app can match an email to a new project by its address)? Then leave it alone.
+          const { data: row } = await sb.from('emails').select('project_id').eq('id', email.id).maybeSingle();
+          if (row?.project_id !== project.id) {
+            const { linkEmailToProject } = await import('../email/Inbox');
+            await linkEmailToProject(email, project.id, 'new_project_from_chat');
+          }
           setLinkResult('linked');
         } catch (linkErr) {
           setLinkResult(linkErr?.message || 'The email could not be linked.');
