@@ -662,6 +662,10 @@ export default function MainChat({ onOpenComposer, onClose }) {
         // Set when the reply proposes a new project from a linked email — shown
         // as a confirm card; nothing is created until the user presses Create.
         newProjectProposal: result.pending_project || null,
+        // The email open in the chat when the project was proposed, so the new project can take it.
+        newProjectEmail: result.pending_project
+          ? (selectedEmailContext?.raw || (selectedEmailContext?.emailId ? { id: selectedEmailContext.emailId, thread_id: selectedEmailContext.threadId || null } : null))
+          : null,
       }]);
       return;
     }
@@ -1359,7 +1363,7 @@ export default function MainChat({ onOpenComposer, onClose }) {
                     onAttachQuote={handleAttachQuote}
                     onPreviewQuote={handlePreviewQuote}
                   />
-                  {msg.newProjectProposal && <NewProjectCard proposal={msg.newProjectProposal} />}
+                  {msg.newProjectProposal && <NewProjectCard proposal={msg.newProjectProposal} email={msg.newProjectEmail || null} />}
                   {msg.memorySaveProposal && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 16px 12px', padding: '10px 14px', background: 'var(--bg2)', borderRadius: 12, border: '1px solid var(--border)' }}>
                       <span style={{ fontSize: 13, color: 'var(--text2)', flex: 1 }}>💾 {msg.memorySaveProposal.suggestion}</span>

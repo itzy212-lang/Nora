@@ -1524,7 +1524,7 @@ async function insertProjectMemoryForEmail(email, projectId, source = 'manual_in
   }
 }
 
-async function linkEmailToProject(email, projectId, source = 'manual_inbox_link') {
+export async function linkEmailToProject(email, projectId, source = 'manual_inbox_link') {
   if (!sb || !email || !projectId) return;
 
   const updatePayload = {
@@ -2026,6 +2026,26 @@ function EmailPreview({ email, onOpenReply, onDraftWithEly, onEmailLinked, onBac
   const fromSender = email.sender_email ? (email.sender_name ? `${email.sender_name} <${email.sender_email}>` : email.sender_email) : null;
   const hasRecipients = !!fromSender || toRecipients.length > 0 || ccRecipients.length > 0 || bccRecipients.length > 0;
 
+  // One address in the recipients popup, with a Copy button (so an address never has to be fetched from Outlook/Gmail).
+  const bareAddress = (text) => { const m = String(text).match(/<([^>]+)>/); return (m ? m[1] : String(text)).trim(); };
+  const AddressRow = ({ text }) => {
+    const [copied, setCopied] = useState(false);
+    const copy = async () => {
+      const addr = bareAddress(text);
+      try { await navigator.clipboard.writeText(addr); }
+      catch {
+        try { const t = document.createElement('textarea'); t.value = addr; document.body.appendChild(t); t.select(); document.execCommand('copy'); document.body.removeChild(t); } catch {}
+      }
+      setCopied(true); setTimeout(() => setCopied(false), 1500);
+    };
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
+        <span style={{ minWidth: 0, wordBreak: 'break-word' }}>{text}</span>
+        <button type="button" onClick={copy} style={{ flexShrink: 0, fontSize: 11, padding: '2px 8px', borderRadius: 99, border: '1px solid var(--border)', background: 'var(--bg3)', color: copied ? 'var(--green, #16a34a)' : 'var(--blue)', cursor: 'pointer' }}>{copied ? 'Copied' : 'Copy'}</button>
+      </div>
+    );
+  };
+
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, position: 'relative' }}>
       {showSavePopup && <SaveAttachmentPopup email={email} attachments={attachments} onDismiss={() => setShowSavePopup(false)} />}
@@ -2039,7 +2059,7 @@ function EmailPreview({ email, onOpenReply, onDraftWithEly, onEmailLinked, onBac
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div style={{ fontSize: 12, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
             {/* Small button to see all recipients — FIRST on left */}
-            {(toRecipients.length > 0 || ccRecipients.length > 0 || bccRecipients.length > 0) && (
+            {hasRecipients && (
               <button 
                 onClick={() => setShowRecipientsPopup(true)}
                 title="Show all recipients"
@@ -2089,7 +2109,7 @@ function EmailPreview({ email, onOpenReply, onDraftWithEly, onEmailLinked, onBac
               {fromSender && (
                 <div style={{ marginBottom: 10 }}>
                   <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text3)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>From</div>
-                  <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, wordBreak: 'break-word' }}>{fromSender}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, wordBreak: 'break-word' }}><AddressRow text={fromSender} /></div>
                 </div>
               )}
 
@@ -2097,7 +2117,7 @@ function EmailPreview({ email, onOpenReply, onDraftWithEly, onEmailLinked, onBac
                 <div style={{ marginBottom: 10 }}>
                   <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text3)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>To</div>
                   <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, wordBreak: 'break-word' }}>
-                    {toRecipients.map((r, i) => <div key={i}>{r}</div>)}
+                    {toRecipients.map((r, i) => <AddressRow key={i} text={r} />)}
                   </div>
                 </div>
               )}
@@ -2106,7 +2126,7 @@ function EmailPreview({ email, onOpenReply, onDraftWithEly, onEmailLinked, onBac
                 <div style={{ marginBottom: 10 }}>
                   <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text3)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>CC</div>
                   <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, wordBreak: 'break-word' }}>
-                    {ccRecipients.map((r, i) => <div key={i}>{r}</div>)}
+                    {ccRecipients.map((r, i) => <AddressRow key={i} text={r} />)}
                   </div>
                 </div>
               )}
@@ -2115,7 +2135,7 @@ function EmailPreview({ email, onOpenReply, onDraftWithEly, onEmailLinked, onBac
                 <div>
                   <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text3)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>BCC</div>
                   <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6, wordBreak: 'break-word' }}>
-                    {bccRecipients.map((r, i) => <div key={i}>{r}</div>)}
+                    {bccRecipients.map((r, i) => <AddressRow key={i} text={r} />)}
                   </div>
                 </div>
               )}

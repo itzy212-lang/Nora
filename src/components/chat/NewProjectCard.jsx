@@ -14,11 +14,12 @@ import { useProjects } from '../../hooks/useProjects';
 
 const label = { fontSize: 11, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.55px' };
 
-export default function NewProjectCard({ proposal }) {
+export default function NewProjectCard({ proposal, email = null }) {
   const { loadProjects } = useProjects();
   const [status, setStatus] = useState('idle'); // idle | creating | done | cancelled | error
   const [error, setError] = useState('');
   const [created, setCreated] = useState(null);
+  const [linkResult, setLinkResult] = useState(''); // '' | 'linked' | error text
 
   const problems = proposalProblems(proposal);
   const owners = proposal.owners || [];
@@ -36,6 +37,16 @@ export default function NewProjectCard({ proposal }) {
         boSameAddr: form.role === 'BO' && sameAddr,
         aoSameAddr: form.role === 'AO' && sameAddr,
       });
+      // The email Nora read to build this project goes into it too, as if it had been linked from the Inbox.
+      if (email?.id) {
+        try {
+          const { linkEmailToProject } = await import('../email/Inbox');
+          await linkEmailToProject(email, project.id, 'new_project_from_chat');
+          setLinkResult('linked');
+        } catch (linkErr) {
+          setLinkResult(linkErr?.message || 'The email could not be linked.');
+        }
+      }
       await loadProjects();
       setCreated(project);
       setStatus('done');
@@ -58,6 +69,8 @@ export default function NewProjectCard({ proposal }) {
         <div style={{ fontSize: 12.5, color: 'var(--text2)', marginTop: 4 }}>
           {created.bo_premise_address || created.ao_premise_address} — you’ll find it under Projects.
         </div>
+        {linkResult === 'linked' && <div style={{ fontSize: 12.5, color: 'var(--text2)', marginTop: 4 }}>The email is linked to the project.</div>}
+        {linkResult && linkResult !== 'linked' && <div style={{ fontSize: 12.5, color: '#b45309', marginTop: 4 }}>The project is created, but the email could not be linked: {linkResult}</div>}
       </div>
     );
   }
