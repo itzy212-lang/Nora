@@ -1832,6 +1832,7 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
           (eligibility.framing ? '\n\nAVAILABILITY CONTEXT (this is why a response is going out now rather than Itzik replying personally - see the brain rule on when this belongs in the reply at all):\n' + eligibility.framing : '');
 
         // Independent professional sensitivity decision before drafting or booking anything.
+        let holdMode = false;
         if (email.project_id) {
           const safetyResponse = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
@@ -1849,18 +1850,16 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
           if (!safetyResponse.ok) throw new Error('Professional safety assessment unavailable');
           const safety = JSON.parse((await safetyResponse.json()).choices?.[0]?.message?.content || '{}');
           if (safety.safe !== true) {
-            const { error: holdError } = await supabase.from('email_auto_drafts').insert({
-              email_id: email.id, project_id: email.project_id, thread_id: email.thread_id || null,
-              subject: email.subject || null, body: null, to_email: email.sender_email,
-              to_name: email.sender_name, status: 'skipped', generated_by: 'cron-auto-draft',
-              model: modelFor('email_draft_auto').model
-            });
-            if (holdError) throw holdError;
-            console.log('[cron-auto-draft] Held for professional review:', email.id, '- reason:', String(safety.reason || 'none given').slice(0, 300));
-            skip('held for professional review');
-            continue;
+            // Changed 18 Dec 2026, on request: a held email used to get no reply at all (a silent
+            // 'skipped' row), and nothing may sit in the owner's draft box for review either. It now gets
+            // a reply that says nothing about the substance, through the normal send path (so every
+            // wait / back-and-forth / not-addressed rule above still applies first).
+            holdMode = true;
+            console.log('[cron-auto-draft] Held for professional review (holding reply only):', email.id, '- reason:', String(safety.reason || 'none given').slice(0, 300));
           }
         }
+        const HOLD_MODE_BLOCK = '\n\nHOLDING REPLY ONLY (MANDATORY, overrides everything above): this email touches a matter that needs ' + 'Itzik personally, so you may NOT answer, address, explain, summarise, agree, disagree, concede or comment on ANY substance: ' + 'nothing about fees, payment, notices, notice scope, awards, surveyors, the Act, dates or what anyone should do. ' + 'If the email contains nothing that needs a response, output <<<SKIP_NOT_ADDRESSED>>> as normal. Otherwise write 2-3 plain sentences: ' + 'thank them, say the email has been received and will be passed to Itzik, and that he will come back to them. Never say he has read or reviewed it, never promise a time, ' + 'never say a payment will be made or a point is accepted. Do not use <<<NEEDS_REVIEW>>>; there is nothing in a holding reply that could be wrong. Use the standard sign-off.';
+        const draftUserPrompt = holdMode ? userPrompt + HOLD_MODE_BLOCK : userPrompt;
         let rawDraftBody;
         {
           const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -1882,7 +1881,7 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
               max_completion_tokens: modelFor('email_draft_auto').maxCompletionTokens,
               messages: [
                 { role: 'developer', content: personalise(NORA_DRAFT_BRAIN, identityFor(ownerUserId)) },
-                { role: 'user', content: personalise(userPrompt, identityFor(ownerUserId)) },
+                { role: 'user', content: personalise(draftUserPrompt, identityFor(ownerUserId)) },
               ],
             }),
           });
@@ -1945,7 +1944,8 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
         // blocks auto-send by itself; NEEDS_REVIEW is what blocks it
         // now. See the brain's own TWO DIFFERENT MARKERS section.
         const draftNeedsFollowup = rawDraftBody.includes('<<<NEEDS_FOLLOWUP>>>');
-        const draftNeedsReview = rawDraftBody.includes('<<<NEEDS_REVIEW>>>');
+        // A holding reply (holdMode) carries no content that could be wrong, so it never waits for review.
+        const draftNeedsReview = !holdMode && rawDraftBody.includes('<<<NEEDS_REVIEW>>>');
         const draftBody = rawDraftBody
           .replace('<<<SKIP_NOT_ADDRESSED>>>', '')
           .replace('<<<NEEDS_FOLLOWUP>>>', '')
