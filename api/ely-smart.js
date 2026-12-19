@@ -1520,7 +1520,8 @@ async function runV2Pipeline({
 
   // Analysis-only log of drafting exchanges (inbox drafting, Draft with Nora, clause requests). Kept in its own
   // table, never read back into project memory, chat history or any prompt. Non-fatal; never blocks the reply.
-  if (modeHint === 'draft' || surface === 'inbox_draft' || surface === 'clause_request') {
+  const isSilentThreadRead = /^\s*SILENT THREAD READ/i.test(prompt || '');
+  if (!isSilentThreadRead && (modeHint === 'draft' || surface === 'inbox_draft' || surface === 'clause_request')) {
     try {
       const sbLog = getSupabase();
       if (sbLog) {
