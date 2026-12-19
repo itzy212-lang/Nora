@@ -2107,10 +2107,14 @@ Itzik Darel is primarily a party wall surveyor but also handles general construc
         } catch (verifyErr) {
           console.warn('[cron-auto-draft] Could not verify sender against project parties:', verifyErr.message);
         }
-        if (autoSendEnabled && !draftNeedsReview && !senderVerifiedForProject) {
+        // 19 Dec 2026, on request: a pure holding reply ("received, Itzik will come back to you") states nothing about
+        // any matter, so it cannot disclose one client's facts to another. The sender check is therefore only
+        // required for a reply that has real content. holdMode replies are constrained to that wording above.
+        const senderCheckSatisfied = senderVerifiedForProject || holdMode;
+        if (autoSendEnabled && !draftNeedsReview && !senderCheckSatisfied) {
           console.warn('[cron-auto-draft] Held back from auto-send (draft saved for review): the sender is not a recorded party on project', email.project_id, '- the email may be filed under the wrong project. email', email.id);
         }
-        if (autoSendEnabled && !draftNeedsReview && senderVerifiedForProject) {
+        if (autoSendEnabled && !draftNeedsReview && senderCheckSatisfied) {
           try {
             // Fixed before shipping: the manual send path (Inbox.jsx)
             // sets sender_email to the actual sending user's email,
