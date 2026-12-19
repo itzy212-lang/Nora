@@ -387,7 +387,9 @@ function normaliseEmailRecord(email = {}) {
     cc: email.cc || email.cc_email || email.cc_recipients || '',
     subject: firstNonEmpty(email.subject, email.title),
     date: firstNonEmpty(email.received_at, email.sent_at, email.date, email.created_at, email.updated_at),
-    body: stripHtml(body).slice(0, 4000),
+    // 19 Dec 2026: was 4000, which cut a formal letter of about 8,500 characters in half (Mr Shah's 18 Dec email lost its
+    // boundary-surveyor proposal, its 21-day deadline and the front wall/fence claim). Long letters are read in full.
+    body: stripHtml(body).slice(0, 20000),
   };
 }
 
@@ -1359,7 +1361,7 @@ async function runV2Pipeline({
     // dropped and the model saw email text with no sender or date. Each email now
     // carries a header line, so a chronology can only be built from labelled records.
     selectedEmail: orderedEmailContext.slice(0, 1).map((e) => ({
-      id: e.id, content: (emailEvidenceHeader(e) + (e.body || e.body_preview || '')).slice(0, 4000 + 400),
+      id: e.id, content: (emailEvidenceHeader(e) + (e.body || e.body_preview || '')).slice(0, 20000 + 400),
       date: e.date || e.received_at || e.sent_at, author: e.from || e.sender_name || e.sender_email,
     })),
     thread: orderedEmailContext.slice(1).map((e) => ({
