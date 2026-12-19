@@ -1518,6 +1518,38 @@ async function runV2Pipeline({
     console.warn('[nora-v2] diagnostics logging failed (non-fatal):', logErr.message);
   }
 
+  // Analysis-only log of drafting exchanges (inbox drafting, Draft with Nora, clause requests). Kept in its own
+  // table, never read back into project memory, chat history or any prompt. Non-fatal; never blocks the reply.
+  if (modeHint === 'draft' || surface === 'inbox_draft' || surface === 'clause_request') {
+    try {
+      const sbLog = getSupabase();
+      if (sbLog) {
+        const em = Array.isArray(scopedEmailContext) ? scopedEmailContext[0] : null;
+        await sbLog.from('draft_interaction_log').insert([{
+          user_id: userId || null,
+          project_id: projectBundle?.project?.id || effectiveProjectId || null,
+          surface: surface || null,
+          mode: modeHint || null,
+          model: modelReturned,
+          user_words: prompt || null,
+          chat_history: Array.isArray(chatHistory) ? chatHistory.slice(-12) : null,
+          email_context: em ? {
+            from: em.sender_name || em.sender_email || em.from || null,
+            subject: em.subject || null,
+            received_at: em.received_at || em.date || null,
+            body: String(em.body || em.body_preview || em.text || '').slice(0, 8000),
+          } : null,
+          reply: replyText || null,
+          draft: splitDraft || null,
+          system_prompt: systemPrompt || null,
+          duration_ms: Date.now() - t0,
+        }]);
+      }
+    } catch (logErr) {
+      console.warn('[nora-v2] draft log failed (non-fatal):', logErr.message);
+    }
+  }
+
   // Added 2026-08-21, real, serious fix — see applyContactCorrections
   // definition for full reasoning: this is now a guaranteed, code-
   // level lookup rather than relying on the model to reproduce
