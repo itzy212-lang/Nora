@@ -238,6 +238,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron-flag-emails",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron-memory-reconcile",
       "schedule": "*/2 * * * *"
     },
