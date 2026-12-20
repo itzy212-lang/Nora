@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import PulseDots from '../shared/PulseDots';
 import { pickableProjects } from '../../utils/finishedProjects';
+import { sortProjectsByAddress } from '../../utils/projectSort';
 import sb from '../../supabaseClient';
 import { getCurrentUserEmail, getCurrentUserUuid, getUserStorageInfo } from '../../utils/getCurrentUserEmail';
 import { toHtml, cleanSignOff, stripEmbeddedImagesFromQuote, logDiag } from '../../utils/draftUtils';
@@ -1568,7 +1569,7 @@ function ProjectLinkBanner({ email, onLinked }) {
     if (email.link_status === 'auto_linked' || email.link_status === 'manually_linked') return;
     // Load active projects for the dropdown
     sb.from('projects').select('id,ref,bo_premise_address,bo,status')
-      .neq('status', 'closed').order('created_at', { ascending: false }).limit(50)
+      .neq('status', 'closed').order('created_at', { ascending: false }).limit(1000)
       .then(({ data }) => setProjects(data || []));
   }, [email, dismissed]);
 
@@ -1601,7 +1602,7 @@ function ProjectLinkBanner({ email, onLinked }) {
       <select value={selected} onChange={e => setSelected(e.target.value)}
         style={{ flex: 1, minWidth: 160, padding: '4px 8px', fontSize: 12.5, borderRadius: 8, border: '1px solid var(--blue)', background: '#fff', color: 'var(--text)', cursor: 'pointer' }}>
         <option value="">Select project…</option>
-        {pickableProjects(projects, selected).map(p => (
+        {sortProjectsByAddress(pickableProjects(projects, selected)).map(p => (
           <option key={p.id} value={p.id}>
             {p.bo_premise_address || p.bo || 'Unknown'}
           </option>
@@ -2432,7 +2433,7 @@ export default function Inbox({ onOpenComposer, onNavigate, resetKey, onLoadMore
     sb.from('projects').select('id,ref,bo_premise_address,bo,status')
       .neq('status', 'closed')
       .order('created_at', { ascending: false })
-      .limit(100)
+      .limit(1000)
       .then(({ data }) => setBulkProjects(data || []));
   }, []);
 
@@ -3635,7 +3636,7 @@ if (syncErr) throw syncErr;
                   <select value={bulkProjectId} onChange={e => setBulkProjectId(e.target.value)}
                     style={{ flex: 1, minWidth: 0, padding: '4px 8px', borderRadius: 99, fontSize: 11.5, border: '1px solid var(--border)', background: 'var(--bg3)', color: 'var(--text2)' }}>
                     <option value="">Link to project…</option>
-                    {bulkProjects.map(p => (
+                    {sortProjectsByAddress(pickableProjects(bulkProjects)).map(p => (
                       <option key={p.id} value={p.id}>{p.bo_premise_address || p.address || p.bo || 'Unknown'}</option>
                     ))}
                   </select>
