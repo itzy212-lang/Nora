@@ -2,6 +2,7 @@ import './lib/log-guard.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import { createClient } from '@supabase/supabase-js';
 import { checkFeature } from './lib/entitlements.js';
+import { plainEmailText, extractEmailFacts } from './lib/email-chunks.js';
 const db = createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY);
 const aiKey = process.env.OPENAI_API_KEY;
 async function openai(path,body) {
@@ -31,15 +32,15 @@ async function processJob(job){
   }
   return 'embeddings_repaired';
  }
- const plain=(email.body||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').slice(0,6500);
- const prompt='Extract durable, actionable facts from this UK party wall surveying project email. Include access attempts and outcomes, appointment progress, outstanding requests, decisions, payments, dates and who is responsible. Do not infer completion from a proposal. Ignore quoted historical email chains when possible. Return ONLY a JSON array of self-contained sentences. Return [] only when there are genuinely no useful facts.\nDate: '+email.received_at+'\nDirection: '+email.direction+'\nSender: '+email.sender_email+'\nSubject: '+email.subject+'\nEmail:\n'+plain;
- const response=await openai('chat/completions',{model:'gpt-4o',temperature:0,max_tokens:1100,messages:[{role:'user',content:prompt}]});
- const raw=(response.choices?.[0]?.message?.content||'').replace(/\`\`\`(?:json)?/g,'').trim();
- let facts=JSON.parse(raw);
- if(!Array.isArray(facts)||facts.some(f=>typeof f!=='string')) throw Error('Invalid extraction format');
+ const plain=plainEmailText(email.body);
+ const build=(part,n,total)=>'Extract durable, actionable facts from this UK party wall surveying project email. Include access attempts and outcomes, appointment progress, outstanding requests, decisions, payments, dates and who is responsible. Do not infer completion from a proposal. Ignore quoted historical email chains when possible. Return ONLY a JSON array of self-contained sentences. Return [] only when there are genuinely no useful facts.'+(total>1?'\nThis is part '+n+' of '+total+' of one long email; extract facts from this part only.':'')+'\nDate: '+email.received_at+'\nDirection: '+email.direction+'\nSender: '+email.sender_email+'\nSubject: '+email.subject+'\nEmail:\n'+part;
+ const call=async prompt=>{const r=await openai('chat/completions',{model:'gpt-4o',temperature:0,max_tokens:1800,messages:[{role:'user',content:prompt}]});return r.choices?.[0]?.message?.content||'[]';};
+ const {facts}=await extractEmailFacts({text:plain,buildPrompt:build,callModel:call});
  if(!facts.length) return 'no_facts';
- for(const fact of facts.slice(0,12)){
-  const embedding=await openai('embeddings',{model:'text-embedding-3-small',input:fact});
+ const emb=await openai('embeddings',{model:'text-embedding-3-small',input:facts});
+ for(let i=0;i<facts.length;i++){
+  const fact=facts[i];
+  const embedding={data:[emb.data[i]]};
   const {error:e}=await db.from('project_memory').insert({project_id:email.project_id,source_type:email.direction==='outgoing'?'email_sent':'email_received',source_id:email.id,title:(email.subject||'Email').slice(0,200),summary:fact,content:fact,embedding:embedding.data[0].embedding,importance_score:0.7,metadata:{email_date:email.received_at,extracted_by:'memory_reconciliation'}});
   if(e) throw Error(e.message);
  }

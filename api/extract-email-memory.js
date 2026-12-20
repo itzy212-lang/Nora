@@ -1,4 +1,5 @@
 import './lib/log-guard.js';
+import { plainEmailText, extractEmailFacts } from './lib/email-chunks.js';
 import { checkFeature } from './lib/entitlements.js';
 import './lib/ai-usage-install.js'; // AI token tracking (api/lib/ai-usage.js)
 import { attributeToProject } from './lib/ai-usage.js';
@@ -86,7 +87,7 @@ export default async function handler(req, res) {
       subject ? `Subject: ${subject}` : null,
     ].filter(Boolean).join('\n');
 
-    const prompt = `You are extracting project memory facts for a party wall surveyor's practice management system.
+    const buildPrompt = (part, n, total) => `You are extracting project memory facts for a party wall surveyor's practice management system.
 
 Read the following email and extract every important fact that should be remembered for this project. 
 
@@ -106,42 +107,34 @@ Example output:
 EMAIL METADATA:
 ${emailContext}
 
-EMAIL BODY:
-${body.slice(0, 6000)}`;
+EMAIL BODY${total > 1 ? ` (part ${n} of ${total} of one long email; extract facts from this part only)` : ''}:
+${part}`;
 
-    const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${OPENAI_API_KEY}` },
-      body: JSON.stringify({
-        model: 'gpt-4o',
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: 800,
-        temperature: 0.1,
-      }),
-    });
-    const openaiData = await openaiRes.json();
-    // Fixed 2026-08-08: a genuine OpenAI API failure (bad key, no
-    // credits, rate limit) previously produced openaiData.choices being
-    // undefined, which silently fell through to '[]' — indistinguishable
-    // from a real 'nothing worth extracting' result. Found while testing
-    // the new automatic-extraction trigger live: two real test emails
-    // with clear, extractable facts both returned 'No facts extracted',
-    // with no way to tell whether that was genuinely true or an API
-    // failure being swallowed. Now surfaced explicitly.
-    if (!openaiRes.ok) {
-      console.error('[extract-email-memory] OpenAI call failed:', openaiData?.error?.type || openaiData?.error?.code || 'unknown error');
-      return res.status(502).json({ error: 'Extraction model call failed', detail: openaiData?.error?.message || 'unknown' });
-    }
-    const raw = openaiData.choices?.[0]?.message?.content?.trim() || '[]';
-    
+    // 20 Dec 2026: the whole email is read, in parts if it is long (it used to stop after 6,000 characters).
     let facts = [];
     try {
-      const cleaned = raw.replace(/```json|```/g, '').trim();
-      facts = JSON.parse(cleaned);
-      if (!Array.isArray(facts)) facts = [];
-    } catch {
-      console.warn('[extract-email-memory] JSON parse failed; model output length', raw.length);
-      facts = [];
+      const result = await extractEmailFacts({
+        text: plainEmailText(body),
+        buildPrompt,
+        callModel: async (prompt) => {
+          const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${OPENAI_API_KEY}` },
+            body: JSON.stringify({ model: 'gpt-4o', messages: [{ role: 'user', content: prompt }], max_tokens: 1800, temperature: 0.1 }),
+          });
+          const openaiData = await openaiRes.json();
+          // A genuine API failure (bad key, no credits, rate limit) is reported, not treated as "no facts".
+          if (!openaiRes.ok) {
+            console.error('[extract-email-memory] OpenAI call failed:', openaiData?.error?.type || openaiData?.error?.code || 'unknown error');
+            throw new Error(openaiData?.error?.message || 'Extraction model call failed');
+          }
+          return openaiData.choices?.[0]?.message?.content?.trim() || '[]';
+        },
+      });
+      facts = result.facts;
+    } catch (e) {
+      console.error('[extract-email-memory] extraction failed:', e.message);
+      return res.status(502).json({ error: 'Extraction model call failed', detail: e.message });
     }
 
     if (!facts.length) {
