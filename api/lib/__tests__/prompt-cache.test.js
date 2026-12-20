@@ -73,11 +73,12 @@ describe('project standing context and two cache positions', () => {
     const r = build([mem('selectedEmail', 'e1', 'THE EMAIL')]);
     const names = r.sections.map((s) => s.name);
     expect(names.indexOf('representation_lock')).toBeLessThan(names.indexOf('project_standing_context'));
-    expect(names.indexOf('project_standing_context')).toBeLessThan(names.indexOf('dynamic_working_memory'));
-    const standing = r.sections.find((s) => s.name === 'project_standing_context').content;
-    expect(standing).toContain('FACTS');
-    expect(standing).toContain('standing memory one');
-    expect(standing).not.toContain('search supplement');
+    expect(names.indexOf('project_standing_context')).toBeLessThan(names.indexOf('project_memory_settled'));
+    expect(names.indexOf('project_memory_settled')).toBeLessThan(names.indexOf('dynamic_working_memory'));
+    expect(r.sections.find((s) => s.name === 'project_standing_context').content).toContain('FACTS');
+    const settled = r.sections.find((s) => s.name === 'project_memory_settled').content;
+    expect(settled).toContain('standing memory one');
+    expect(settled).not.toContain('search supplement');
     expect(r.sections.find((s) => s.name === 'dynamic_working_memory').content).toContain('search supplement');
   });
 
@@ -104,5 +105,47 @@ describe('project standing context and two cache positions', () => {
     expect(parts.map((p) => p.text).join('')).toBe(r.prompt);
     expect(parts.filter((p) => p.prompt_cache_breakpoint).length).toBe(2);
     expect(parts[parts.length - 1].prompt_cache_breakpoint).toBeUndefined();
+  });
+});
+
+
+describe('stored memory layout: date-only labels, settled block and today block', () => {
+  const NOW = new Date('2026-12-20T15:30:00Z');
+  const m = (id, date, content) => ({ category: 'projectMemory', source_id: id, date, author: null, evidential_status: 'project_memory', content });
+  const build = (items) => assembleV2Prompt({
+    universalBrain: brain, effectiveVoice: { text: 'V'.repeat(1200) }, representationLock: 'LOCK', now: NOW,
+    workingMemory: { included: [{ category: 'projectFacts', source_id: 'f', date: null, author: null, evidential_status: 'supplied_context', content: 'FACTS ' + 'f'.repeat(300) }, ...items] },
+    surface: 'project_chat', modeHint: 'discuss',
+  });
+  const old1 = m('11111111-aaaa-bbbb-cccc-000000000001', '2026-12-19T09:00:00.000Z', 'Owner confirmed access.');
+  const old2 = m('22222222-aaaa-bbbb-cccc-000000000002', '2026-11-02T10:00:00.000Z', 'Notice served on No. 43.');
+  const todayItem = m('33333333-aaaa-bbbb-cccc-000000000003', '2026-12-20T14:52:30.000Z', 'Invoices to be settled tomorrow.');
+
+  it('labels each fact with its date only, one per line, without the internal id', () => {
+    const r = build([old1, old2]);
+    const block = r.sections.find((s) => s.name === 'project_memory_settled').content;
+    expect(block).toContain('[2026-12-19] Owner confirmed access.\n[2026-11-02] Notice served on No. 43.');
+    expect(block).not.toContain('11111111');
+    expect(block).not.toContain('projectMemory');
+  });
+
+  it('keeps facts stored today in a separate block after the settled one', () => {
+    const r = build([todayItem, old1, old2]);
+    const names = r.sections.map((s) => s.name);
+    expect(names.indexOf('project_memory_settled')).toBeLessThan(names.indexOf('project_memory_today'));
+    expect(r.sections.find((s) => s.name === 'project_memory_today').content).toContain('[2026-12-20] Invoices to be settled tomorrow.');
+    expect(r.sections.find((s) => s.name === 'project_memory_settled').content).not.toContain('Invoices');
+  });
+
+  it('a new fact stored today leaves the project-level cache position unchanged', () => {
+    const before = build([old1, old2]);
+    const after = build([todayItem, old1, old2]);
+    expect(after.cachePrefixes).toEqual(before.cachePrefixes);
+    expect(after.prompt.startsWith(after.cachePrefixes[1])).toBe(true);
+  });
+
+  it('every stored fact is still in the prompt', () => {
+    const r = build([todayItem, old1, old2]);
+    for (const t of ['Owner confirmed access.', 'Notice served on No. 43.', 'Invoices to be settled tomorrow.']) expect(r.prompt).toContain(t);
   });
 });

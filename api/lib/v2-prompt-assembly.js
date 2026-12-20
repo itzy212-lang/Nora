@@ -226,7 +226,7 @@ function splitNewAoProposal(rawText) {
 const FINAL_VALIDATION_INSTRUCTION =
   'Before returning your response, confirm internally: it answers the actual request; the user\'s objective is preserved; representation is correct; factual claims are supported; nothing has been invented; the effective user voice is preserved; the draft does not contradict itself, repeat itself or expand unnecessarily; the draft follows the user\'s instruction exactly, and any conflict with earlier correspondence is in a separate note after the draft rather than resolved by changing the instruction; a short email has remained short; any supported unrequested suggestion has been kept separate. Confirm it contains only what the user asked to be communicated, with no private analysis from earlier discussion and no retrieved fact the recipient does not need. Only for correspondence genuinely requiring a strategic argument, check that the controlling argument is appropriately prominent; for routine correspondence, preserve the requested substance and stop. Then check every name of a real person and every date or time stated for an appointment, inspection or call against the project or thread data, following REFERRING TO PEOPLE IN CORRESPONDENCE and DICTATION AND FACTUAL CONSISTENCY in the Universal Brain.';
 
-function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, domainKnowledge, workingMemory, surface, modeHint, representationLock, contactsContext, clauseLibraryMatches, inboxSearchContext }) {
+function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, domainKnowledge, workingMemory, surface, modeHint, representationLock, contactsContext, clauseLibraryMatches, inboxSearchContext, now = new Date() }) {
   const sections = [];
   sections.push({ name: 'universal_brain', content: universalBrain || '' });
   // 20 Dec 2026: the user's voice now comes BEFORE the representation lock. The voice is the same on every request for a
@@ -244,7 +244,19 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   const includedMemory = workingMemory?.included || [];
   const standingItems = includedMemory.filter(isStandingProjectItem);
   const requestItems = includedMemory.filter((item) => !isStandingProjectItem(item));
-  if (standingItems.length) sections.push({ name: 'project_standing_context', content: standingItems.map(formatMemoryItem).join('\n\n---\n\n') });
+  // 20 Dec 2026: the stored memory is one short fact per line, headed by its date only (the item's internal id meant
+  // nothing to the model and nearly doubled the block). It is split at the start of today: everything stored before today
+  // forms a settled block that only changes once a day, and facts stored today follow it, so a new email adds to the
+  // small block instead of changing the big one. Same facts, same order (newest first); only labelling and grouping changed.
+  const standingFacts = standingItems.filter((item) => item.category === 'projectFacts');
+  const standingMemory = standingItems.filter((item) => item.category === 'projectMemory');
+  if (standingFacts.length) sections.push({ name: 'project_standing_context', content: standingFacts.map(formatMemoryItem).join('\n\n---\n\n') });
+  const todayStr = new Date(now).toISOString().slice(0, 10);
+  const memoryLine = (item) => `[${String(item.date || 'undated').slice(0, 10)}] ${String(item.content || '').replace(/\s*\n\s*/g, ' ').trim()}`;
+  const settledMemory = standingMemory.filter((item) => !item.date || String(item.date).slice(0, 10) < todayStr);
+  const todayMemory = standingMemory.filter((item) => item.date && String(item.date).slice(0, 10) >= todayStr);
+  if (settledMemory.length) sections.push({ name: 'project_memory_settled', content: `PROJECT MEMORY: facts stored from this project's emails and notes, newest first. Each line begins with its date.\n${settledMemory.map(memoryLine).join('\n')}` });
+  if (todayMemory.length) sections.push({ name: 'project_memory_today', content: `PROJECT MEMORY ADDED TODAY:\n${todayMemory.map(memoryLine).join('\n')}` });
   if (goldStandardBlock?.text) sections.push({ name: 'gold_standard_examples', content: goldStandardBlock.text });
   if (domainKnowledge) sections.push({ name: 'domain_knowledge', content: domainKnowledge });
   // Added 2026-08-25, real, critical fix — confirmed live: contactsContext
@@ -318,7 +330,8 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   const cachePrefixes = [];
   const userLevel = universalBrain && effectiveVoice?.text?.trim() ? prefixThrough('effective_voice') : prefixThrough('universal_brain');
   if (userLevel && prompt.startsWith(userLevel) && userLevel.length < prompt.length) cachePrefixes.push(userLevel);
-  const projectLevel = prefixThrough(standingItems.length ? 'project_standing_context' : 'representation_lock');
+  const projectLevelSection = settledMemory.length ? 'project_memory_settled' : (standingFacts.length ? 'project_standing_context' : 'representation_lock');
+  const projectLevel = prefixThrough(projectLevelSection);
   if (projectLevel && projectLevel !== userLevel && prompt.startsWith(projectLevel) && projectLevel.length < prompt.length && (!cachePrefixes.length || projectLevel.startsWith(cachePrefixes[0]))) cachePrefixes.push(projectLevel);
   const cachePrefix = cachePrefixes[0] || '';
   return { prompt, sections, cachePrefix, cachePrefixes };
