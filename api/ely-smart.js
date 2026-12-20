@@ -19,6 +19,10 @@ import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, sp
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
 // Set once OpenAI rejects the prompt-cache options on this endpoint, so later requests skip them (reset on restart).
 let promptCacheRejected = false;
+// Project chat reads every stored memory item. The largest project today holds about 182,000 characters of them, so this
+// leaves room for that plus the normal 80,000 for everything else.
+const FULL_PROJECT_MEMORY_CHARS = 220000;
+const FULL_PROJECT_MEMORY_TOTAL_CHARS = 300000;
 // PHASE 2A — Stage 1 strategic reasoning modules (Phase 1 deliverables, unmodified).
 import { findNamedCorrespondentAddresses, formatRecipients, dedupeNearDuplicateEmails, emailEvidenceHeader } from './lib/named-correspondent.js';
 import { loadStatutoryReference } from './lib/statutory-reference.js';
@@ -556,7 +560,21 @@ async function loadProjectBundle(projectId) {
 // ── Slim project facts loader — party names, AOs, notices, memory only ──
 // Used for drafting surfaces where full email load is not needed.
 // Semantic search provides relevant emails on demand.
-async function loadProjectFacts(projectId) {
+// 20 Dec 2026: every stored memory item for a project, newest first, for project chat. Selects only the columns the
+// prompt uses (never the embedding vector) and reads in pages of 1,000, the most the database returns in one request.
+async function loadAllProjectMemory(projectId) {
+  const rows = [];
+  for (let page = 0; page < 8; page++) {
+    const chunk = await safeSelect('project_memory', 'id, content, summary, source_type, metadata, created_at', q =>
+      q.eq('project_id', projectId).neq('source_type', 'document').order('created_at', { ascending: false }).order('id', { ascending: true }).range(page * 1000, page * 1000 + 999)
+    );
+    rows.push(...chunk);
+    if (chunk.length < 1000) break;
+  }
+  return rows;
+}
+
+async function loadProjectFacts(projectId, opts = {}) {
   const sb = getSupabase();
   if (!sb || !projectId) return null;
 
@@ -582,7 +600,9 @@ async function loadProjectFacts(projectId) {
     q.eq('project_id', projectId).order('created_at', { ascending: false }).limit(20)
   );
 
-  const projectMemory = await safeSelect('project_memory', '*', q =>
+  const projectMemory = opts.fullMemory
+    ? await loadAllProjectMemory(projectId)
+    : await safeSelect('project_memory', '*', q =>
     q.eq('project_id', projectId).neq('source_type', 'document').order('created_at', { ascending: false }).limit(100) // 26 Nov 2026: was 30; the 10,000-character budget in Working Memory still caps what is shown
   );
 
@@ -1397,12 +1417,17 @@ async function runV2Pipeline({
   // are the evidence being asked for, so the thread category gets headroom for
   // them. Every other request keeps the existing limits.
   const namedCorrespondentMode = orderedEmailContext.some((e) => e && e._named_correspondent);
-  const workingMemory = assembleWorkingMemory(
-    rawSources,
-    namedCorrespondentMode
-      ? { categoryMaxItems: { thread: 40 }, categoryBudgets: { ...CATEGORY_BUDGETS, thread: 40000 } }
-      : { categoryMaxItems: { thread: 14 }, categoryBudgets: { ...CATEGORY_BUDGETS, thread: 30000 } } // 26 Nov 2026: was the default 8
-  );
+  // 20 Dec 2026: in project chat every stored memory item for the project is read (loadAllProjectMemory), so the memory
+  // category and the overall cap are raised to hold them. Every other surface keeps the existing limits.
+  const fullProjectMemoryMode = surface === 'project_chat';
+  const workingMemoryOptions = namedCorrespondentMode
+    ? { categoryMaxItems: { thread: 40 }, categoryBudgets: { ...CATEGORY_BUDGETS, thread: 40000 } }
+    : { categoryMaxItems: { thread: 14 }, categoryBudgets: { ...CATEGORY_BUDGETS, thread: 30000 } }; // 26 Nov 2026: was the default 8
+  if (fullProjectMemoryMode) {
+    workingMemoryOptions.categoryBudgets = { ...workingMemoryOptions.categoryBudgets, projectMemory: FULL_PROJECT_MEMORY_CHARS };
+    workingMemoryOptions.maxTotalChars = FULL_PROJECT_MEMORY_TOTAL_CHARS;
+  }
+  const workingMemory = assembleWorkingMemory(rawSources, workingMemoryOptions);
 
   const { prompt: systemPrompt, sections, cachePrefixes } = assembleV2Prompt({
     universalBrain,
@@ -3753,7 +3778,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
 
     const [projectBundle, scopedEmailContext, brain, clauseLibraryMatches, emailStats] = await Promise.all([
       projectId
-        ? (needsFullBundle ? loadProjectBundle(projectId) : loadProjectFacts(projectId))
+        ? (needsFullBundle ? loadProjectBundle(projectId) : loadProjectFacts(projectId, { fullMemory: isProjectChatSurface }))
         : Promise.resolve(null),
       needsEmails ? buildScopedEmailContext({
         prompt: body.prompt,
