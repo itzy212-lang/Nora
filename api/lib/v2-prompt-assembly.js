@@ -229,8 +229,11 @@ const FINAL_VALIDATION_INSTRUCTION =
 function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, domainKnowledge, workingMemory, surface, modeHint, representationLock, contactsContext, clauseLibraryMatches, inboxSearchContext }) {
   const sections = [];
   sections.push({ name: 'universal_brain', content: universalBrain || '' });
-  if (representationLock) sections.push({ name: 'representation_lock', content: representationLock });
+  // 20 Dec 2026: the user's voice now comes BEFORE the representation lock. The voice is the same on every request for a
+  // user; the lock changes per project. Putting the unchanging text first lets the prompt cache cover both the brain and
+  // the voice (api/lib/prompt-cache.js). Only the order changed; the wording of each part is untouched.
   sections.push({ name: 'effective_voice', content: effectiveVoice?.text || '' });
+  if (representationLock) sections.push({ name: 'representation_lock', content: representationLock });
   if (goldStandardBlock?.text) sections.push({ name: 'gold_standard_examples', content: goldStandardBlock.text });
   if (domainKnowledge) sections.push({ name: 'domain_knowledge', content: domainKnowledge });
   // Added 2026-08-25, real, critical fix — confirmed live: contactsContext
@@ -293,9 +296,13 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   sections.push({ name: 'final_validation', content: FINAL_VALIDATION_INSTRUCTION });
   const SECTION_SEPARATOR = '\n\n---\n\n';
   const prompt = sections.filter((s) => s.content && s.content.trim().length > 0).map((s) => s.content).join(SECTION_SEPARATOR);
-  // 20 Dec 2026: the opening of every prompt, identical on every request (the Universal Brain). The caller marks it as a
+  // 20 Dec 2026: the opening of every prompt that is identical on every request for a user (the Universal Brain and the user's voice). The caller marks it as a
   // prompt-cache breakpoint (api/lib/prompt-cache.js). It is only a position in the same text; nothing is added or reordered.
-  const cachePrefix = universalBrain && prompt.startsWith(universalBrain + SECTION_SEPARATOR) ? universalBrain + SECTION_SEPARATOR : '';
+  const voiceText = effectiveVoice?.text || '';
+  const brainAndVoice = universalBrain && voiceText.trim() ? universalBrain + SECTION_SEPARATOR + voiceText + SECTION_SEPARATOR : '';
+  const cachePrefix = brainAndVoice && prompt.startsWith(brainAndVoice)
+    ? brainAndVoice
+    : (universalBrain && prompt.startsWith(universalBrain + SECTION_SEPARATOR) ? universalBrain + SECTION_SEPARATOR : '');
   return { prompt, sections, cachePrefix };
 }
 

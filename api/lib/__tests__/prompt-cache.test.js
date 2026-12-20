@@ -34,9 +34,19 @@ describe('isCacheOptionError', () => {
 });
 
 describe('assembleV2Prompt cachePrefix', () => {
-  it('is the Universal Brain plus the separator, and the prompt starts with it', () => {
-    const r = assembleV2Prompt({ universalBrain: brain, effectiveVoice: { text: 'voice' }, surface: 'project_chat', modeHint: 'discuss' });
-    expect(r.cachePrefix).toBe(brain + '\n\n---\n\n');
+  it('covers the Universal Brain and the voice, and the representation lock comes after them', () => {
+    const r = assembleV2Prompt({ universalBrain: brain, effectiveVoice: { text: 'voice text' }, representationLock: 'LOCK FOR THIS PROJECT', surface: 'project_chat', modeHint: 'discuss' });
+    expect(r.cachePrefix).toBe(brain + '\n\n---\n\n' + 'voice text' + '\n\n---\n\n');
     expect(r.prompt.startsWith(r.cachePrefix)).toBe(true);
+    expect(r.prompt.indexOf('LOCK FOR THIS PROJECT')).toBeGreaterThan(r.cachePrefix.length - 1);
+  });
+  it('is the same for two projects with different representation locks', () => {
+    const a = assembleV2Prompt({ universalBrain: brain, effectiveVoice: { text: 'v' }, representationLock: 'LOCK A', surface: 'project_chat', modeHint: 'discuss' });
+    const b = assembleV2Prompt({ universalBrain: brain, effectiveVoice: { text: 'v' }, representationLock: 'LOCK B', surface: 'project_chat', modeHint: 'draft' });
+    expect(a.cachePrefix).toBe(b.cachePrefix);
+  });
+  it('falls back to the brain alone when there is no voice text', () => {
+    const r = assembleV2Prompt({ universalBrain: brain, effectiveVoice: { text: '' }, surface: 'project_chat', modeHint: 'discuss' });
+    expect(r.cachePrefix).toBe(brain + '\n\n---\n\n');
   });
 });

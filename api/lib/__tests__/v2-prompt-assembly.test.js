@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, DRAFT_REPAIR_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END } from '../v2-prompt-assembly.js';
 
 describe('assembleV2Prompt — section order', () => {
-  it('orders sections: universal brain, representation, voice, gold standard, domain, working memory, surface contract, final validation', () => {
+  it('orders sections: universal brain, voice, representation (voice moved ahead of it 20 Dec 2026 for prompt caching), gold standard, domain, working memory, surface contract, final validation', () => {
     const { sections } = assembleV2Prompt({
       universalBrain: 'UB',
       effectiveVoice: { text: 'VOICE' },
@@ -16,8 +16,8 @@ describe('assembleV2Prompt — section order', () => {
     const names = sections.map((s) => s.name);
     expect(names).toEqual([
       'universal_brain',
-      'representation_lock',
       'effective_voice',
+      'representation_lock',
       'gold_standard_examples',
       'domain_knowledge',
       'dynamic_working_memory',
