@@ -234,6 +234,17 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   // the voice (api/lib/prompt-cache.js). Only the order changed; the wording of each part is untouched.
   sections.push({ name: 'effective_voice', content: effectiveVoice?.text || '' });
   if (representationLock) sections.push({ name: 'representation_lock', content: representationLock });
+  // 20 Dec 2026: the project's standing material, identical on every request for a project until a new email or fact is
+  // stored (the structured project facts and the newest stored memory items, not the ones picked by this request's
+  // search). It sits straight after the lock so the prompt cache can cover it. The same items are included as before,
+  // with the same size limits; only their position moved, from after the email, searches and instruction to here.
+  const formatMemoryItem = (item) => `[${item.category}${item.source_id ? ':' + item.source_id : ''}${item.date ? ' ' + item.date : ''}] ${item.content}`;
+  const isStandingProjectItem = (item) => item.category === 'projectFacts'
+    || (item.category === 'projectMemory' && item.evidential_status !== 'project_memory_semantic_supplement');
+  const includedMemory = workingMemory?.included || [];
+  const standingItems = includedMemory.filter(isStandingProjectItem);
+  const requestItems = includedMemory.filter((item) => !isStandingProjectItem(item));
+  if (standingItems.length) sections.push({ name: 'project_standing_context', content: standingItems.map(formatMemoryItem).join('\n\n---\n\n') });
   if (goldStandardBlock?.text) sections.push({ name: 'gold_standard_examples', content: goldStandardBlock.text });
   if (domainKnowledge) sections.push({ name: 'domain_knowledge', content: domainKnowledge });
   // Added 2026-08-25, real, critical fix — confirmed live: contactsContext
@@ -262,9 +273,8 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
       });
     }
   }
-  if (workingMemory?.included?.length) {
-    const memoryText = workingMemory.included.map((item) => `[${item.category}${item.source_id ? ':' + item.source_id : ''}${item.date ? ' ' + item.date : ''}] ${item.content}`).join('\n\n---\n\n');
-    sections.push({ name: 'dynamic_working_memory', content: memoryText });
+  if (requestItems.length) {
+    sections.push({ name: 'dynamic_working_memory', content: requestItems.map(formatMemoryItem).join('\n\n---\n\n') });
   }
   // Added 2026-09-10, on request: a small library of the user's own
   // example clauses, semantically matched against this specific
@@ -295,15 +305,23 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   sections.push({ name: 'surface_contract', content: buildSurfaceContract(surface, modeHint) });
   sections.push({ name: 'final_validation', content: FINAL_VALIDATION_INSTRUCTION });
   const SECTION_SEPARATOR = '\n\n---\n\n';
-  const prompt = sections.filter((s) => s.content && s.content.trim().length > 0).map((s) => s.content).join(SECTION_SEPARATOR);
-  // 20 Dec 2026: the opening of every prompt that is identical on every request for a user (the Universal Brain and the user's voice). The caller marks it as a
-  // prompt-cache breakpoint (api/lib/prompt-cache.js). It is only a position in the same text; nothing is added or reordered.
-  const voiceText = effectiveVoice?.text || '';
-  const brainAndVoice = universalBrain && voiceText.trim() ? universalBrain + SECTION_SEPARATOR + voiceText + SECTION_SEPARATOR : '';
-  const cachePrefix = brainAndVoice && prompt.startsWith(brainAndVoice)
-    ? brainAndVoice
-    : (universalBrain && prompt.startsWith(universalBrain + SECTION_SEPARATOR) ? universalBrain + SECTION_SEPARATOR : '');
-  return { prompt, sections, cachePrefix };
+  const kept = sections.filter((s) => s.content && s.content.trim().length > 0);
+  const prompt = kept.map((s) => s.content).join(SECTION_SEPARATOR);
+  // 20 Dec 2026: positions in the prompt where the cache is told to stop reading ahead (api/lib/prompt-cache.js).
+  // 1) after the Universal Brain and the user's voice: identical on every request for a user.
+  // 2) after the representation lock and the project's standing context: identical on every request for a project.
+  // Each is a position in the same text; nothing is added, removed or reworded.
+  const prefixThrough = (lastName) => {
+    const idx = kept.map((s) => s.name).lastIndexOf(lastName);
+    return idx < 0 ? '' : kept.slice(0, idx + 1).map((s) => s.content).join(SECTION_SEPARATOR) + SECTION_SEPARATOR;
+  };
+  const cachePrefixes = [];
+  const userLevel = universalBrain && effectiveVoice?.text?.trim() ? prefixThrough('effective_voice') : prefixThrough('universal_brain');
+  if (userLevel && prompt.startsWith(userLevel) && userLevel.length < prompt.length) cachePrefixes.push(userLevel);
+  const projectLevel = prefixThrough(standingItems.length ? 'project_standing_context' : 'representation_lock');
+  if (projectLevel && projectLevel !== userLevel && prompt.startsWith(projectLevel) && projectLevel.length < prompt.length && (!cachePrefixes.length || projectLevel.startsWith(cachePrefixes[0]))) cachePrefixes.push(projectLevel);
+  const cachePrefix = cachePrefixes[0] || '';
+  return { prompt, sections, cachePrefix, cachePrefixes };
 }
 
 export { DRAFT_REPAIR_INSTRUCTION, assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, NEW_AO_START, NEW_AO_END, FINAL_VALIDATION_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END, NEW_PROJECT_START, NEW_PROJECT_END };

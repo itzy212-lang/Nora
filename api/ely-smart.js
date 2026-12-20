@@ -16,7 +16,7 @@ import { resolveArchitectureVersion, buildDiagnosticsEnvelope } from './lib/v2-o
 import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-resolution.js';
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
-import { PROMPT_CACHE_OPTIONS, withCachePrefix, isCacheOptionError } from './lib/prompt-cache.js';
+import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
 // Set once OpenAI rejects the prompt-cache options on this endpoint, so later requests skip them (reset on restart).
 let promptCacheRejected = false;
 // PHASE 2A — Stage 1 strategic reasoning modules (Phase 1 deliverables, unmodified).
@@ -1404,7 +1404,7 @@ async function runV2Pipeline({
       : { categoryMaxItems: { thread: 14 }, categoryBudgets: { ...CATEGORY_BUDGETS, thread: 30000 } } // 26 Nov 2026: was the default 8
   );
 
-  const { prompt: systemPrompt, sections, cachePrefix } = assembleV2Prompt({
+  const { prompt: systemPrompt, sections, cachePrefixes } = assembleV2Prompt({
     universalBrain,
     effectiveVoice,
     goldStandardBlock,
@@ -1439,7 +1439,7 @@ async function runV2Pipeline({
     });
     // 20 Dec 2026: mark the fixed opening of the prompt as a cache breakpoint (api/lib/prompt-cache.js). If OpenAI
     // rejects the option on this endpoint, retry once without it and stop trying until the server restarts.
-    const cachedMessages = promptCacheRejected ? messages : withCachePrefix(messages, cachePrefix);
+    const cachedMessages = promptCacheRejected ? messages : withCachePrefixes(messages, cachePrefixes);
     const tryCache = cachedMessages !== messages;
     let res = await post(cachedMessages, tryCache);
     if (!res.ok && tryCache) {

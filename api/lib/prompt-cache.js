@@ -19,17 +19,36 @@ export const PROMPT_CACHE_OPTIONS = Object.freeze({ mode: 'explicit', ttl: '30m'
 const MIN_PREFIX_CHARS = 4500;
 
 /**
- * Splits the system message into [prefix (marked as a cache breakpoint), rest], or returns the messages unchanged when the
- * prefix is too short, is not the start of the system message, or the system message is not plain text.
+ * Splits the system message at each prefix in `prefixes` (shortest first, each one starting with the one before), marking the
+ * end of every piece except the last as a cache breakpoint. The text is unchanged. Returns the messages untouched when the
+ * system message is not plain text or no usable prefix applies.
  */
-export function withCachePrefix(messages, prefix) {
-  if (!Array.isArray(messages) || !prefix || prefix.length < MIN_PREFIX_CHARS) return messages;
+export function withCachePrefixes(messages, prefixes) {
+  if (!Array.isArray(messages) || !Array.isArray(prefixes) || !prefixes.length) return messages;
   const first = messages[0];
-  if (!first || first.role !== 'system' || typeof first.content !== 'string' || !first.content.startsWith(prefix)) return messages;
-  const rest = first.content.slice(prefix.length);
-  const parts = [{ type: 'text', text: prefix, prompt_cache_breakpoint: { mode: 'explicit' } }];
-  if (rest) parts.push({ type: 'text', text: rest });
+  if (!first || first.role !== 'system' || typeof first.content !== 'string') return messages;
+  const text = first.content;
+  const usable = [];
+  let prev = '';
+  for (const p of prefixes) {
+    if (!p || p.length < MIN_PREFIX_CHARS || !text.startsWith(p) || !p.startsWith(prev) || p.length <= prev.length) continue;
+    usable.push(p);
+    prev = p;
+  }
+  if (!usable.length) return messages;
+  const parts = [];
+  let at = 0;
+  for (const p of usable) {
+    parts.push({ type: 'text', text: text.slice(at, p.length), prompt_cache_breakpoint: { mode: 'explicit' } });
+    at = p.length;
+  }
+  if (at < text.length) parts.push({ type: 'text', text: text.slice(at) });
   return [{ ...first, content: parts }, ...messages.slice(1)];
+}
+
+/** One-prefix form of withCachePrefixes. */
+export function withCachePrefix(messages, prefix) {
+  return withCachePrefixes(messages, prefix ? [prefix] : []);
 }
 
 /** True when an OpenAI error means "this endpoint or model does not accept the cache options" (so retry without them). */

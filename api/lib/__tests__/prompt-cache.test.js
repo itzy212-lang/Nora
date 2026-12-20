@@ -50,3 +50,59 @@ describe('assembleV2Prompt cachePrefix', () => {
     expect(r.cachePrefix).toBe(brain + '\n\n---\n\n');
   });
 });
+
+import { withCachePrefixes } from '../prompt-cache.js';
+
+describe('project standing context and two cache positions', () => {
+  const mem = (category, id, content, extra = {}) => ({ category, source_id: id, date: null, author: null, evidential_status: 'supplied_context', content, ...extra });
+  const build = (requestItems, lock = 'LOCK') => assembleV2Prompt({
+    universalBrain: brain,
+    effectiveVoice: { text: 'V'.repeat(1200) },
+    representationLock: lock,
+    workingMemory: { included: [
+      mem('currentInstruction', 'i', 'the instruction'),
+      ...requestItems,
+      mem('projectFacts', 'f', 'FACTS ' + 'f'.repeat(300)),
+      mem('projectMemory', 'm1', 'standing memory one'),
+      mem('projectMemory', 's1', 'search supplement', { evidential_status: 'project_memory_semantic_supplement' }),
+    ] },
+    surface: 'inbox_draft', modeHint: 'draft',
+  });
+
+  it('puts facts and the newest stored memory straight after the lock, and the per-request items after them', () => {
+    const r = build([mem('selectedEmail', 'e1', 'THE EMAIL')]);
+    const names = r.sections.map((s) => s.name);
+    expect(names.indexOf('representation_lock')).toBeLessThan(names.indexOf('project_standing_context'));
+    expect(names.indexOf('project_standing_context')).toBeLessThan(names.indexOf('dynamic_working_memory'));
+    const standing = r.sections.find((s) => s.name === 'project_standing_context').content;
+    expect(standing).toContain('FACTS');
+    expect(standing).toContain('standing memory one');
+    expect(standing).not.toContain('search supplement');
+    expect(r.sections.find((s) => s.name === 'dynamic_working_memory').content).toContain('search supplement');
+  });
+
+  it('gives two cache positions, the second unchanged by what this request searched for', () => {
+    const a = build([mem('selectedEmail', 'e1', 'EMAIL ONE')]);
+    const b = build([mem('selectedEmail', 'e2', 'A DIFFERENT EMAIL'), mem('semanticResults', 'x', 'other search hit')]);
+    expect(a.cachePrefixes).toHaveLength(2);
+    expect(a.cachePrefixes[1].startsWith(a.cachePrefixes[0])).toBe(true);
+    expect(a.cachePrefixes).toEqual(b.cachePrefixes);
+    expect(a.prompt.startsWith(a.cachePrefixes[1])).toBe(true);
+  });
+
+  it('keeps the first position the same across projects, and moves the second', () => {
+    const a = build([], 'LOCK A');
+    const b = build([], 'LOCK B');
+    expect(a.cachePrefixes[0]).toBe(b.cachePrefixes[0]);
+    expect(a.cachePrefixes[1]).not.toBe(b.cachePrefixes[1]);
+  });
+
+  it('splits the system message at each position without changing the text', () => {
+    const r = build([mem('selectedEmail', 'e1', 'THE EMAIL')]);
+    const out = withCachePrefixes([{ role: 'system', content: r.prompt }, { role: 'user', content: 'q' }], r.cachePrefixes);
+    const parts = out[0].content;
+    expect(parts.map((p) => p.text).join('')).toBe(r.prompt);
+    expect(parts.filter((p) => p.prompt_cache_breakpoint).length).toBe(2);
+    expect(parts[parts.length - 1].prompt_cache_breakpoint).toBeUndefined();
+  });
+});
