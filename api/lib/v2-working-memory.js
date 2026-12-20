@@ -287,18 +287,21 @@ function buildStructuredProjectFacts(projectBundle) {
   // loadProjectEmailStats in api/ely-smart.js. Dates are given as
   // plain ISO strings; formatting them for the reader is Terra's job,
   // not this deterministic-facts layer's.
+  // 20 Dec 2026: the email count moved out of the standing facts into its own item. It changes every time an email is
+  // received, sent or linked, and while it sat inside the standing facts it changed the start of the prompt each time,
+  // so the prompt cache missed on the first call after every email. As its own item it follows the cached part.
   const stats = projectBundle.email_stats;
-  if (stats && stats.total) {
-    parts.push(
-      `Email correspondence on this project: ${stats.total} emails in total ` +
+  const statsItem = (stats && stats.total) ? [{
+    id: 'project_email_stats',
+    content: `Email correspondence on this project: ${stats.total} emails in total ` +
       `(${stats.incoming} incoming, ${stats.outgoing} outgoing), ` +
-      `from ${stats.first || 'unknown'} to ${stats.last || 'unknown'}.`
-    );
-  }
+      `from ${stats.first || 'unknown'} to ${stats.last || 'unknown'}.`,
+    evidential_status: 'project_record',
+  }] : [];
 
   const text = parts.join('\n\n').trim();
-  if (!text) return [];
-  return [{ id: 'structured_project_facts', content: text, evidential_status: 'project_record' }];
+  const factsItem = text ? [{ id: 'structured_project_facts', content: text, evidential_status: 'project_record' }] : [];
+  return [...factsItem, ...statsItem];
 }
 
 function extractConfirmedProjectAnchors({ project, requestText }) {

@@ -149,3 +149,22 @@ describe('stored memory layout: date-only labels, settled block and today block'
     for (const t of ['Owner confirmed access.', 'Notice served on No. 43.', 'Invoices to be settled tomorrow.']) expect(r.prompt).toContain(t);
   });
 });
+
+describe('email count stays out of the cached prefix', () => {
+  it('a changed email count does not change the cache prefix', async () => {
+    const { assembleV2Prompt } = await import('../v2-prompt-assembly.js');
+    const mk = (total) => assembleV2Prompt({
+      universalBrain: 'B'.repeat(6000), effectiveVoice: { text: 'V'.repeat(300) },
+      workingMemory: { included: [
+        { category: 'projectFacts', source_id: 'structured_project_facts', content: 'Project: 8 Village Close' },
+        { category: 'projectFacts', source_id: 'project_email_stats', content: `Email correspondence on this project: ${total} emails in total` },
+        { category: 'projectMemory', source_id: 'm1', date: '2026-12-01', content: 'a fact', evidential_status: 'project_memory' },
+      ] },
+      surface: 'project_chat', now: new Date('2026-12-20T12:00:00Z'),
+    });
+    const a = mk(100), b = mk(101);
+    expect(a.cachePrefixes).toEqual(b.cachePrefixes);
+    expect(a.prompt).not.toBe(b.prompt);
+    expect(a.cachePrefixes[1]).not.toContain('emails in total');
+  });
+});

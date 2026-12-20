@@ -239,7 +239,7 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   // search). It sits straight after the lock so the prompt cache can cover it. The same items are included as before,
   // with the same size limits; only their position moved, from after the email, searches and instruction to here.
   const formatMemoryItem = (item) => `[${item.category}${item.source_id ? ':' + item.source_id : ''}${item.date ? ' ' + item.date : ''}] ${item.content}`;
-  const isStandingProjectItem = (item) => item.category === 'projectFacts'
+  const isStandingProjectItem = (item) => (item.category === 'projectFacts' && item.source_id !== 'project_email_stats')
     || (item.category === 'projectMemory' && item.evidential_status !== 'project_memory_semantic_supplement');
   const includedMemory = workingMemory?.included || [];
   const standingItems = includedMemory.filter(isStandingProjectItem);

@@ -365,7 +365,7 @@ describe('buildStructuredProjectFacts — replaces the crude JSON dump (spec tes
       email_stats: { total: 173, incoming: 104, outgoing: 69, first: '2026-04-29T11:47:22+00:00', last: '2026-09-30T14:48:08+00:00' },
     };
     const result = buildStructuredProjectFacts(withStats);
-    const text = result[0].content;
+    const text = result.map(r => r.content).join('\n');
     expect(text).toContain('173 emails in total');
     expect(text).toContain('104 incoming');
     expect(text).toContain('69 outgoing');
