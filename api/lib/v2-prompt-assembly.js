@@ -291,8 +291,12 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   if (inboxSearchContext) sections.push({ name: 'inbox_calendar_search', content: inboxSearchContext });
   sections.push({ name: 'surface_contract', content: buildSurfaceContract(surface, modeHint) });
   sections.push({ name: 'final_validation', content: FINAL_VALIDATION_INSTRUCTION });
-  const prompt = sections.filter((s) => s.content && s.content.trim().length > 0).map((s) => s.content).join('\n\n---\n\n');
-  return { prompt, sections };
+  const SECTION_SEPARATOR = '\n\n---\n\n';
+  const prompt = sections.filter((s) => s.content && s.content.trim().length > 0).map((s) => s.content).join(SECTION_SEPARATOR);
+  // 20 Dec 2026: the opening of every prompt, identical on every request (the Universal Brain). The caller marks it as a
+  // prompt-cache breakpoint (api/lib/prompt-cache.js). It is only a position in the same text; nothing is added or reordered.
+  const cachePrefix = universalBrain && prompt.startsWith(universalBrain + SECTION_SEPARATOR) ? universalBrain + SECTION_SEPARATOR : '';
+  return { prompt, sections, cachePrefix };
 }
 
 export { DRAFT_REPAIR_INSTRUCTION, assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, NEW_AO_START, NEW_AO_END, FINAL_VALIDATION_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END, NEW_PROJECT_START, NEW_PROJECT_END };

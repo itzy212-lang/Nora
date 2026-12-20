@@ -16,6 +16,9 @@ import { resolveArchitectureVersion, buildDiagnosticsEnvelope } from './lib/v2-o
 import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-resolution.js';
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
+import { PROMPT_CACHE_OPTIONS, withCachePrefix, isCacheOptionError } from './lib/prompt-cache.js';
+// Set once OpenAI rejects the prompt-cache options on this endpoint, so later requests skip them (reset on restart).
+let promptCacheRejected = false;
 // PHASE 2A — Stage 1 strategic reasoning modules (Phase 1 deliverables, unmodified).
 import { findNamedCorrespondentAddresses, formatRecipients, dedupeNearDuplicateEmails, emailEvidenceHeader } from './lib/named-correspondent.js';
 import { loadStatutoryReference } from './lib/statutory-reference.js';
@@ -1401,7 +1404,7 @@ async function runV2Pipeline({
       : { categoryMaxItems: { thread: 14 }, categoryBudgets: { ...CATEGORY_BUDGETS, thread: 30000 } } // 26 Nov 2026: was the default 8
   );
 
-  const { prompt: systemPrompt, sections } = assembleV2Prompt({
+  const { prompt: systemPrompt, sections, cachePrefix } = assembleV2Prompt({
     universalBrain,
     effectiveVoice,
     goldStandardBlock,
@@ -1424,15 +1427,31 @@ async function runV2Pipeline({
 
   const callModel = async (messages) => {
     const OPENAI_KEY = process.env.OPENAI_API_KEY;
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    const post = async (msgs, withCache) => await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_KEY}` },
       body: JSON.stringify({
         model: mainModelConfig.model,
         ...tokenParams(mainModelConfig.model, { maxTokens: mainModelConfig.maxCompletionTokens, reasoningEffort: requestedReasoningEffort }),
-        messages,
+        messages: msgs,
+        ...(withCache ? { prompt_cache_options: PROMPT_CACHE_OPTIONS } : {}),
       }),
     });
+    // 20 Dec 2026: mark the fixed opening of the prompt as a cache breakpoint (api/lib/prompt-cache.js). If OpenAI
+    // rejects the option on this endpoint, retry once without it and stop trying until the server restarts.
+    const cachedMessages = promptCacheRejected ? messages : withCachePrefix(messages, cachePrefix);
+    const tryCache = cachedMessages !== messages;
+    let res = await post(cachedMessages, tryCache);
+    if (!res.ok && tryCache) {
+      const errBody = await res.json().catch(() => ({}));
+      if (isCacheOptionError(res.status, errBody.error?.message)) {
+        promptCacheRejected = true;
+        console.warn('[nora-v2] prompt cache options rejected, retrying without them:', String(errBody.error?.message || '').slice(0, 200));
+        res = await post(messages, false);
+      } else {
+        throw new Error(errBody.error?.message || `HTTP ${res.status}`);
+      }
+    }
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       throw new Error(errBody.error?.message || `HTTP ${res.status}`);
