@@ -1,4 +1,5 @@
 import { aoNoNoticeDays } from '../../utils/aoAttention';
+import ProjectNotes from './ProjectNotes';
 import { triggerAoResponseEmail } from '../../utils/autoEmail';
 import { completionCheck } from '../../utils/projectCompletion.js';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -5927,6 +5928,8 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
                 </div>
               ))}
             </div>
+
+            <ProjectNotes project={project} card={card} ModalShell={ModalShell} />
           </div>
         </div>
       )}

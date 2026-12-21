@@ -27,7 +27,7 @@ const FULL_PROJECT_MEMORY_TOTAL_CHARS = 300000;
 import { findNamedCorrespondentAddresses, formatRecipients, dedupeNearDuplicateEmails, emailEvidenceHeader } from './lib/named-correspondent.js';
 import { loadStatutoryReference } from './lib/statutory-reference.js';
 import { withUserKnowledge } from './lib/user-knowledge.js';
-import { parseNoteCommand, saveProjectNote, forgetLastNote } from './lib/project-notes.js';
+import { parseNoteCommand, saveProjectNote, forgetLastNote, matchAoForNote } from './lib/project-notes.js';
 import { buildConversationSearchQuery, excludeCurrentSessionChat, extractLiteralTerms, snippetsAroundTerms, extractCalendarDays, dayEmailItems } from './lib/retrieval-queries.js';
 import { buildStage1Context } from './lib/stage1-context.js';
 import { openaiChat, textPart, pdfPart } from './lib/openai-call.js';
@@ -3082,8 +3082,11 @@ export default async function handler(req, res) {
         const sbNote = getSupabase();
         let reply;
         if (cmd.kind === 'remember') {
-          await saveProjectNote({ sb: sbNote, projectId, userId: verifiedUserId, text: cmd.text, openaiKey: OPENAI_KEY });
-          reply = `Saved to this project's memory: "${cmd.text}"\n\nIt's there for every chat and reply on this project from now on. Say "forget that note" to remove it.`;
+          // File it on the adjoining owner it names (a full name or street address), otherwise at project level.
+          const { data: aoRow } = await sbNote.from('projects').select('aos').eq('id', projectId).maybeSingle();
+          const aoMatch = matchAoForNote(cmd.text, aoRow?.aos || []);
+          await saveProjectNote({ sb: sbNote, projectId, userId: verifiedUserId, text: cmd.text, openaiKey: OPENAI_KEY, aoId: aoMatch?.ao_id || null, aoLabel: aoMatch?.ao_label || null });
+          reply = `Saved to ${aoMatch ? aoMatch.ao_label : "this project"}'s notes: "${cmd.text}"\n\nIt's on the project's Notes card and every chat and reply on this project knows it from now on. You can change who it's about, edit it or delete it there, or say "forget that note".`;
         } else if (cmd.kind === 'forget') {
           const removed = await forgetLastNote({ sb: sbNote, projectId, userId: verifiedUserId });
           reply = removed ? `Removed the note: "${removed}"` : 'There is no saved note on this project to remove.';

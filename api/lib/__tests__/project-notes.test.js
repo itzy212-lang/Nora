@@ -65,3 +65,31 @@ describe('saveProjectNote / forgetLastNote', () => {
     expect(deleted).toEqual(['b']);
   });
 });
+
+import { matchAoForNote, noteContent, listProjectNotes } from '../project-notes.js';
+
+describe('notes tagged to an adjoining owner', () => {
+  const aos = [
+    { id: 'a1', name: 'Susan Singh', premise: '5 Kingsley Road, London E17 4AU' },
+    { id: 'a2', name: 'Ahad Raheem', premise: '7 Kingsley Road, London E17 4AU' },
+  ];
+  it('matches exactly one owner by full name', () => {
+    expect(matchAoForNote('Susan Singh has lasting power of attorney', aos)?.ao_id).toBe('a1');
+  });
+  it('matches by street address', () => {
+    expect(matchAoForNote('Access at 7 Kingsley Road is via the side gate', aos)?.ao_id).toBe('a2');
+  });
+  it('stays at project level when none or several match', () => {
+    expect(matchAoForNote('Remember the scaffold licence is due', aos)).toBeNull();
+    expect(matchAoForNote('Susan Singh and Ahad Raheem both agreed', aos)).toBeNull();
+  });
+  it('puts the owner in what Nora reads', () => {
+    expect(noteContent({ text: 'x', day: '21 Dec 2026', aoLabel: 'Susan Singh' })).toBe('Note from the user (21 Dec 2026) about Susan Singh: x');
+  });
+  it('lists notes with their text and owner tag', async () => {
+    const rows = [{ id: '1', summary: 'Note from the user (01 Dec 2026) about Bob: hello', metadata: { ao_id: 'a1', ao_label: 'Bob' }, created_at: 'now' }];
+    const q = { select: () => q, eq: () => q, order: () => q, limit: () => Promise.resolve({ data: rows, error: null }) };
+    const out = await listProjectNotes({ sb: { from: () => q }, projectId: 'p' });
+    expect(out[0]).toMatchObject({ text: 'hello', ao_id: 'a1', ao_label: 'Bob' });
+  });
+});
