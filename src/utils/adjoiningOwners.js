@@ -14,6 +14,7 @@
 // removed once every write site is confirmed switched over and
 // stable (stage 4 of the plan).
 import sb from '../supabaseClient';
+import { getSocVisits, socFieldsFromVisits, upsertVisit, removeVisitForTask } from './socVisits';
 
 // Maps one AO's in-memory shape (however it currently looks, table-
 // shaped or legacy-JSON-shaped) to the table's real column names.
@@ -74,6 +75,7 @@ function toTableRow(ao, projectId) {
     soc_agreed_date: toDateOrNull(ao.soc_agreed_date ?? ao.soc_date ?? ao.socDate ?? ao.socAgreedDate),
     schedule_of_condition_date: toDateOrNull(ao.schedule_of_condition_date ?? ao.scheduleOfConditionDate ?? ao.schedule_of_conditions_date ?? ao.scheduleOfConditionsDate),
     soc_status: ao.soc_status ?? null,
+    soc_visits: getSocVisits(ao),
     soc_required: !!ao.soc_required,
     soc_task_id: ao.soc_task_id ?? null,
     third_surveyor_phone: ao.third_surveyor_phone ?? null,
@@ -166,31 +168,26 @@ export async function syncSocToAO(project, aoId, socData) {
   const { data: freshProject, error: fetchErr } = await sb
     .from('projects').select('*').eq('id', project.id).single();
   const liveProject = (!fetchErr && freshProject) ? freshProject : project;
-  const aos = getAOs(liveProject);
+  // The adjoining_owners table is the source for the visit list; the JSON copy on the project can lag behind it.
+  let tableVisits = {};
+  try {
+    const { data: rows } = await sb.from('adjoining_owners').select('id, soc_visits').eq('project_id', project.id);
+    tableVisits = Object.fromEntries((rows || []).map(r => [String(r.id), r.soc_visits]));
+  } catch { /* fall back to the JSON copy */ }
+  const aos = getAOs(liveProject).map(ao => (Array.isArray(tableVisits[String(ao.id)]) ? { ...ao, soc_visits: tableVisits[String(ao.id)] } : ao));
   if (!aos.length) return;
 
   const nextAOs = aos.map(ao => {
     const cleanedAoId = clean(aoId);
     if (String(aoKey(ao)) !== String(cleanedAoId)) return ao;
 
-    if (socData.clear) {
-      const next = { ...ao };
-      delete next.soc_date;
-      delete next.soc_time;
-      delete next.soc_task_id;
-      delete next.soc_status;
-      delete next.soc_agreed_date;
-      return next;
-    }
-
-    return {
-      ...ao,
-      soc_date: socData.date || '',
-      soc_agreed_date: socData.date || '',
-      soc_time: socData.time || '',
-      soc_task_id: socData.taskId || ao.soc_task_id || '',
-      soc_status: socData.status || ao.soc_status || 'booked',
-    };
+    // Every visit is kept. Booking another SOC adds a visit; changing a booking's date or completing it updates that same visit;
+    // removing a booking removes only that visit. What the card shows is the most recent visit that is not cancelled.
+    const visits = getSocVisits(ao);
+    const next = socData.clear
+      ? removeVisitForTask(visits, socData.taskId)
+      : upsertVisit(visits, { date: socData.date, time: socData.time, status: socData.status, taskId: socData.taskId });
+    return { ...ao, ...socFieldsFromVisits(next) };
   });
 
   try {

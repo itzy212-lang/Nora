@@ -739,7 +739,7 @@ export default function Calendar({ onOpenProject }) {
       await sb.from('tasks').delete().eq('id', task.id);
 
       if (type === 'soc' && selectedProject && aoId) {
-        await syncSocToAO(selectedProject, aoId, { clear: true });
+        await syncSocToAO(selectedProject, aoId, { clear: true, taskId: task.id });
       }
 
       closeTaskModal();

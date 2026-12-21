@@ -127,7 +127,7 @@ export default function TaskEditModal({ task, project, onClose, onSaved, onDelet
     if (!window.confirm('Delete this task?')) return;
     setDeleting(true);
     if (task.task_type === 'soc' && project && task.ao_id) {
-      await syncSocToAO(project, task.ao_id, { clear: true });
+      await syncSocToAO(project, task.ao_id, { clear: true, taskId: task.id });
     }
     await sb.from('tasks').delete().eq('id', task.id);
     window.dispatchEvent(new Event('nora:task-added')); // same signal Calendar listens for — reused here since it just means "tasks changed, reload"

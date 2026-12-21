@@ -1,5 +1,6 @@
 import { aoNoNoticeDays } from '../../utils/aoAttention';
 import ProjectNotes from './ProjectNotes';
+import { getSocVisits, socFieldsFromVisits, newVisitId, SOC_STATUSES } from '../../utils/socVisits';
 import { triggerAoResponseEmail } from '../../utils/autoEmail';
 import { completionCheck } from '../../utils/projectCompletion.js';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -1131,7 +1132,8 @@ function AOEditModal({ ao, mode, onSave, onClose, onDelete, onSetStatus, onGener
     // as a genuine alternative to the calendar-linked flow, which
     // only records a date going forward from when the calendar event
     // is created.
-    socDate: ao?.soc_agreed_date || ao?.soc_date || ao?.socDate || ao?.socAgreedDate || '',
+    // Every SOC visit is kept (see utils/socVisits.js): the card shows the latest, this lists them all.
+    socVisits: getSocVisits(ao || {}),
   });
 
   const [saving, setSaving] = useState(false);
@@ -1275,13 +1277,49 @@ function AOEditModal({ ao, mode, onSave, onClose, onDelete, onSetStatus, onGener
               it was tracked here. The calendar-linked flow still
               works for a forward-dated SOC; this is the missing
               alternative for one already done. */}
-          <label style={{ fontSize: 11, color: 'var(--text3)', display: 'block', marginBottom: 4 }}>SOC agreed / completed date</label>
-          <input
-            type="date"
-            value={form.socDate ? String(form.socDate).slice(0, 10) : ''}
-            onChange={e => setForm(f => ({ ...f, socDate: e.target.value }))}
-            style={mInput}
-          />
+          <label style={{ fontSize: 11, color: 'var(--text3)', display: 'block', marginBottom: 4 }}>
+            SOC visits — every one is kept; the card shows the latest that is not cancelled
+          </label>
+          {form.socVisits.length === 0 && (
+            <div style={{ fontSize: 12, color: 'var(--text3)', fontStyle: 'italic', marginBottom: 8 }}>No Schedule of Condition recorded yet.</div>
+          )}
+          {form.socVisits.map((v, i) => (
+            <div key={v.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+              <input
+                id={`soc-visit-date-${v.id}`}
+                type="date"
+                value={v.date ? String(v.date).slice(0, 10) : ''}
+                onChange={e => setForm(f => ({ ...f, socVisits: f.socVisits.map(x => (x.id === v.id ? { ...x, date: e.target.value } : x)) }))}
+                style={{ ...mInput, width: 'auto', flex: '1 1 140px' }}
+              />
+              <select
+                id={`soc-visit-status-${v.id}`}
+                value={v.status}
+                onChange={e => setForm(f => ({ ...f, socVisits: f.socVisits.map(x => (x.id === v.id ? { ...x, status: e.target.value } : x)) }))}
+                style={{ ...mInput, width: 'auto' }}
+              >
+                {SOC_STATUSES.map(st => <option key={st} value={st}>{st.charAt(0).toUpperCase() + st.slice(1)}</option>)}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!window.confirm(`Delete this Schedule of Condition${v.date ? ` (${String(v.date).slice(0, 10)})` : ''}?${v.task_id ? ' Its diary entry will be removed too.' : ''} It is only removed once you save.`)) return;
+                  setForm(f => ({ ...f, socVisits: f.socVisits.filter(x => x.id !== v.id) }));
+                }}
+                style={{ background: 'transparent', border: '1px solid var(--red)', color: 'var(--red)', borderRadius: 99, padding: '4px 10px', fontSize: 12, cursor: 'pointer' }}
+              >
+                Delete
+              </button>
+              {i === form.socVisits.length - 1 && form.socVisits.length > 1 && <span style={{ fontSize: 11, color: 'var(--text3)' }}>latest</span>}
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => setForm(f => ({ ...f, socVisits: [...f.socVisits, { id: newVisitId(), date: '', time: '', status: 'booked', task_id: '' }] }))}
+            style={{ background: 'transparent', border: '1px dashed var(--border)', color: 'var(--blue)', borderRadius: 99, padding: '5px 12px', fontSize: 12, cursor: 'pointer' }}
+          >
+            + Add another SOC
+          </button>
         </div>
 
         {/* Added 2026-09-11, on request: permanent overrides — always
@@ -3898,6 +3936,18 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
   const handleSaveAO = useCallback(async (form, existingAO = null) => {
     const currentAOs = project.aos || [];
 
+    // A SOC visit deleted in the form takes its diary entry with it (only tasks of this project's own SOC type), so nothing is left in the diary for it.
+    if (existingAO && Array.isArray(form.socVisits)) {
+      const keep = new Set(form.socVisits.map(v => v.id));
+      const gone = getSocVisits(existingAO).filter(v => !keep.has(v.id) && v.task_id);
+      if (gone.length) {
+        try {
+          await sb.from('tasks').delete().in('id', gone.map(v => v.task_id)).eq('project_id', project.id).eq('task_type', 'soc');
+          window.dispatchEvent(new Event('nora:task-added'));
+        } catch (e) { console.warn('[handleSaveAO] could not remove the diary entry for a deleted SOC:', e.message); }
+      }
+    }
+
     const newAO = {
       ...(existingAO || {}),
       // Fixed 2026-09-03, same real bug as NewProjectModal.jsx's
@@ -3945,10 +3995,8 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
       third_surveyor_phone: form.third?.phone || '',
 
       // Added 2026-09-03, on request: the manual SOC date field above.
-      soc_agreed_date: (form.socDate && form.socDate.trim()) || existingAO?.soc_agreed_date || null,
-      soc_date: (form.socDate && form.socDate.trim()) || existingAO?.soc_date || null,
-      socDate: (form.socDate && form.socDate.trim()) || existingAO?.socDate || null,
-      socAgreedDate: (form.socDate && form.socDate.trim()) || existingAO?.socAgreedDate || null,
+      // Only touch the SOC visits when the form carried them, so a save from somewhere that doesn't know about them can't wipe the list.
+      ...(Array.isArray(form.socVisits) ? socFieldsFromVisits(form.socVisits.filter(v => v.date)) : {}),
     };
 
     // Fixed 2026-09-17, real, confirmed bug reported live, diagnosed
