@@ -8,6 +8,7 @@ import { uid, escapeHtml } from '../../utils/formatters';
 import { buildFirmSignatureHTML } from '../../utils/emailSignature';
 import sb from '../../supabaseClient';
 import { toHtml, cleanSignOff } from '../../utils/draftUtils';
+import { useComposerSpell } from './useComposerSpell';
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
@@ -238,6 +239,8 @@ export default function EmailComposer({ opts = {}, onClose, onSent }) {
 
   const bodyEditorRef = useRef(null);
   const isUserTypingRef = useRef(false);
+  // UK spelling underlines and auto-capitals in the body editor (see useComposerSpell.jsx).
+  const spellMenu = useComposerSpell(bodyEditorRef);
 
   // Sync body content to editor ONLY when set programmatically (e.g. from Draft with Ely)
   // Never interrupts user while typing
@@ -524,7 +527,7 @@ export default function EmailComposer({ opts = {}, onClose, onSent }) {
                 setDirty(true);
                 setTimeout(() => { isUserTypingRef.current = false; }, 100);
               }}
-              spellCheck
+              spellCheck={false}
               style={{
                 minHeight: 300, padding: '12px 14px',
                 border: '1px solid var(--border)', borderTop: 'none',
@@ -535,6 +538,7 @@ export default function EmailComposer({ opts = {}, onClose, onSent }) {
               }}
               placeholder="Write your email..."
             />
+            {spellMenu}
           </div>
 
           {includeSig && firmSettings && (

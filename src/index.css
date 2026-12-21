@@ -280,3 +280,10 @@ input[type=checkbox], input[type=radio] { width: auto; cursor: pointer; }
      and any draft. Email linking is essential on mobile, so it stays visible. */
 }
 
+
+/* Misspelt words in the email composer (see components/email/useComposerSpell.jsx). */
+::highlight(nora-misspelt) {
+  text-decoration: underline wavy #dc2626;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
