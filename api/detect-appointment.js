@@ -11,6 +11,16 @@ function getSupabase() {
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "2026-12-22" -> ["22 December", "December 22"], so an email that names the same day can be found. */
+export function dayMonthPhrases(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  if (!m) return [];
+  const month = MONTHS[Number(m[2]) - 1];
+  const day = Number(m[3]);
+  return month ? [`${day} ${month}`, `${month} ${day}`] : [];
+}
+
 async function handler(req, res, auth) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
@@ -21,8 +31,24 @@ async function handler(req, res, auth) {
   if (email_id && !(await userOwnsEmail(auth, email_id))) return res.status(404).json({ error: 'Not found' });
   if (!body && !subject) return res.status(200).json({ appointment_detected: false });
 
+  // The check runs once per email, on its first open. The claim is one atomic update, so two opens at once still make only one AI
+  // call, and it works across devices. If the check itself fails, the claim is released so the next open tries again.
+  const sbClaim = getSupabase();
+  let claimed = false;
+  if (email_id) {
+    const { data: won, error: claimErr } = await sbClaim.from('emails')
+      .update({ appointment_checked_at: new Date().toISOString() })
+      .eq('id', email_id).is('appointment_checked_at', null).select('id');
+    if (!claimErr && !(won && won.length)) return res.status(200).json({ appointment_detected: false, already_checked: true });
+    claimed = !claimErr && !!(won && won.length);
+  }
+  const releaseClaim = async () => {
+    if (claimed) { try { await sbClaim.from('emails').update({ appointment_checked_at: null }).eq('id', email_id); } catch { /* the next open tries again anyway */ } }
+  };
+
   try {
     // Step 1: Ask GPT if this email contains a proposed appointment
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' }); // YYYY-MM-DD
     const detectionResponse = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_KEY}` },
@@ -40,7 +66,7 @@ Return ONLY a JSON object in this format:
   "is_confirmed": true/false,
   "is_proposal": true/false,
   "date_text": "the date/time as mentioned e.g. Monday 16 June at 1pm",
-  "iso_date": "YYYY-MM-DD or null — always use 2026 as the year unless a different year is explicitly stated in the email","
+  "iso_date": "YYYY-MM-DD or null. Today is ${today}. Use the current year unless the email states another; if a day and month with no year would already have passed this year, use next year.",
   "time": "HH:MM or null",
   "person": "name of the person proposing/confirming",
   "address": "property address if mentioned",
@@ -63,7 +89,7 @@ Set is_confirmed:true if both parties have agreed. Set is_proposal:true if only 
     let detection = {};
     try {
       detection = JSON.parse(rawContent.replace(/```json|```/g, '').trim());
-    } catch { return res.status(200).json({ appointment_detected: false }); }
+    } catch { await releaseClaim(); return res.status(200).json({ appointment_detected: false }); }
 
     if (!detection.detected) return res.status(200).json({ appointment_detected: false });
 
@@ -77,8 +103,9 @@ Set is_confirmed:true if both parties have agreed. Set is_proposal:true if only 
       const { data: tasks } = await sb
         .from('tasks')
         .select('title, due_date, start_time, project_address_snapshot')
+        .eq('user_id', auth.userId) // only this user's own diary
         .eq('due_date', detection.iso_date)
-        .neq('status', 'completed')
+        .or('status.is.null,status.not.in.(complete,completed,cancelled)')
         .limit(5);
 
       if (tasks?.length) {
@@ -100,14 +127,23 @@ Set is_confirmed:true if both parties have agreed. Set is_proposal:true if only 
       }
 
       // Step 3: Check emails for conflicting commitments on same date
-      if (!diaryClash && sb) {
-        const { data: clashEmails } = await sb
-          .from('emails')
-          .select('subject, from_name, body_text, received_at')
-          .neq('id', email_id)
-          .or(`subject.ilike.%${detection.date_text?.split(' ')[0] || ''}%,body_text.ilike.%${detection.date_text?.split(' ')[0] || ''}%`)
-          .order('received_at', { ascending: false })
-          .limit(5);
+      if (!diaryClash && sb && email_id) {
+        // Mail of this user from the last three weeks that mentions the same day and month ("22 December" / "December 22").
+        const dm = dayMonthPhrases(detection.iso_date);
+        let clashEmails = [];
+        if (dm.length) {
+          const since = new Date(Date.now() - 21 * 86400000).toISOString();
+          const { data } = await sb
+            .from('emails')
+            .select('subject, sender_name, body, received_at')
+            .eq('user_id', auth.userId)
+            .neq('id', email_id)
+            .gte('received_at', since)
+            .or(dm.map((p) => `body.ilike.%${p}%`).join(','))
+            .order('received_at', { ascending: false })
+            .limit(5);
+          clashEmails = data || [];
+        }
 
         if (clashEmails?.length) {
           // Ask GPT if any of these emails show a conflicting commitment
@@ -123,7 +159,7 @@ Set is_confirmed:true if both parties have agreed. Set is_proposal:true if only 
                 content: `Does any of the following email correspondence show that the user has already committed to an appointment on ${detection.date_text}? Reply with JSON: {"clash": true/false, "detail": "brief description if clash found"}`
               }, {
                 role: 'user',
-                content: clashEmails.map(e => `Subject: ${e.subject}\nFrom: ${e.from_name}\n${(e.body_text || '').slice(0, 300)}`).join('\n\n---\n\n'),
+                content: clashEmails.map(e => `Subject: ${e.subject}\nFrom: ${e.sender_name}\n${String(e.body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 300)}`).join('\n\n---\n\n'),
               }],
             }),
           });
@@ -170,6 +206,7 @@ Set is_confirmed:true if both parties have agreed. Set is_proposal:true if only 
 
   } catch (err) {
     console.error('[detect-appointment] error:', err.message);
+    await releaseClaim();
     return res.status(200).json({ appointment_detected: false });
   }
 }
