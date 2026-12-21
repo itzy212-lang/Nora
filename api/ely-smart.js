@@ -27,6 +27,7 @@ const FULL_PROJECT_MEMORY_TOTAL_CHARS = 300000;
 import { findNamedCorrespondentAddresses, formatRecipients, dedupeNearDuplicateEmails, emailEvidenceHeader } from './lib/named-correspondent.js';
 import { loadStatutoryReference } from './lib/statutory-reference.js';
 import { withUserKnowledge } from './lib/user-knowledge.js';
+import { parseNoteCommand, saveProjectNote, forgetLastNote } from './lib/project-notes.js';
 import { buildConversationSearchQuery, excludeCurrentSessionChat, extractLiteralTerms, snippetsAroundTerms, extractCalendarDays, dayEmailItems } from './lib/retrieval-queries.js';
 import { buildStage1Context } from './lib/stage1-context.js';
 import { openaiChat, textPart, pdfPart } from './lib/openai-call.js';
@@ -3070,6 +3071,26 @@ export default async function handler(req, res) {
       const { data: ownRow } = await getSupabase().from('projects').select('user_id').eq('id', projectId).maybeSingle();
       if (ownRow && String(ownRow.user_id).toLowerCase() !== String(verifiedUserId).toLowerCase()) {
         return res.status(404).json({ error: 'Project not found' });
+      }
+    }
+
+    // ── "Remember …" notes: filed straight into the project's memory, no AI call.
+    // Only in the project chat and the inbox reply chat, where a project is in play.
+    if (projectId && ['project_chat', 'inbox_draft'].includes(body.surface)) {
+      const cmd = parseNoteCommand(body.prompt);
+      if (cmd) {
+        const sbNote = getSupabase();
+        let reply;
+        if (cmd.kind === 'remember') {
+          await saveProjectNote({ sb: sbNote, projectId, userId: verifiedUserId, text: cmd.text, openaiKey: OPENAI_KEY });
+          reply = `Saved to this project's memory: "${cmd.text}"\n\nIt's there for every chat and reply on this project from now on. Say "forget that note" to remove it.`;
+        } else if (cmd.kind === 'forget') {
+          const removed = await forgetLastNote({ sb: sbNote, projectId, userId: verifiedUserId });
+          reply = removed ? `Removed the note: "${removed}"` : 'There is no saved note on this project to remove.';
+        } else {
+          reply = 'What should I remember? Put it in the same message, for example: "Remember that Susan Singh has lasting power of attorney".';
+        }
+        return res.status(200).json({ reply, replyText: reply, note_saved: cmd.kind === 'remember' });
       }
     }
 
