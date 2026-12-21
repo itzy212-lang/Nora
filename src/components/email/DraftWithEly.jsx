@@ -59,6 +59,7 @@ function splitAssistantResponseLocal(raw = '') {
 }
 import ChatInputBar from '../shared/ChatInputBar';
 import { uid } from '../../utils/formatters';
+import { draftReplyParts } from './draftReplyMessages';
 
 /**
  * Renders the auto-summary card with structured sections.
@@ -269,32 +270,29 @@ export default function DraftWithEly({ email, threadId, projectId, onUseDraft, o
         return;
       }
 
-      const raw = result.reply || result.draft || '';
-      const { brief, draft: splitDraft, after } = splitAssistantResponseLocal(raw);
+      // The draft always comes first, exactly as returned; any note from Nora is a separate bubble after it.
+      // (Before 21 Dec 2026 a note hid the draft: `result.reply || result.draft`.)
+      const parts = draftReplyParts(result, splitAssistantResponseLocal);
 
-      // Clean sign-off using shared draftUtils
-      const cleanDraft = cleanSignOff((splitDraft || raw).trim());
-
-      const newMsgs = [];
-      // Extract missing points from structured response
       const draftMissingPoints = Array.isArray(result.missing_points) && result.missing_points.length > 0
         ? result.missing_points
         : null;
 
-      // Only show the draft bubble — no brief commentary before or after
-      if (cleanDraft) {
-        newMsgs.push({
-          id: uid(), role: 'ely',
-          content: cleanDraft,
-          draft: cleanDraft,
-          draftType: result.draftType || 'email',
-          messageType: 'draft',
-          missingPoints: draftMissingPoints,
-        });
-      } else {
-        // No draft detected — show as plain Ely response (discussion, analysis, question answer etc.)
-        newMsgs.push({ id: uid(), role: 'ely', content: raw });
-      }
+      const newMsgs = parts.map((part) => {
+        if (part.kind === 'draft') {
+          const cleanDraft = cleanSignOff(part.text.trim());
+          return {
+            id: uid(), role: 'ely',
+            content: cleanDraft,
+            draft: cleanDraft,
+            draftType: result.draftType || 'email',
+            messageType: 'draft',
+            missingPoints: draftMissingPoints,
+          };
+        }
+        return { id: uid(), role: 'ely', content: part.text };
+      });
+      if (!newMsgs.length) newMsgs.push({ id: uid(), role: 'ely', content: '' });
 
       setMessages(prev => [...prev, ...newMsgs]);
     } catch (err) {
