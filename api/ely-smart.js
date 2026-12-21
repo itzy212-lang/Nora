@@ -1419,7 +1419,9 @@ async function runV2Pipeline({
   const namedCorrespondentMode = orderedEmailContext.some((e) => e && e._named_correspondent);
   // 20 Dec 2026: in project chat every stored memory item for the project is read (loadAllProjectMemory), so the memory
   // category and the overall cap are raised to hold them. Every other surface keeps the existing limits.
-  const fullProjectMemoryMode = surface === 'project_chat';
+  // 21 Dec 2026: inbox replies and Draft with Ely load the same full project memory as project chat, so the two share one
+  // cached prefix and a quick inbox reply followed by a chat (or the reverse) within 30 minutes reads the project from the cache.
+  const fullProjectMemoryMode = surface === 'project_chat' || surface === 'inbox_draft';
   const workingMemoryOptions = namedCorrespondentMode
     ? { categoryMaxItems: { thread: 40 }, categoryBudgets: { ...CATEGORY_BUDGETS, thread: 40000 } }
     : { categoryMaxItems: { thread: 14 }, categoryBudgets: { ...CATEGORY_BUDGETS, thread: 30000 } }; // 26 Nov 2026: was the default 8
@@ -3778,7 +3780,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
 
     const [projectBundle, scopedEmailContext, brain, clauseLibraryMatches, emailStats] = await Promise.all([
       projectId
-        ? (needsFullBundle ? loadProjectBundle(projectId) : loadProjectFacts(projectId, { fullMemory: isProjectChatSurface }))
+        ? (needsFullBundle ? loadProjectBundle(projectId) : loadProjectFacts(projectId, { fullMemory: isProjectChatSurface || isDraftWithEly || body.surface === 'inbox_draft' }))
         : Promise.resolve(null),
       needsEmails ? buildScopedEmailContext({
         prompt: body.prompt,
