@@ -313,7 +313,9 @@ function getAOStatusMeta(ao, projectRole = 'BO', addedAt = null) {
   const s104bServed = !!ao104BServed(ao);
   const awardServed = !!(ao?.award_served_date || ao?.awardServedDate);
   const awardGenerated = !!(ao?.award_generated_at || ao?.awardGeneratedAt || st === 'award');
-  const surveyorAppointed = !!(aoSurvName(ao) && (st === 'dissent' || st === 's10' || s104bServed));
+  // A surveyor name on an AO whose Section 10 has run out is only the details for the 10(4)(b) appointment papers (the app asks
+  // for them to be added to the AO card before serving), so it does not count as appointed until 10(4)(b) has been served.
+  const surveyorAppointed = !!(aoSurvName(ao) && (st === 'dissent' || s104bServed));
   const overdue = consentPeriodExpired(ao);
   const s10Deadline = daysUntil(aoS10(ao));
 
