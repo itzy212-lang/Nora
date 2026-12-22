@@ -23,6 +23,7 @@ import { saveTaskFromForm, guessAoId } from '../../utils/diaryTask';
 import { TaskModal } from '../calendar/Calendar';
 import { edgeErrorMessage } from '../../utils/edgeError';
 import NoraTyping from '../shared/NoraTyping';
+import { useComposerSpell } from './useComposerSpell';
 import { readProgressReply } from '../../api/progressStream';
 
 // Added 2026-09-17, same defense-in-depth reasoning as the email
@@ -977,6 +978,8 @@ function ReplyOverlay({ email, mode, threadEmails, onSend, onClose, prefillBody,
 
   const [showFormatBar, setShowFormatBar] = useState(false);
   const bodyEditorRef = useRef(null);
+  // UK spelling underlines and auto-capitals in the reply box (see useComposerSpell.jsx).
+  const spellMenu = useComposerSpell(bodyEditorRef);
   const inp = { width: '100%', padding: '8px 12px', fontSize: 13, background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)', outline: 'none', boxSizing: 'border-box' };
 
   useEffect(() => {
@@ -1120,6 +1123,7 @@ function ReplyOverlay({ email, mode, threadEmails, onSend, onClose, prefillBody,
               <div
                 ref={bodyEditorRef}
                 contentEditable
+                spellCheck={false}
                 suppressContentEditableWarning
                 onInput={e => setBody(e.currentTarget.innerHTML)}
                 data-placeholder="Type your reply here, or use ✨ Draft with Nora…"
@@ -1132,6 +1136,7 @@ function ReplyOverlay({ email, mode, threadEmails, onSend, onClose, prefillBody,
                   fontFamily: 'inherit',
                 }}
               />
+              {spellMenu}
             </div>
 
             {/* Quoted email preview (what you're replying to or forwarding) */}
