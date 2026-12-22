@@ -687,6 +687,15 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
                       </div>
                     )}
 
+                    {/* Nora's note about the draft (what is missing, points to check) goes in its own bubble after the draft.
+                        Until 22 Dec 2026 it was hidden whenever a draft existed, so "tell me if anything is missing" was never shown. */}
+                    {msg.draft && msg.explanation && msg.explanation.trim().length > 5 && msg.explanation.trim() !== String(msg.draft).trim() && (
+                      <div style={{ background: 'var(--bg2)', border: '1px solid var(--border)', padding: '10px 13px', borderRadius: 10, fontSize: 13, color: 'var(--text)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 6 }}>Nora's note</div>
+                        {msg.explanation}
+                      </div>
+                    )}
+
                     {/* Still to address — missing points from incoming email */}
                     {msg.missingPoints && msg.missingPoints.length > 0 && (
                       <div style={{ marginTop: 8, padding: '10px 13px', background: 'var(--bg3)', borderRadius: 10, border: '1px solid var(--border)' }}>
