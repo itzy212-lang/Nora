@@ -298,7 +298,9 @@ export default function ProjectChat({ project, onOpenComposer, onClose }) {
   const latestTranscriptRef = useRef('');
   const fileInputRef = useRef(null);
 
-  const { send, loading, resetSession } = useEly({
+  // `preparing` covers the moment between pressing send and the request starting (loading earlier messages and uploads), so the dots show at once.
+  const [preparing, setPreparing] = useState(false);
+  const { send, loading, status, resetSession } = useEly({
     surface: 'project_chat',
     projectId,
   });
@@ -675,6 +677,7 @@ export default function ProjectChat({ project, onOpenComposer, onClose }) {
     // No message, no attachments — nothing to do
     if (!messageText) return;
 
+    setPreparing(true);
     try {
       // Fixed 2026-08-07 (state-integrity correction): lastDraft is the
       // single, shared source of truth for "does a confirmed draft
@@ -849,6 +852,8 @@ export default function ProjectChat({ project, onOpenComposer, onClose }) {
         content: `Error: ${err.message}`,
         createdAt: new Date().toISOString(),
       }]);
+    } finally {
+      setPreparing(false);
     }
   }, [
     appendAssistantMessagesFromResult,
@@ -1304,7 +1309,7 @@ export default function ProjectChat({ project, onOpenComposer, onClose }) {
               </div>
             ))}
 
-            {loading && <NoraTyping />}
+            {(loading || preparing) && <NoraTyping status={loading ? status : 'Gathering earlier messages and uploads'} />}
 
             <div ref={messagesEndRef} />
           </div>

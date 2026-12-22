@@ -16,6 +16,7 @@ import { resolveArchitectureVersion, buildDiagnosticsEnvelope } from './lib/v2-o
 import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-resolution.js';
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
+import { reportStatus, withProgress } from './lib/progress.js';
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
 // Set once OpenAI rejects the prompt-cache options on this endpoint, so later requests skip them (reset on restart).
 let promptCacheRejected = false;
@@ -3044,7 +3045,12 @@ function extractProperNouns(text = '') {
 
 
 
-export default async function handler(req, res) {
+// The chat endpoint. With stream_status the reply carries live progress lines (api/lib/progress.js); otherwise it is unchanged.
+export default function handler(req, res) {
+  return withProgress(req, res, elyHandler);
+}
+
+async function elyHandler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!OPENAI_KEY) return res.status(500).json({ error: 'OPENAI_API_KEY missing' });
 
@@ -3802,6 +3808,9 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
     // surface — genuinely irrelevant elsewhere.
     const needsClauseLibrary = body.surface === 'clause_request';
 
+    if (needsEmails) reportStatus('Reading the email thread');
+    if (projectId) reportStatus(isProjectChatSurface || isDraftWithEly ? 'Pulling up project facts and history' : 'Pulling up project facts');
+    if (needsClauseLibrary) reportStatus('Checking your saved clauses');
     const [projectBundle, scopedEmailContext, brain, clauseLibraryMatches, emailStats] = await Promise.all([
       projectId
         ? (needsFullBundle ? loadProjectBundle(projectId) : loadProjectFacts(projectId, { fullMemory: isProjectChatSurface || isDraftWithEly || body.surface === 'inbox_draft' }))
@@ -3965,7 +3974,9 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
     if (v2ArchitectureVersion === 'v2') {
       try {
         // Operating System retrieval: Act / Faculty / GOV.UK reference matched mechanically from the user's own words.
+        reportStatus('Checking the Act and guidance');
         const statutoryReferenceText = await loadStatutoryReference(getSupabase(), prompt, { fullAct: !!brain?.knowledge_layer?.system_prompt });
+        reportStatus(modeHint === 'draft' || isDraftWithEly ? 'Writing your draft' : 'Thinking it through');
         const { replyText, draft, diagnostics } = await runV2Pipeline({
           userId,
           surface: body.surface || '',

@@ -2279,6 +2279,7 @@ function ProjectChat({ project, onOpenComposer, onAddAdjoiningOwner }) {
   const {
     send,
     loading,
+    status,
     sessionsLoading,
     projectSessions,
     loadSession,
@@ -3062,7 +3063,7 @@ function ProjectChat({ project, onOpenComposer, onAddAdjoiningOwner }) {
 })}
 
 
-          {(loading || replyPending) && <NoraTyping />}
+          {(loading || replyPending) && <NoraTyping status={loading ? status : ''} />}
 
           <div ref={endRef} />
         </div>

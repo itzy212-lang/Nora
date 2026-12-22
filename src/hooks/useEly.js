@@ -286,6 +286,7 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
 
   const [sessionId, setSessionId] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState('');
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [projectSessions, setProjectSessions] = useState([]);
   const [globalSessions, setGlobalSessions] = useState([]);
@@ -572,6 +573,7 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
 
   const send = useCallback(async (prompt, extraOpts = {}) => {
     setLoading(true);
+    setStatus('Saving your message');
     setError(null);
 
     // Fixed 2026-08-21, real, confirmed live via server logs (count:0
@@ -636,7 +638,9 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
         }
       }
 
+      setStatus('Sending to Nora');
       const result = await callEly({
+        onStatus: setStatus,
         prompt,
         message: prompt,
         surface,
@@ -778,6 +782,7 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
       throw err;
     } finally {
       setLoading(false);
+      setStatus('');
     }
   }, [
     surface,
@@ -850,6 +855,7 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
   return {
     send,
     loading,
+    status,
     sessionsLoading,
     error,
     sessionId,

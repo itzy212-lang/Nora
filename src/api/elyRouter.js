@@ -1,6 +1,7 @@
 // src/api/elyRouter.js — the ONLY place in the app that calls the AI backend
 
 import sb from '../supabaseClient';
+import { readProgressReply } from './progressStream';
 
 const ROUTER_URL = '/api/ely-smart';
 
@@ -20,6 +21,7 @@ export async function callEly({
   currentProject = null,
   recentEmails = [],
   context = {},
+  onStatus = null,
   ...extra
 }) {
   const payload = {
@@ -40,6 +42,8 @@ export async function callEly({
     context,
     ...extra,
   };
+  // Asks the server to report what it is doing as it goes (shown under the typing dots).
+  if (onStatus) payload.stream_status = true;
 
   const { data: { session } } = sb ? await sb.auth.getSession() : { data: { session: null } };
   if (!session?.access_token) {
@@ -66,7 +70,8 @@ export async function callEly({
     throw new Error(err.error || `HTTP ${res.status}`);
   }
 
-  const data = await res.json();
+  const streamed = onStatus && !isDisputeSynopsis && /ndjson/.test(res.headers.get('content-type') || '');
+  const data = streamed ? await readProgressReply(res, onStatus) : await res.json();
   const reply = data.reply || data.replyText || '';
   console.log('[Ely] model used:', data.model || 'unknown');
   return {

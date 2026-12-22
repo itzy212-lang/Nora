@@ -22,6 +22,8 @@ import ProjectFilePicker from './ProjectFilePicker';
 import { saveTaskFromForm, guessAoId } from '../../utils/diaryTask';
 import { TaskModal } from '../calendar/Calendar';
 import { edgeErrorMessage } from '../../utils/edgeError';
+import NoraTyping from '../shared/NoraTyping';
+import { readProgressReply } from '../../api/progressStream';
 
 // Added 2026-09-17, same defense-in-depth reasoning as the email
 // query timeout above (and the IndexedDB connection fix before that):
@@ -205,6 +207,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
   const [workingDraft, setWorkingDraft] = useState(() => savedDraft?.workingDraft || '');
   const workingDraftRef = useRef(savedDraft?.workingDraft || ''); // ref always has latest — survives re-renders
   const [loading, setLoading]         = useState(false);
+  const [status, setStatus]           = useState('');
   const [firmSettings, setFirmSettings] = useState(null);
   const [pendingCaseReview, setPendingCaseReview] = useState(false);
   // Added 2026-09-02, on request, real fix: this overlay never saved
@@ -259,6 +262,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
   const callEly = async (text, threadTextOverride, isAuto = false) => {
     if (loading) return;
     setLoading(true);
+    setStatus('Reading the email thread');
 
     if (!isAuto) {
       setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: text }]);
@@ -365,6 +369,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
             case_review_confirmed: true,
             case_review_topic: text,
           } : {}),
+          stream_status: true,
         }),
       });
 
@@ -375,7 +380,14 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
         return;
       }
 
-      const data = await res.json();
+      // The server reports what it is doing as it goes; the last line is the reply itself.
+      let data;
+      try {
+        data = /ndjson/.test(res.headers.get('content-type') || '') ? await readProgressReply(res, setStatus) : await res.json();
+      } catch (streamErr) {
+        setMessages(prev => [...prev, { id: Date.now() + 1, role: 'ely', explanation: `Error: ${streamErr.message}`, draft: null }]);
+        return;
+      }
       logDiag('generate_response_received', { responseJsonLen: JSON.stringify(data).length });
 
       // Case review prompt — store pending state, show the question as plain message
@@ -693,11 +705,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
                 )}
               </div>
             ))}
-            {loading && (
-              <div style={{ background: 'var(--bg2)', border: '1px solid var(--border)', padding: '10px 13px', borderRadius: 10, fontSize: 13, color: 'var(--text3)' }}>
-                ✨ Reading & drafting…
-              </div>
-            )}
+            {loading && <NoraTyping status={status} />}
             <div ref={endRef} />
           </div>
 

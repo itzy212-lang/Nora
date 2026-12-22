@@ -160,7 +160,7 @@ export default function DraftWithEly({ email, threadId, projectId, onUseDraft, o
   const [voiceStopSignal, setVoiceStopSignal] = useState(0);
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
-  const { send } = useEly({ surface: 'inbox_draft' });
+  const { send, status } = useEly({ surface: 'inbox_draft' });
   const isMobile = /Android|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
 
   useEffect(() => {
@@ -334,17 +334,7 @@ export default function DraftWithEly({ email, threadId, projectId, onUseDraft, o
         </div>
 
         <div className="draft-ely-messages">
-          {loading && messages.length === 0 && (
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '12px 0' }}>
-              <div style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--blue)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, flexShrink: 0 }}>✨</div>
-              <div style={{ fontSize: 12.5, color: 'var(--text2)' }}>Reading email thread...</div>
-              <div style={{ display: 'flex', gap: 3 }}>
-                {[0,1,2].map(i => (
-                  <div key={i} style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--blue)', animation: 'blink 1.2s infinite', animationDelay: `${i*0.2}s` }} />
-                ))}
-              </div>
-            </div>
-          )}
+          {loading && messages.length === 0 && <NoraTyping status={status || 'Reading the email thread'} />}
 
           {messages.map(msg => (
             msg.messageType === 'summary' ? (
@@ -392,7 +382,7 @@ export default function DraftWithEly({ email, threadId, projectId, onUseDraft, o
             )
           ))}
 
-          {loading && messages.length > 0 && <NoraTyping />}
+          {loading && messages.length > 0 && <NoraTyping status={status} />}
 
           <div ref={messagesEndRef} />
         </div>

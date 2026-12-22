@@ -362,6 +362,7 @@ export default function MainChat({ onOpenComposer, onClose }) {
     projectSessions,
     globalSessions,
     saveMessage,
+    status,
   } = useEly({
     surface: 'main_chat',
     projectId: selectedProjectId || null,
@@ -1387,7 +1388,7 @@ export default function MainChat({ onOpenComposer, onClose }) {
               ))
             )}
 
-            {loading && <TypingIndicator />}
+            {loading && <TypingIndicator status={status} />}
             <div ref={messagesEndRef} />
           </div>
 
@@ -1790,8 +1791,8 @@ export default function MainChat({ onOpenComposer, onClose }) {
   );
 }
 
-function TypingIndicator() {
-  return <NoraTyping />;
+function TypingIndicator({ status }) {
+  return <NoraTyping status={status} />;
 }
 
 function WelcomeScreen({ onSend, userName }) {
