@@ -5,6 +5,7 @@
 // and the served award. It reads what Nora already stores, so it works the same for every user, whichever mail
 // or storage provider they use. Wide screens: a panel on the right under the status. Phones: at the bottom.
 import { useCallback, useEffect, useState } from 'react';
+import { prepareProofFile } from '../../utils/proofFiles';
 import sb from '../../supabaseClient';
 import { noticeSectionsLabel, noticeDeliveryInfo } from '../../../api/lib/notice-activity.js';
 import { letterStatusLabel } from '../../../api/lib/letter-post.js';
@@ -45,6 +46,37 @@ function socForAO(reports, ao, aoKey) {
     const ra = norm(r.ao_address);
     return ra.length > 6 && addrs.some(a => a === ra || a.includes(ra) || ra.includes(a));
   }) || null;
+}
+
+// "Add photo of proof of postage" under a notice that was saved (or posted by the user). On a phone this opens the camera;
+// the photo is saved into the project's folder in the user's storage and linked to this notice (api/ao-records.js).
+function ProofAdd({ projectId, aoKey, noticeId, hasProof, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const pick = async (file) => {
+    setBusy(true); setErr('');
+    try {
+      const prepared = await prepareProofFile(file);
+      const res = await fetch('/api/ao-records', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'proof_upload', project_id: String(projectId), ao_id: String(aoKey), kind: 'notice', record_id: noticeId, set_method: 'self_posted', ...prepared }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || 'The photo could not be saved');
+      onDone?.();
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div style={{ marginTop: 2 }}>
+      <label style={{ color: 'var(--blue)', fontSize: 11, fontWeight: 600, cursor: busy ? 'default' : 'pointer' }}>
+        {busy ? 'Saving photo…' : hasProof ? '+ Add another photo' : '📷 Add photo of proof of postage'}
+        <input type="file" accept="image/*" capture="environment" disabled={busy} style={{ display: 'none' }}
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) pick(f); }} />
+      </label>
+      {err ? <div style={{ color: 'var(--red)', fontSize: 11 }}>{err}</div> : null}
+    </div>
+  );
 }
 
 function Link({ children, onClick, href }) {
@@ -174,6 +206,7 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
     rows.push({
       key: `n-${notice.id}`, ts: tsOf(notice.notice_date) || tsOf(notice.created_at), dot: GREEN,
       proof: notice.proof_of_postage || [],
+      proofNoticeId: ['', 'saved', 'self_posted'].includes(notice.delivery_method || '') ? notice.id : null,
       label: `${noticeSectionsLabel(notice)} served`, date: fmtDate(notice.notice_date),
       text: info.text, tracking: notice.delivery_method === 'posted' && !letter?.testmode ? info : null,
       onClick: () => window.dispatchEvent(new CustomEvent('ely:open-notice-copy', { detail: { noticeId: notice.id, aoKey } })),
@@ -249,6 +282,7 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
                     <a href={f.web_url} target="_blank" rel="noreferrer" style={{ color: 'var(--blue)', fontSize: 11, fontWeight: 600 }}>Proof of postage ↗</a>
                   </div>
                 ))}
+                {r.proofNoticeId ? <ProofAdd projectId={projectId} aoKey={aoKey} noticeId={r.proofNoticeId} hasProof={(r.proof || []).length > 0} onDone={() => load(true)} /> : null}
                 {r.sub ? (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
                     {r.sub.map(s => (

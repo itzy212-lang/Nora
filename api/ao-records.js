@@ -99,7 +99,14 @@ async function handler(req, res, auth) {
       }
 
       if (kind === 'notice') {
-        const { error } = await sb.from('notices').update({ proof_of_postage: proof }).eq('id', recordId).eq('project_id', projectId);
+        // Adding proof from the owner's trail means the user posted it themselves. Only a notice that was merely saved (or has no
+        // method yet) is changed: one posted through Nora or emailed keeps what it was.
+        const patch = { proof_of_postage: proof };
+        if (action === 'proof_upload' && req.body.set_method === 'self_posted') {
+          const { data: cur } = await sb.from('notices').select('delivery_method').eq('id', recordId).eq('project_id', projectId).maybeSingle();
+          if (!cur?.delivery_method || cur.delivery_method === 'saved') patch.delivery_method = 'self_posted';
+        }
+        const { error } = await sb.from('notices').update(patch).eq('id', recordId).eq('project_id', projectId);
         if (error) throw new Error(error.message);
       } else {
         const next = history.map((a) => (String(a.id) === String(recordId) ? { ...a, proof } : a));
