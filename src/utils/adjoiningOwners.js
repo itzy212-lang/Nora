@@ -15,6 +15,7 @@
 // stable (stage 4 of the plan).
 import sb from '../supabaseClient';
 import { getSocVisits, socFieldsFromVisits, upsertVisit, removeVisitForTask } from './socVisits';
+import { getAwardHistory } from './awardHistory';
 
 // Maps one AO's in-memory shape (however it currently looks, table-
 // shaped or legacy-JSON-shaped) to the table's real column names.
@@ -76,6 +77,7 @@ function toTableRow(ao, projectId) {
     schedule_of_condition_date: toDateOrNull(ao.schedule_of_condition_date ?? ao.scheduleOfConditionDate ?? ao.schedule_of_conditions_date ?? ao.scheduleOfConditionsDate),
     soc_status: ao.soc_status ?? null,
     soc_visits: getSocVisits(ao),
+    award_history: getAwardHistory(ao),
     soc_required: !!ao.soc_required,
     soc_task_id: ao.soc_task_id ?? null,
     third_surveyor_phone: ao.third_surveyor_phone ?? null,

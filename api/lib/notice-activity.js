@@ -38,6 +38,7 @@ export function noticeDeliveryInfo(notice = {}, letter = null) {
     if (letter?.returned_reason && s.label === 'Returned') label = `Returned (${letter.returned_reason})`;
     return { text: label, trackingNumber: tracking, trackingUrl: royalMailTrackingUrl(tracking), final: s.final };
   }
+  if (method === 'self_posted') return { text: 'Posted by me', trackingNumber: '', trackingUrl: null, final: true };
   if (method === 'emailed') return { text: 'Emailed', trackingNumber: '', trackingUrl: null, final: true };
   if (method === 'saved') return { text: 'Saved', trackingNumber: '', trackingUrl: null, final: true };
   return { text: '', trackingNumber: '', trackingUrl: null, final: true };

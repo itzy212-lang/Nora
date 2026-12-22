@@ -80,7 +80,7 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
     if (!show || !projectId || !aoKey) return;
     const socPromise = loadSocReports(String(projectId), force).then(r => socForAO(r, ao, aoKey));
     const { data: rows } = await sb.from('notices')
-      .select('id, run_number, notice_date, created_at, section_1, section_2, section_3, section_6, section_10, section_2_subsections, delivery_method, posted_letter_id, status')
+      .select('id, run_number, notice_date, created_at, section_1, section_2, section_3, section_6, section_10, section_2_subsections, delivery_method, proof_of_postage, posted_letter_id, status')
       .eq('project_id', String(projectId)).eq('ao_id', aoKey).eq('status', 'served')
       .order('notice_date', { ascending: true }).order('run_number', { ascending: true });
     const list = rows || [];
@@ -173,6 +173,7 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
     });
     rows.push({
       key: `n-${notice.id}`, ts: tsOf(notice.notice_date) || tsOf(notice.created_at), dot: GREEN,
+      proof: notice.proof_of_postage || [],
       label: `${noticeSectionsLabel(notice)} served`, date: fmtDate(notice.notice_date),
       text: info.text, tracking: notice.delivery_method === 'posted' && !letter?.testmode ? info : null,
       onClick: () => window.dispatchEvent(new CustomEvent('ely:open-notice-copy', { detail: { noticeId: notice.id, aoKey } })),
@@ -197,7 +198,11 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
   const drafted = ao?.award_generated_at || ao?.awardGeneratedAt;
   if (drafted) rows.push({ key: 'draft', ts: tsOf(drafted), dot: BLUE, label: 'Draft award created', date: fmtDate(drafted) });
   const awardServed = ao?.award_served_date || ao?.awardServedDate;
-  if (awardServed) rows.push({ key: 'award', ts: tsOf(awardServed), dot: GREEN, label: 'Award served', date: fmtDate(awardServed) });
+  const awardList = Array.isArray(ao?.award_history) ? ao.award_history.filter(a => a.date) : [];
+  if (awardList.length) {
+    for (const a of awardList) rows.push({ key: `award-${a.id}`, ts: tsOf(a.date), dot: GREEN, label: 'Award served', date: fmtDate(a.date),
+      text: a.method === 'self_posted' ? 'Posted by me' : '', proof: a.proof || [] });
+  } else if (awardServed) rows.push({ key: 'award', ts: tsOf(awardServed), dot: GREEN, label: 'Award served', date: fmtDate(awardServed) });
   const dissent = ao?.dissent_received_date || ao?.dissentReceivedDate;
   if (dissent) rows.push({ key: 'dissent', ts: tsOf(dissent), dot: AMBER, label: 'Dissent received', date: fmtDate(dissent) });
 
@@ -239,6 +244,11 @@ export default function AOTrail({ projectId, ao, loaRequest = null, onOpenSOC, p
                   {r.date ? <span style={{ color: 'var(--text3)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.date}</span> : null}
                 </div>
                 {metaLine(r.text, r.tracking)}
+                {(r.proof || []).filter(f => f.web_url).map(f => (
+                  <div key={f.id} style={{ marginTop: 2 }}>
+                    <a href={f.web_url} target="_blank" rel="noreferrer" style={{ color: 'var(--blue)', fontSize: 11, fontWeight: 600 }}>Proof of postage ↗</a>
+                  </div>
+                ))}
                 {r.sub ? (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
                     {r.sub.map(s => (

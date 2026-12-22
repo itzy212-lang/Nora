@@ -1,6 +1,8 @@
 import { aoNoNoticeDays } from '../../utils/aoAttention';
 import ProjectNotes from './ProjectNotes';
 import { getSocVisits, socFieldsFromVisits, newVisitId, SOC_STATUSES } from '../../utils/socVisits';
+import { getAwardHistory, awardFieldsFromHistory, addAward, newAwardId, AWARD_METHODS } from '../../utils/awardHistory';
+import AORecordsEditor from './AORecordsEditor';
 import { triggerAoResponseEmail } from '../../utils/autoEmail';
 import { completionCheck } from '../../utils/projectCompletion.js';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -1113,7 +1115,7 @@ function ProjectEditModal({ project, onSave, onClose, onGenerateLoa }) {
   );
 }
 
-function AOEditModal({ ao, mode, onSave, onClose, onDelete, onSetStatus, onGenerateLoa, onOpenNoticeHistory }) {
+function AOEditModal({ projectId, ao, mode, onSave, onClose, onDelete, onSetStatus, onGenerateLoa, onOpenNoticeHistory }) {
   const isNew = mode === 'add' || ao?._mode === 'add' || ao?.isNew === true;
   const ip = aoAddress(ao || {});
   const is = aoServiceAddress(ao || {}) || ip;
@@ -1134,6 +1136,9 @@ function AOEditModal({ ao, mode, onSave, onClose, onDelete, onSetStatus, onGener
     // is created.
     // Every SOC visit is kept (see utils/socVisits.js): the card shows the latest, this lists them all.
     socVisits: getSocVisits(ao || {}),
+    awardHistory: getAwardHistory(ao || {}),
+    noticeEdits: {},
+    noticeDeletes: [],
   });
 
   const [saving, setSaving] = useState(false);
@@ -1320,6 +1325,7 @@ function AOEditModal({ ao, mode, onSave, onClose, onDelete, onSetStatus, onGener
           >
             + Add another SOC
           </button>
+          {!isNew && projectId && <AORecordsEditor projectId={projectId} ao={ao} form={form} setForm={setForm} />}
         </div>
 
         {/* Added 2026-09-11, on request: permanent overrides — always
@@ -3936,6 +3942,23 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
   const handleSaveAO = useCallback(async (form, existingAO = null) => {
     const currentAOs = project.aos || [];
 
+    // Corrections and deletes made in "Notices and awards" are applied now, in one call; the owner's own notice date then follows the
+    // latest notice that is still served.
+    let latestNoticeDate;
+    if (existingAO) {
+      const noticeUpdates = Object.entries(form.noticeEdits || {}).map(([id, v]) => ({ id, ...v }));
+      const noticeDeletes = form.noticeDeletes || [];
+      if (noticeUpdates.length || noticeDeletes.length) {
+        const res = await fetch('/api/ao-records', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'notices_apply', project_id: project.id, ao_id: String(existingAO.id || existingAO.num), updates: noticeUpdates, deletes: noticeDeletes }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok) { window.alert(out.error || 'The notice changes could not be saved.'); return; }
+        latestNoticeDate = out.latest_notice_date || '';
+      }
+    }
+
     // A SOC visit deleted in the form takes its diary entry with it (only tasks of this project's own SOC type), so nothing is left in the diary for it.
     if (existingAO && Array.isArray(form.socVisits)) {
       const keep = new Set(form.socVisits.map(v => v.id));
@@ -3997,6 +4020,10 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
       // Added 2026-09-03, on request: the manual SOC date field above.
       // Only touch the SOC visits when the form carried them, so a save from somewhere that doesn't know about them can't wipe the list.
       ...(Array.isArray(form.socVisits) ? socFieldsFromVisits(form.socVisits.filter(v => v.date)) : {}),
+      ...(latestNoticeDate !== undefined ? { notice_served_date: latestNoticeDate, noticeServedDate: latestNoticeDate } : {}),
+      // Awards: only when the list was actually changed, so saving other details never alters the owner's status.
+      ...(Array.isArray(form.awardHistory) && JSON.stringify(getAwardHistory(existingAO || {}).map(a => [a.date, a.method, a.proof.length])) !== JSON.stringify(form.awardHistory.filter(a => a.date).map(a => [a.date, a.method || '', (a.proof || []).length]).sort())
+        ? awardFieldsFromHistory(form.awardHistory, existingAO || {}) : {}),
     };
 
     // Fixed 2026-09-17, real, confirmed bug reported live, diagnosed
@@ -4626,8 +4653,9 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
   const handleServeAward = useCallback(async (ao) => {
     if (!window.confirm('Confirm the award has been served?')) return;
     const date = new Date().toISOString().slice(0, 10);
+    // Each award served is kept as its own entry (award_history), so serving another never overwrites the first.
     const updatedAOs = (project.aos || []).map(a =>
-      a.id === ao.id ? { ...a, award_served_date: date, awardServedDate: date, status: 'award_served' } : a
+      a.id === ao.id ? { ...a, ...addAward(a, { date }) } : a
     );
     await saveAdjoiningOwners(project.id, updatedAOs);
     setProject(p => ({ ...p, aos: updatedAOs }));
@@ -5337,6 +5365,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
 
       {editingAO && (
         <AOEditModal
+          projectId={project.id}
           mode="edit"
           ao={editingAO}
           onSave={form => handleSaveAO(form, editingAO)}

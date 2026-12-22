@@ -104,6 +104,7 @@ export function useProjects() {
             scheduleOfConditionsDate: ao.schedule_of_condition_date,
             soc_status: ao.soc_status,
             soc_visits: Array.isArray(ao.soc_visits) ? ao.soc_visits : [],
+            award_history: Array.isArray(ao.award_history) ? ao.award_history : [],
             soc_time: (Array.isArray(ao.soc_visits) ? ao.soc_visits : []).filter(v => v && v.status !== 'cancelled' && v.date).sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(-1)[0]?.time || '',
             soc_required: ao.soc_required,
             soc_task_id: ao.soc_task_id,
