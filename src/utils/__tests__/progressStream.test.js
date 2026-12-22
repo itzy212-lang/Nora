@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { readProgressReply } from '../../api/progressStream';
 
-const replyOf = (lines) => ({ body: new ReadableStream({ start(c) { const e = new TextEncoder(); lines.forEach((l, i) => c.enqueue(e.encode(i === 1 ? l.slice(0, 7) : l))); if (lines[1]) c.enqueue(e.encode(lines[1].slice(7))); c.close(); } }) });
+// One chunk boundary falls in the middle of a line, as it does on a real connection.
+const replyOf = (lines) => {
+  const text = lines.join('');
+  const cut = Math.min(lines[0].length + 7, text.length - 1);
+  return { body: new ReadableStream({ start(c) { const e = new TextEncoder(); c.enqueue(e.encode(text.slice(0, cut))); c.enqueue(e.encode(text.slice(cut))); c.close(); } }) };
+};
 
 describe('readProgressReply', () => {
   it('passes status lines on and returns the result', async () => {
