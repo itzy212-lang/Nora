@@ -1,4 +1,6 @@
 import { kindInstruction, AGREEMENT_KINDS } from './lib/agreement-kinds.js';
+import { isLicenceKind, normaliseLicenceData, renderLicenceHtml, licenceHeaderText } from './lib/licence-template.js';
+import { fillLicenceDetails } from './lib/licence-extract.js';
 import { openaiChat, textPart, imagePart, pdfPart, stripFences } from './lib/openai-call.js';
 import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
@@ -304,12 +306,16 @@ function renderAgreementHtml(data = {}, projectMeta = {}) {
 
 // ── PDF export ─────────────────────────────────────────────────────────────
 
-async function exportPdf(html, filename) {
+async function exportPdf(html, filename, { header = '' } = {}) {
   const apiKey = process.env.API2PDF_API_KEY || process.env.API2PDF_KEY || process.env.API2PDF_SECRET || '';
   if (!apiKey) throw new Error('Missing API2PDF_API_KEY');
 
+  // Licences carry a small grey running header (document and address) and page numbers, like the Schedule of Condition.
+  const withHeader = !!header;
+  const escHtml = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const pageMargin = withHeader ? '22mm 16mm 18mm 16mm' : '14mm 12mm 14mm 12mm';
   const printCss = `<style>
-    @page { size: A4; margin: 14mm 12mm 14mm 12mm; }
+    @page { size: A4; margin: ${pageMargin}; }
     html, body { width: 210mm; margin: 0; padding: 0; background: #fff !important; -webkit-print-color-adjust: exact !important; }
     body { font-family: Arial, sans-serif; }
     .doc-header { page-break-after: avoid; }
@@ -330,9 +336,13 @@ async function exportPdf(html, filename) {
       options: {
         format: 'A4',
         printBackground: true,
-        displayHeaderFooter: false,
+        displayHeaderFooter: withHeader,
+        ...(withHeader ? {
+          headerTemplate: `<div style="width:100%;padding:0 16mm;font-family:Arial,sans-serif;font-size:8px;color:#777;">${escHtml(header)}</div>`,
+          footerTemplate: `<div style="width:100%;text-align:center;font-family:Arial,sans-serif;font-size:8px;color:#777;">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>`,
+        } : {}),
         preferCSSPageSize: true,
-        margin: { top: '14mm', right: '12mm', bottom: '14mm', left: '12mm' },
+        margin: withHeader ? { top: '22mm', right: '16mm', bottom: '18mm', left: '16mm' } : { top: '14mm', right: '12mm', bottom: '14mm', left: '12mm' },
       },
     }),
   });
@@ -365,6 +375,8 @@ async function handler(req, res, auth) {
       export_pdf,
       preview_html,
       agreement_kind,
+      licence_action,
+      licence_data,
     } = req.body || {};
 
     if (!project_id) return res.status(400).json({ error: 'Missing project_id' });
@@ -392,15 +404,29 @@ async function handler(req, res, auth) {
 
     // ── PDF export ──
     if (export_pdf && preview_html) {
-      const boAddr = structured_data?.bo_address || projectMeta.bo_address || '';
+      const licence = isLicenceKind(agreement_kind) && structured_data?.licence_kind ? normaliseLicenceData(structured_data, agreement_kind) : null;
+      const boAddr = licence ? licence.site_address : (structured_data?.bo_address || projectMeta.bo_address || '');
       const filename = `${AGREEMENT_KINDS[agreement_kind]?.fileLabel || 'Party Agreement'} - ${boAddr || 'Agreement'}.pdf`
         .replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-      const pdfBuffer = await exportPdf(preview_html, filename);
+      const pdfBuffer = await exportPdf(preview_html, filename, { header: licence ? licenceHeaderText(licence) : '' });
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Length', pdfBuffer.length);
       return res.status(200).send(pdfBuffer);
+    }
+
+    // ── Scaffold licence / Access agreement ──
+    // Dictation fills the details form (no document yet); a later instruction changes the details and re-renders.
+    // Typing the details needs no server call at all: the browser renders the preview itself.
+    if (licence_action === 'extract' && isLicenceKind(agreement_kind)) {
+      if (!message || !String(message).trim()) return res.status(400).json({ error: 'Missing notes' });
+      const details = await fillLicenceDetails({ notes: String(message), data: licence_data, kind: agreement_kind, mode: 'extract' });
+      return res.status(200).json({ licence_data: details });
+    }
+    if (refinement_instruction && existing_structured_data?.licence_kind) {
+      const details = await fillLicenceDetails({ notes: String(refinement_instruction), data: existing_structured_data, kind: existing_structured_data.licence_kind, mode: 'refine' });
+      return res.status(200).json({ preview_html: renderLicenceHtml(details), structured_data: details });
     }
 
     // ── Refinement ──

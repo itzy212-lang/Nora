@@ -3,7 +3,7 @@
 export const AGREEMENT_KINDS = {
   works: { label: 'Dispute / works agreement', fileLabel: 'Party Agreement', agreementType: 'Party Agreement for Building Works', headerSubtitle: 'FOR BUILDING WORKS', scaffolding: false },
   scaffold: { label: 'Scaffold licence', fileLabel: 'Scaffold Licence', agreementType: 'Party Agreement for Scaffold Access', headerSubtitle: 'FOR SCAFFOLD ACCESS', scaffolding: true },
-  access: { label: 'Access agreement', fileLabel: 'Access Agreement', agreementType: 'Party Agreement for Access', headerSubtitle: 'FOR ACCESS', scaffolding: false },
+  access: { label: 'Access agreement', fileLabel: 'Access Licence', agreementType: 'Party Agreement for Access', headerSubtitle: 'FOR ACCESS', scaffolding: false },
   making_good: { label: 'Making good', fileLabel: 'Making Good Agreement', agreementType: 'Party Agreement for Making Good', headerSubtitle: 'FOR MAKING GOOD', scaffolding: false },
 };
 

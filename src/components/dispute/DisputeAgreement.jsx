@@ -3,6 +3,9 @@ import { useApp } from '../../state/appStore';
 import VoiceInput from '../shared/VoiceInput';
 import VoiceStatus from '../shared/VoiceStatus';
 import { AGREEMENT_KINDS } from '../../../api/lib/agreement-kinds.js';
+import { isLicenceKind, defaultLicenceData, normaliseLicenceData, renderLicenceHtml } from '../../../api/lib/licence-template.js';
+import { sortedAos, licenceMetaFromProject } from '../../utils/licenceDefaults';
+import LicenceDetailsForm from './LicenceDetailsForm';
 
 function uid() { return Math.random().toString(36).slice(2); }
 
@@ -27,12 +30,35 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const [kind, setKind] = useState('works'); // which agreement: works / scaffold / access / making_good
   const kindInfo = AGREEMENT_KINDS[kind];
+  const isLicence = isLicenceKind(kind); // Scaffold licence and Access agreement use the dictate-or-type details screen
+  const [licenceData, setLicenceData] = useState(null);
+  const [aoIndex, setAoIndex] = useState(0);
+  const [entry, setEntry] = useState('choose'); // choose | dictate
 
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
 
   const selectedProject = projects.find(p => p.id === projectId);
   const projectAddress = selectedProject?.address || selectedProject?.premise_address || selectedProject?.bo_premise_address || '';
+  const aoList = sortedAos(selectedProject || {});
+
+  // Start the details from the project whenever the kind, project or neighbouring owner changes.
+  const startLicenceData = useCallback((idx) => {
+    return defaultLicenceData(kind, licenceMetaFromProject(selectedProject || {}, aoList[idx] || null));
+  }, [kind, selectedProject]);
+  useEffect(() => {
+    if (!isLicence || !selectedProject) return;
+    setAoIndex(0);
+    setLicenceData(startLicenceData(0));
+    setEntry('choose');
+  }, [isLicence, kind, projectId]);
+
+  const pickAo = useCallback((idx) => {
+    setAoIndex(idx);
+    // Only the neighbour's details change; everything already typed or dictated stays.
+    const fresh = startLicenceData(idx);
+    setLicenceData(prev => ({ ...(prev || fresh), ao_names: fresh.ao_names, ao_address: fresh.ao_address, neighbouring_address: fresh.neighbouring_address }));
+  }, [startLicenceData]);
 
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
@@ -149,7 +175,41 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
     } finally {
       setProcessing(false);
     }
-  }, [messages, projectId, uploadedFiles, textInput]);
+  }, [messages, projectId, uploadedFiles, textInput, kind]);
+
+  // ── Licence: dictate fills the details, typing edits them, Generate builds the document ──
+
+  const [filling, setFilling] = useState(false);
+
+  const handleLicenceFill = useCallback(async () => {
+    const notes = textInput.trim();
+    if (!notes || isTranscribing) return;
+    if (!projectId) { alert('Please select a project first.'); return; }
+    setFilling(true);
+    try {
+      const response = await fetch('/api/generate-dispute-agreement', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agreement_kind: kind, licence_action: 'extract', project_id: projectId, message: notes, licence_data: licenceData }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.licence_data) throw new Error(payload.error || 'Could not read the notes.');
+      setLicenceData(payload.licence_data);
+      setTextInput('');
+      setPhase('details');
+    } catch (err) {
+      alert('Error reading the notes: ' + (err.message || err));
+    } finally {
+      setFilling(false);
+    }
+  }, [textInput, isTranscribing, projectId, kind, licenceData]);
+
+  const handleLicenceGenerate = useCallback(() => {
+    const details = normaliseLicenceData(licenceData, kind);
+    setPreviewHtml(renderLicenceHtml(details));
+    setStructuredData({ ...details, agreement_type: kindInfo.agreementType });
+    setPhase('review');
+  }, [licenceData, kind, kindInfo]);
 
   // ── Refine ─────────────────────────────────────────────────────────────────
 
@@ -225,7 +285,7 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
     } finally {
       setDownloading(false);
     }
-  }, [previewHtml, structuredData, projectId, projectAddress]);
+  }, [previewHtml, structuredData, projectId, projectAddress, kind, kindInfo]);
 
   // ── Setup phase ────────────────────────────────────────────────────────────
 
@@ -259,6 +319,87 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
   }
 
   // ── Input phase ────────────────────────────────────────────────────────────
+
+  if (phase === 'details' && isLicence && licenceData) {
+    return (
+      <div style={{ ...s.page, overflowY: 'auto' }}>
+        <div style={s.header}>
+          <div>
+            <h1 style={s.title}>{kindInfo.label}</h1>
+            {projectAddress && <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{projectAddress}</div>}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button onClick={() => setPhase('input')} style={s.secondaryBtn}>← Back</button>
+            <button onClick={handleLicenceGenerate} style={s.primaryBtn}>Generate</button>
+          </div>
+        </div>
+        <LicenceDetailsForm data={licenceData} onChange={setLicenceData} aoList={aoList} aoIndex={aoIndex} onPickAo={pickAo} />
+        <div><button onClick={handleLicenceGenerate} style={s.primaryBtn}>Generate</button></div>
+      </div>
+    );
+  }
+
+  if (phase === 'input' && isLicence) {
+    return (
+      <div style={{ ...s.page, overflowY: 'auto' }}>
+        <div style={s.header}>
+          <div>
+            <h1 style={s.title}>{kindInfo.label}</h1>
+            {projectAddress && <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{projectAddress}</div>}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {Object.entries(AGREEMENT_KINDS).map(([k, info]) => (
+            <button key={k} type="button" disabled={filling} onClick={() => setKind(k)} aria-pressed={kind === k}
+              style={{ padding: '7px 14px', borderRadius: 99, fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                border: `1px solid ${kind === k ? 'var(--blue)' : 'var(--border)'}`,
+                background: kind === k ? 'var(--blue-bg, #eff6ff)' : 'transparent', color: kind === k ? 'var(--blue)' : 'var(--text2)' }}>
+              {info.label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => setEntry('dictate')} aria-pressed={entry === 'dictate'}
+            style={{ ...s.choice, borderColor: entry === 'dictate' ? 'var(--blue)' : 'var(--border)' }}>
+            <span style={{ fontSize: 22 }}>🎙️</span>
+            <span style={s.choiceTitle}>Dictate</span>
+            <span style={s.choiceText}>Say the terms. Nora fills in the details for you to check.</span>
+          </button>
+          <button type="button" onClick={() => setPhase('details')} style={s.choice}>
+            <span style={{ fontSize: 22 }}>⌨️</span>
+            <span style={s.choiceTitle}>Type</span>
+            <span style={s.choiceText}>Fill in the details yourself, already started from the project.</span>
+          </button>
+        </div>
+
+        {entry === 'dictate' && (
+          <div style={{ ...s.inputBar, flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+            <div style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.6 }}>
+              For example: <em>“Call them Party A and Party B, twelve weeks from the 4th of January, extension at £300 a week, add a clause about the side passage.”</em> Anything you leave out keeps its usual wording or figure.
+            </div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+              <VoiceInput onTranscript={handleVoiceTranscript} onStatus={handleVoiceStatus} disabled={filling} />
+              <textarea
+                style={{ ...s.input, flex: 1, minHeight: 80, resize: 'vertical', fontSize: 13, padding: '8px 10px', lineHeight: 1.4 }}
+                placeholder={isRecording ? '🔴 Recording… tap mic to stop' : isTranscribing ? 'Transcribing…' : 'Tap the mic and say the terms, or type them here…'}
+                value={textInput}
+                onChange={e => setTextInput(e.target.value)}
+              />
+            </div>
+            <VoiceStatus status={voiceStatus} message={voiceMessage} />
+            <div>
+              <button onClick={handleLicenceFill} disabled={!textInput.trim() || isRecording || isTranscribing || filling}
+                style={{ ...s.primaryBtn, opacity: (!textInput.trim() || isRecording || isTranscribing || filling) ? 0.5 : 1 }}>
+                {filling ? 'Reading your notes…' : 'Fill in the details'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (phase === 'input') {
     const hasContent = messages.some(m => m.role === 'user') || uploadedFiles.length > 0;
@@ -392,7 +533,7 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
           )}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button onClick={() => setPhase('input')} style={s.secondaryBtn}>← Back</button>
+          <button onClick={() => setPhase(isLicence ? 'details' : 'input')} style={s.secondaryBtn}>← Back</button>
           <button
             onClick={handleDownload}
             style={{ ...s.primaryBtn, opacity: downloading ? 0.65 : 1 }}
@@ -480,6 +621,9 @@ const s = {
   inputBar: { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 12 },
   micIdle: { width: 38, height: 38, borderRadius: '50%', background: 'var(--bg3)', border: '1.5px solid var(--border)', color: 'var(--text2)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, transition: 'all 0.15s' },
   micActive: { width: 38, height: 38, borderRadius: '50%', background: 'var(--red)', border: '1.5px solid var(--red)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, animation: 'pulse 1.4s infinite' },
+  choice: { flex: '1 1 240px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6, textAlign: 'left', padding: '16px 18px', background: 'var(--bg2)', border: '1.5px solid var(--border)', borderRadius: 12, cursor: 'pointer', color: 'var(--text)', fontFamily: 'inherit' },
+  choiceTitle: { fontSize: 15, fontWeight: 700 },
+  choiceText: { fontSize: 12.5, color: 'var(--text3)', lineHeight: 1.5 },
   primaryBtn: { background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 13, fontWeight: 600, cursor: 'pointer' },
   secondaryBtn: { background: 'var(--bg3)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8, padding: '9px 14px', fontSize: 13, cursor: 'pointer' },
   spinner: { width: 13, height: 13, border: '2px solid var(--blue)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite', flexShrink: 0 },
