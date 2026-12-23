@@ -17,6 +17,7 @@ import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-re
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
 import { buildSenderFilter, buildOwnerFilter, buildNamePairsFilter } from './lib/sender-search.js';
 import { extractEmailSenderFromPrompt, emailRequestPrompt, candidateNamePairs } from './lib/email-request.js';
+import { resolveContacts } from './lib/user-contacts.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 import { reportStatus, withProgress } from './lib/progress.js';
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
@@ -3868,9 +3869,16 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
     // much later for V1) — needed earlier now too, for the v2
     // contact-correction fix, which runs before the later V1-only
     // extraction point is ever reached.
-    const contactsContext = body?.context?.contacts || body?.contacts || [];
+    // The browser sends the user's contacts with each message, but that has arrived empty before; when it does, the
+    // server reads the signed-in user's own contacts itself.
+    const { contacts: contactsContext, source: contactsSource } = await resolveContacts({
+      sent: body?.context?.contacts || body?.contacts || [],
+      sb: getSupabase(),
+      userId,
+    });
     console.log('[ely-smart] contacts received:', JSON.stringify({
       count: contactsContext.length,
+      source: contactsSource,
     }));
 
     const representation = resolveRepresentation({ body, projectBundle });
