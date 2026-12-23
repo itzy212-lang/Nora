@@ -16,6 +16,7 @@ import { resolveArchitectureVersion, buildDiagnosticsEnvelope } from './lib/v2-o
 import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-resolution.js';
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
 import { buildSenderFilter, buildOwnerFilter } from './lib/sender-search.js';
+import { extractEmailSenderFromPrompt, emailRequestPrompt } from './lib/email-request.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 import { reportStatus, withProgress } from './lib/progress.js';
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
@@ -1771,6 +1772,8 @@ function wantsEmailContext(prompt = '', projectId = null, suppliedEmailContext =
 
   return (
     lower.includes('email') ||
+    // "add Rob French to my contacts" names someone to look up without saying "email".
+    !!extractEmailSenderFromPrompt(prompt) ||
     lower.includes('thread') ||
     lower.includes('inbox') ||
     lower.includes('correspondence') ||
@@ -1845,6 +1848,7 @@ async function buildScopedEmailContext({ prompt, projectId, userId = null, email
     const senderName = extractEmailSenderFromPrompt(prompt);
     if (senderName) {
       const found = await searchEmailsBySender(senderName, 5, userId, await lookupUserEmail(sb, userId));
+      console.log('[ely-smart] sender email search:', JSON.stringify({ sender: senderName, found: found.length }));
       if (found.length) {
         // Return the most recent matching email as context
         return found;
@@ -2550,25 +2554,6 @@ ${cleanEmailBody(email.body || '')}
 
 // ── Full-text email search ─────────────────────────────────────────────────
 // Detect "open email from X" / "find email from X" in prompt
-function extractEmailSenderFromPrompt(prompt = '') {
-  const p = String(prompt || '').toLowerCase().trim();
-  const patterns = [
-    /(?:open|find|read|get|load|pull up|show me|look at)(?:\s+(?:an?|the))?\s+email\s+from\s+([a-z][a-z '\-]+?)(?:\s*[,\.!?]|$|\s+and\s|\s+then|\s+read|\s+attach|\s+draw)/i,
-    /email\s+from\s+([a-z][a-z '\-]+?)(?:\s*[,\.!?]|$|\s+and\s|\s+then|\s+about)/i,
-    /from\s+([a-z][a-z '\-]+?)\s*['']?s?\s+email/i,
-  ];
-  for (const re of patterns) {
-    const m = prompt.match(re);
-    if (m && m[1] && m[1].trim().length > 1) {
-      // Dictated prompts run on ("John Kelly I want to…"); cut the captured
-      // name at the first word that cannot be part of a name.
-      const cut = m[1].trim().replace(/\s+/g, ' ').split(/\s+(?:i|i'm|i've|i'd|we|you|he|she|they|it|to|that|which|who|so|but|because|when|as|is|was|has|have|had|please|about|regarding|concerning|dated|sent|last|latest|recent|yesterday|today)\b/i)[0];
-      if (cut && cut.trim().length > 1) return cut.trim();
-    }
-  }
-  return null;
-}
-
 // The signed-in user's mailbox address, which some older email rows use as their owner instead of the user id.
 async function lookupUserEmail(sb, userId) {
   try {
@@ -3818,9 +3803,11 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
     // On project chat and main chat — use wantsEmailContext which checks for "email", "thread",
     // "correspondence", "what did they say" etc. This is correctly calibrated and won't fire
     // on every routine project chat message, but will fire on natural email-referencing phrases.
+    // A short follow-up ("try it again with Rob French's details") borrows the earlier message that asked for the email.
+    const emailAsk = emailRequestPrompt(body.prompt, body.chatHistory);
     const needsEmails = isDraftingSurface
       ? explicitResearchRequest
-      : (hasSuppliedEmail || wantsEmailContext(prompt, projectId, suppliedEmailContext, body.threadId, body.emailId));
+      : (hasSuppliedEmail || wantsEmailContext(emailAsk.prompt, projectId, suppliedEmailContext, body.threadId, body.emailId));
     // Project loading strategy:
     // - Drafting surfaces (draft_with_ely, inbox_draft, project_chat): load slim facts only
     //   (BO/AO names, notices, memory). Semantic search provides relevant emails on demand.
@@ -3839,7 +3826,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
         ? (needsFullBundle ? loadProjectBundle(projectId) : loadProjectFacts(projectId, { fullMemory: isProjectChatSurface || isDraftWithEly || body.surface === 'inbox_draft' }))
         : Promise.resolve(null),
       needsEmails ? buildScopedEmailContext({
-        prompt: body.prompt,
+        prompt: emailAsk.prompt,
         projectId,
         userId,
         emailContext: suppliedEmailContext,
