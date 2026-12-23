@@ -93,5 +93,6 @@ export async function callEly({
     pending_project: data.pending_project || null,
     // Project Chat: a proposed adjoining owner, shown as a card with an Add adjoining owner button.
     pending_ao: data.pending_ao || null,
+    pending_contact: data.pending_contact || null,
   };
 }

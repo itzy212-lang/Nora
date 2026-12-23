@@ -1,0 +1,21 @@
+// The filter for finding a person's emails by the name or address the user typed, for the PostgREST `.or()` call.
+// Every word of a full name must appear in the sender name (so "Rob French" also finds "French, Rob"), or the typed
+// words joined together must appear in the sender address. Characters that would change the filter's own syntax
+// (commas, brackets, quotes, percent signs) are stripped, so what the user types can only ever be a search word.
+
+export function senderSearchWords(senderName) {
+  return String(senderName || '')
+    .split(/\s+/)
+    .map((w) => w.replace(/[^A-Za-z0-9'\-@._]/g, ''))
+    .filter(Boolean)
+    .slice(0, 5);
+}
+
+export function buildSenderFilter(senderName) {
+  const words = senderSearchWords(senderName);
+  if (!words.length) return null;
+  const name = words.length > 1
+    ? `and(${words.map((w) => `sender_name.ilike.%${w}%`).join(',')})`
+    : `sender_name.ilike.%${words[0]}%`;
+  return `${name},sender_email.ilike.%${words.join('')}%`;
+}

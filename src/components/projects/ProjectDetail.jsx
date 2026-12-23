@@ -12,6 +12,7 @@ import TaskEditModal from './TaskEditModal';
 import LandRegistryUpload from './LandRegistryUpload';
 import { useEly } from '../../hooks/useEly';
 import AddAdjoiningOwnerCard from '../chat/AddAdjoiningOwnerCard';
+import NewContactCard from '../chat/NewContactCard';
 import { freshenProjectDocuments, freshenProjectDocumentsWithin } from '../../utils/indexProjectDocuments';
 import { usePendingReply, markPendingReply, clearPendingReply } from '../../hooks/usePendingReply';
 import { saveAdjoiningOwners } from '../../utils/adjoiningOwners';
@@ -2562,6 +2563,7 @@ function ProjectChat({ project, onOpenComposer, onAddAdjoiningOwner }) {
           content: result.draft ? combineReplyAndDraft(result.reply, result.draft) : (result.reply || result.documentText || result.replyText || 'Done.'),
           // A proposed adjoining owner: shown as a card with an Add adjoining owner button.
           newAoProposal: result.pending_ao || null,
+          newContactProposal: result.pending_contact || null,
         },
       ]);
 
@@ -2917,6 +2919,7 @@ function ProjectChat({ project, onOpenComposer, onAddAdjoiningOwner }) {
       )}
 
       {msg.newAoProposal && <AddAdjoiningOwnerCard proposal={msg.newAoProposal} onAdd={onAddAdjoiningOwner} />}
+      {msg.newContactProposal && <NewContactCard proposal={msg.newContactProposal} />}
 
       {split.draft && (
         <div style={{

@@ -32,6 +32,12 @@ let contactsCachePromise = null;
 // (normal case) and directly by send() (guarantees a fetch is
 // definitely in flight — or already cached — no matter which runs
 // first).
+// After a contact is added from the chat, the next message must see it: drop the cache so it is fetched again.
+export function resetContactsCache() {
+  contactsCache = null;
+  contactsCachePromise = null;
+}
+
 function ensureContactsFetchStarted() {
   // Added 2026-08-21, diagnostic: still arriving as count:0 live even
   // after a confirmed fresh reload (ruling out caching), across two

@@ -15,7 +15,8 @@ import { waitUntil } from '@vercel/functions';
 import { resolveArchitectureVersion, buildDiagnosticsEnvelope } from './lib/v2-operating-system.js';
 import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-resolution.js';
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
-import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
+import { buildSenderFilter } from './lib/sender-search.js';
+import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 import { reportStatus, withProgress } from './lib/progress.js';
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
 // Set once OpenAI rejects the prompt-cache options on this endpoint, so later requests skip them (reset on restart).
@@ -1530,7 +1531,11 @@ async function runV2Pipeline({
   const projectSplit = surface === 'main_chat' && modeHint !== 'draft'
     ? splitNewProjectProposal(replyText)
     : { reply: aoSplit.reply, proposal: null };
-  const { reply: splitReply, draft: splitDraft } = splitDraftFromCommentary(projectSplit.reply);
+  // Main Chat and Project Chat: a contact proposal (NEW_CONTACT_CONTRACT) is taken out the same way, after the two above.
+  const contactSplit = (surface === 'main_chat' || surface === 'project_chat') && modeHint !== 'draft'
+    ? splitNewContactProposal(projectSplit.reply)
+    : { reply: projectSplit.reply, proposal: null };
+  const { reply: splitReply, draft: splitDraft } = splitDraftFromCommentary(contactSplit.reply);
 
   const diagnostics = buildDiagnosticsEnvelope({
     architectureVersion: 'v2',
@@ -1616,6 +1621,7 @@ async function runV2Pipeline({
   // site's destructuring, which several tests pin, stays exactly as it was.
   diagnostics.new_project_proposal = projectSplit.proposal;
   diagnostics.new_ao_proposal = aoSplit.proposal;
+  diagnostics.new_contact_proposal = contactSplit.proposal;
   if (surface === 'main_chat') {
     // Shows whether a new-project request produced a card: marker present in the model's reply, and whether it parsed.
     const sawMarker = typeof replyText === 'string' && replyText.includes('<<<NEW_PROJECT>>>');
@@ -1825,7 +1831,7 @@ async function loadNamedCorrespondentEmails({ sb, prompt, projectId }) {
   }
 }
 
-async function buildScopedEmailContext({ prompt, projectId, emailContext = null, threadId = null, emailId = null }) {
+async function buildScopedEmailContext({ prompt, projectId, userId = null, emailContext = null, threadId = null, emailId = null }) {
   const sb = getSupabase();
   const suppliedEmail = emailContext ? normaliseEmailRecord(emailContext) : null;
 
@@ -1838,7 +1844,7 @@ async function buildScopedEmailContext({ prompt, projectId, emailContext = null,
     if (namedEmails.length) return namedEmails;
     const senderName = extractEmailSenderFromPrompt(prompt);
     if (senderName) {
-      const found = await searchEmailsBySender(senderName, 3);
+      const found = await searchEmailsBySender(senderName, 5, userId);
       if (found.length) {
         // Return the most recent matching email as context
         return found;
@@ -2556,22 +2562,27 @@ function extractEmailSenderFromPrompt(prompt = '') {
     if (m && m[1] && m[1].trim().length > 1) {
       // Dictated prompts run on ("John Kelly I want to…"); cut the captured
       // name at the first word that cannot be part of a name.
-      const cut = m[1].trim().replace(/\s+/g, ' ').split(/\s+(?:i|i'm|i've|i'd|we|you|he|she|they|it|to|that|which|who|so|but|because|when|as|is|was|has|have|had|please)\b/i)[0];
+      const cut = m[1].trim().replace(/\s+/g, ' ').split(/\s+(?:i|i'm|i've|i'd|we|you|he|she|they|it|to|that|which|who|so|but|because|when|as|is|was|has|have|had|please|about|regarding|concerning|dated|sent|last|latest|recent|yesterday|today)\b/i)[0];
       if (cut && cut.trim().length > 1) return cut.trim();
     }
   }
   return null;
 }
 
-// Search emails globally by sender name (no project required)
-async function searchEmailsBySender(senderName, limit = 3) {
+// Search the signed-in user's own emails by sender name or address (no project required). Scoped to the user: this runs on
+// the service-role client, so without the user_id filter it would search every user's mailbox. A full name matches however
+// the sender is stored ("Rob French" or "French, Rob"): every word of it must appear in the sender name.
+async function searchEmailsBySender(senderName, limit = 3, userId = null) {
   const sb = getSupabase();
-  if (!sb || !senderName) return [];
+  if (!sb || !senderName || !userId) return [];
   try {
+    const filter = buildSenderFilter(senderName);
+    if (!filter) return [];
     const { data, error } = await sb
       .from('emails')
       .select('*')
-      .or(`sender_name.ilike.%${senderName}%,sender_email.ilike.%${senderName}%`)
+      .eq('user_id', userId)
+      .or(filter)
       .order('received_at', { ascending: false })
       .limit(limit);
     if (error) throw error;
@@ -3818,6 +3829,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
       needsEmails ? buildScopedEmailContext({
         prompt: body.prompt,
         projectId,
+        userId,
         emailContext: suppliedEmailContext,
         threadId: body.threadId || body.emailContext?.threadId || body.emailContext?.thread_id,
         emailId: body.emailId || body.emailContext?.emailId || body.emailContext?.id,
@@ -3998,7 +4010,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
         console.log('[nora-v2] response served', {
           surface: body.surface, mode: modeHint, model: diagnostics.model_returned, hasDraft: !!draft,
         });
-        return res.status(200).json({ reply: replyText, draft, draftType: draft ? 'email' : null, mode: modeHint, architecture_version: 'v2', pending_project: diagnostics?.new_project_proposal || null, pending_ao: diagnostics?.new_ao_proposal || null });
+        return res.status(200).json({ reply: replyText, draft, draftType: draft ? 'email' : null, mode: modeHint, architecture_version: 'v2', pending_project: diagnostics?.new_project_proposal || null, pending_ao: diagnostics?.new_ao_proposal || null, pending_contact: diagnostics?.new_contact_proposal || null });
       } catch (v2Err) {
         console.error('[nora-v2] pipeline failed:', v2Err.message);
         return res.status(500).json({ error: 'Nora V2 request failed', detail: v2Err.message });
