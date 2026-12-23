@@ -461,13 +461,17 @@ async function handler(req, res) {
         const folderInfo = await getProjectFolderInfo(projectId);
         const folderId = folderInfo?.onedrive_folder_id;
         if (folderId) {
-          const odResult = await uploadToOneDrive({
-            userId: user_id,
-            folderId,
-            fileName,
-            buffer,
-            mimeType: 'application/pdf',
-          });
+          // The copy in the project folder must never hold up the invoice: give it 15 seconds, then carry on.
+          const odResult = await Promise.race([
+            uploadToOneDrive({
+              userId: user_id,
+              folderId,
+              fileName,
+              buffer,
+              mimeType: 'application/pdf',
+            }),
+            new Promise((resolve) => setTimeout(() => resolve(null), 15000)),
+          ]);
           if (odResult) {
             console.log('[generate-invoice-pdf] OneDrive upload OK:', odResult.web_url);
           } else {
