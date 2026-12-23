@@ -19,3 +19,16 @@ export function buildSenderFilter(senderName) {
     : `sender_name.ilike.%${words[0]}%`;
   return `${name},sender_email.ilike.%${words.join('')}%`;
 }
+
+// Whose emails these are. The emails table records the owner two ways: a user id (most users) or the mailbox address
+// (older accounts, including the original one). Both mean "mine", exactly as the app's other ownership checks treat them.
+// Returns a PostgREST `.or()` filter, or null when there is nothing to match (so nothing is searched).
+export function buildOwnerFilter(userId, userEmail) {
+  const parts = [];
+  const id = String(userId || '').replace(/[^A-Za-z0-9\-]/g, '');
+  if (id) parts.push(`user_id.eq.${id}`);
+  // % and _ are wildcards in ilike; an address never needs them, so they are dropped rather than escaped.
+  const email = String(userEmail || '').trim().toLowerCase().replace(/[^a-z0-9.+@\-]/g, '');
+  if (email.includes('@')) parts.push(`user_id.ilike.${email}`);
+  return parts.length ? parts.join(',') : null;
+}

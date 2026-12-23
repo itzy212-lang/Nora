@@ -15,7 +15,7 @@ import { waitUntil } from '@vercel/functions';
 import { resolveArchitectureVersion, buildDiagnosticsEnvelope } from './lib/v2-operating-system.js';
 import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-resolution.js';
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
-import { buildSenderFilter } from './lib/sender-search.js';
+import { buildSenderFilter, buildOwnerFilter } from './lib/sender-search.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 import { reportStatus, withProgress } from './lib/progress.js';
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
@@ -1844,7 +1844,7 @@ async function buildScopedEmailContext({ prompt, projectId, userId = null, email
     if (namedEmails.length) return namedEmails;
     const senderName = extractEmailSenderFromPrompt(prompt);
     if (senderName) {
-      const found = await searchEmailsBySender(senderName, 5, userId);
+      const found = await searchEmailsBySender(senderName, 5, userId, await lookupUserEmail(sb, userId));
       if (found.length) {
         // Return the most recent matching email as context
         return found;
@@ -2569,19 +2569,31 @@ function extractEmailSenderFromPrompt(prompt = '') {
   return null;
 }
 
+// The signed-in user's mailbox address, which some older email rows use as their owner instead of the user id.
+async function lookupUserEmail(sb, userId) {
+  try {
+    const { data } = await sb.auth.admin.getUserById(userId);
+    return data?.user?.email || null;
+  } catch (err) {
+    console.warn('[ely-smart] lookupUserEmail failed:', err.message);
+    return null;
+  }
+}
+
 // Search the signed-in user's own emails by sender name or address (no project required). Scoped to the user: this runs on
 // the service-role client, so without the user_id filter it would search every user's mailbox. A full name matches however
 // the sender is stored ("Rob French" or "French, Rob"): every word of it must appear in the sender name.
-async function searchEmailsBySender(senderName, limit = 3, userId = null) {
+async function searchEmailsBySender(senderName, limit = 3, userId = null, userEmail = null) {
   const sb = getSupabase();
   if (!sb || !senderName || !userId) return [];
   try {
     const filter = buildSenderFilter(senderName);
-    if (!filter) return [];
+    const ownerFilter = buildOwnerFilter(userId, userEmail);
+    if (!filter || !ownerFilter) return [];
     const { data, error } = await sb
       .from('emails')
       .select('*')
-      .eq('user_id', userId)
+      .or(ownerFilter)
       .or(filter)
       .order('received_at', { ascending: false })
       .limit(limit);

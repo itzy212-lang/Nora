@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { splitNewContactProposal, buildSurfaceContract, NEW_CONTACT_START, NEW_CONTACT_END } from '../v2-prompt-assembly.js';
-import { buildSenderFilter, senderSearchWords } from '../sender-search.js';
+import { buildSenderFilter, senderSearchWords, buildOwnerFilter } from '../sender-search.js';
 
 const block = (o) => `${NEW_CONTACT_START}\n${JSON.stringify(o)}\n${NEW_CONTACT_END}`;
 
@@ -42,5 +42,22 @@ describe('sender search filter', () => {
     expect(senderSearchWords("O'Neil-Smith")).toEqual(["O'Neil-Smith"]);
     expect(buildSenderFilter('   ')).toBeNull();
     expect(buildSenderFilter('%%,,()')).toBeNull();
+  });
+});
+
+describe('whose emails the chat may search', () => {
+  it('matches the user id or the mailbox address, since the table records the owner either way', () => {
+    expect(buildOwnerFilter('3bd1f331-e8ce-477a-8a5d-c5dcdd901434', 'Help@SQ1Consulting.co.uk'))
+      .toBe('user_id.eq.3bd1f331-e8ce-477a-8a5d-c5dcdd901434,user_id.ilike.help@sq1consulting.co.uk');
+  });
+  it('works with just an id, and with nothing it matches nothing', () => {
+    expect(buildOwnerFilter('abc-123', null)).toBe('user_id.eq.abc-123');
+    expect(buildOwnerFilter('', '')).toBeNull();
+    expect(buildOwnerFilter(null, 'not-an-address')).toBeNull();
+  });
+  it('typed or odd values cannot widen the match', () => {
+    const f = buildOwnerFilter('abc),user_id.neq.0', 'a%b_c@x.co,user_id.neq.0');
+    expect(f.replace(/user_id\.(eq|ilike)\./g, '')).not.toMatch(/[%_()]/);
+    expect(f.split(',')).toHaveLength(2);
   });
 });
