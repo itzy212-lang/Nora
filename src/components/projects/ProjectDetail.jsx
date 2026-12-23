@@ -1,5 +1,6 @@
 import { aoNoNoticeDays } from '../../utils/aoAttention';
 import ProjectNotes from './ProjectNotes';
+import Inbox from '../email/Inbox';
 import { getSocVisits, socFieldsFromVisits, newVisitId, SOC_STATUSES } from '../../utils/socVisits';
 import { getAwardHistory, awardFieldsFromHistory, addAward, newAwardId, AWARD_METHODS } from '../../utils/awardHistory';
 import AORecordsEditor from './AORecordsEditor';
@@ -6017,124 +6018,8 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
       )}
 
       {tab === 'emails' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 14 }}>
-            <button className="btn btn-sm btn-primary" style={{ cursor: 'pointer', borderRadius: 99 }} onClick={() => onOpenComposer?.({ mode: 'compose', projectId: project.id })}>
-              + Compose
-            </button>
-          </div>
-
-          <div style={{ ...card() }}>
-            {emailsLoading ? (
-              <div style={{ padding: 24, color: 'var(--text3)', fontSize: 13 }}>
-                Loading emails…
-              </div>
-            ) : emails.length === 0 ? (
-              <div style={{ padding: 24, color: 'var(--text3)', fontSize: 13, fontStyle: 'italic' }}>
-                No emails linked to this project.
-              </div>
-            ) : (
-              emails.map((e, i) => {
-                const isOpen = selectedEmailId === e.id;
-                const isOutgoing = e.direction === 'outgoing';
-                const replyTo = isOutgoing ? e.to_email : (e.sender_email || e.raw_recipients?.from?.email || '');
-                const replyName = isOutgoing
-                  ? (e.to_email || 'Recipient')
-                  : (e.sender_name || e.raw_recipients?.from?.name || e.sender_email || '');
-                const displayName = isOutgoing
-                  ? `-> ${e.to_email || 'Sent'}`
-                  : (e.sender_name || e.raw_recipients?.from?.name || e.sender_email);
-                const emailDate = e.sent_at || e.received_at;
-                const bodyContent = e.body || e.body_preview || '';
-                return (
-                  <div key={e.id} style={{
-                    borderBottom: i < emails.length - 1 ? '1px solid var(--border)' : 'none',
-                    background: isOpen ? 'var(--bg2)' : !e.is_read && !isOutgoing ? 'var(--blue-bg)' : 'transparent',
-                  }}>
-                    {/* Row header — always visible, click to expand */}
-                    <div
-                      onClick={() => setSelectedEmailId(isOpen ? null : e.id)}
-                      style={{ padding: '12px 16px', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 2 }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: 13, fontWeight: !e.is_read && !isOutgoing ? 600 : 400, color: isOutgoing ? 'var(--text3)' : 'var(--text)' }}>
-                          {displayName}
-                        </span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{ fontSize: 11, color: 'var(--text3)' }}>
-                            {emailDate ? new Date(emailDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}
-                          </span>
-                          <span style={{ fontSize: 11, color: 'var(--text3)' }}>{isOpen ? '▲' : '▼'}</span>
-                        </div>
-                      </div>
-                      <div style={{ fontSize: 12.5, fontWeight: e.is_read ? 400 : 600, color: 'var(--text2)' }}>
-                        {e.subject}
-                      </div>
-                      {!isOpen && (
-                        <div style={{ fontSize: 12, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {e.body_preview || (e.body ? e.body.replace(/<[^>]+>/g, ' ').slice(0, 120) : '')}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Expanded body */}
-                    {isOpen && (
-                      <div style={{ padding: '0 16px 16px', borderTop: '1px solid var(--border)' }}>
-                        <div style={{ fontSize: 11, color: 'var(--text3)', marginBottom: 10, paddingTop: 10 }}>
-                          {isOutgoing ? (
-                            <><strong>Sent</strong> to: {e.to_email}</>
-                          ) : (
-                            <>From: <strong>{replyName}</strong>{replyTo && replyTo !== replyName ? ` <${replyTo}>` : ''}</>
-                          )}
-                          {emailDate && <span style={{ marginLeft: 12 }}>{new Date(emailDate).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>}
-                        </div>
-                        <div
-                          style={{ fontSize: 13, color: 'var(--text)', lineHeight: 1.6, maxHeight: 400, overflowY: 'auto', background: 'var(--bg)', borderRadius: 6, padding: '12px 14px', border: '1px solid var(--border)' }}
-                          dangerouslySetInnerHTML={{ __html: bodyContent || '<p style="color:var(--text3);font-style:italic">No content available.</p>' }}
-                        />
-                        <ReplyActions
-                          text={latestMessageText(latestMessage(String(bodyContent || '').slice(0, 40000)).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 9000)}
-                          speakText={`Email ${isOutgoing ? 'sent to' : 'from'} ${isOutgoing ? (e.to_email || 'someone') : (replyName || 'someone')}. Subject: ${e.subject || 'no subject'}. ${latestMessageText(latestMessage(String(bodyContent || '').slice(0, 40000)).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 9000)}`}
-                        />
-                        <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
-                          {replyTo && (
-                            <button
-                              className="btn btn-sm btn-primary"
-                              style={{ cursor: 'pointer', borderRadius: 99, fontSize: 12 }}
-                              onClick={() => onOpenComposer?.({
-                                mode: 'reply',
-                                projectId: project.id,
-                                to: replyTo,
-                                subject: e.subject?.startsWith('Re:') ? e.subject : `Re: ${e.subject || ''}`,
-                                replyToEmailId: e.id,
-                                threadId: e.thread_id,
-                                originalEmail: { from: replyName, subject: e.subject, sender_email: replyTo },
-                              })}
-                            >
-                              ↩ Reply
-                            </button>
-                          )}
-                          <button
-                            className="btn btn-sm btn-ghost"
-                            style={{ cursor: 'pointer', borderRadius: 99, fontSize: 12 }}
-                            onClick={() => onOpenComposer?.({
-                              mode: 'compose',
-                              projectId: project.id,
-                              to: replyTo,
-                              subject: `Re: ${e.subject || ''}`,
-                            })}
-                          >
-                            Forward / New
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+        // The same Inbox as the main email screen, showing only this project's emails. Reply, signature, drafting and attachments all work as they do there.
+        <Inbox projectId={project.id} onOpenComposer={onOpenComposer} />
       )}
 
       {showCreateDocument && (

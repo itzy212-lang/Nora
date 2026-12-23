@@ -913,17 +913,32 @@ function ReplyOverlay({ email, mode, threadEmails, onSend, onClose, prefillBody,
     setSending(true);
     try {
       // Build the quoted thread/forward content
-      const quotedThread = (!isForward && email) ? (() => {
-        const dateStr = email.received_at
-          ? new Date(email.received_at).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      const quoteOne = (m) => {
+        const dateStr = m.received_at
+          ? new Date(m.received_at).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
           : '';
-        const fromStr = email.sender_name
-          ? `${email.sender_name}${email.sender_email ? ` <${email.sender_email}>` : ''}`
-          : (email.sender_email || 'Unknown sender');
-        return `<br><br><div style="border-left: 2px solid #ccc; padding-left: 12px; margin-top: 16px; color: #555;">`
+        const fromStr = m.sender_name
+          ? `${m.sender_name}${m.sender_email ? ` <${m.sender_email}>` : ''}`
+          : (m.sender_email || 'Unknown sender');
+        return `<div style="border-left: 2px solid #ccc; padding-left: 12px; margin-top: 16px; color: #555;">`
           + `On ${dateStr}, ${fromStr} wrote:<br>`
-          + stripEmbeddedImagesFromQuote(email.body || email.body_preview || '')
+          + stripEmbeddedImagesFromQuote(m.body || m.body_preview || '')
           + `</div>`;
+      };
+      // The email being answered is quoted in full. Earlier emails in the same thread follow it, unless the
+      // email being answered already carries them in its own quoted text, so nothing is lost and nothing repeats.
+      const plain = (h) => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+      const quotedThread = (!isForward && email) ? (() => {
+        const base = plain(email.body || email.body_preview || '');
+        const cutoff = new Date(email.received_at || 0).getTime();
+        const earlier = (threadEmails || [])
+          .filter(m => m.id !== email.id && new Date(m.received_at || 0).getTime() < cutoff)
+          .sort((a, b) => new Date(b.received_at || 0) - new Date(a.received_at || 0))
+          .filter(m => {
+            const probe = plain(m.body || m.body_preview || '').slice(0, 80);
+            return probe.length < 20 || !base.includes(probe);
+          });
+        return '<br><br>' + [email, ...earlier].map(quoteOne).join('');
       })() : '';
 
       // Signature goes ABOVE quoted content (after user's reply text, before the original email)
@@ -2122,8 +2137,24 @@ function isBriefContent(text = '') {
 // Real, persistent local storage for the email inbox — survives a
 // full app close, unlike the in-memory-only React state that existed
 // before this.
-export default function Inbox({ onOpenComposer, onNavigate, resetKey, onLoadMore, loadingMore, hasMore, onOverlayChange, onOpenProject }) {
+// projectId: when set (the Emails tab inside a project) this is the same Inbox, showing only that project's emails.
+export default function Inbox({ onOpenComposer, onNavigate, resetKey, onLoadMore, loadingMore, hasMore, onOverlayChange, onOpenProject, projectId = null }) {
   const { state, dispatch } = useApp();
+  // A project's emails can be older than what the main Inbox has loaded, so they are fetched on their own and merged
+  // with the shared list (the shared copy wins, so reading, replying and moving mail show up straight away).
+  const [projectEmails, setProjectEmails] = useState([]);
+  useEffect(() => {
+    if (!projectId || !sb) { setProjectEmails([]); return; }
+    let cancelled = false;
+    sb.from('emails').select(EMAIL_LIST_COLUMNS).eq('project_id', projectId)
+      .order('received_at', { ascending: false, nullsFirst: false }).limit(500)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) console.warn('[project inbox] load failed:', error.message);
+        else setProjectEmails(data || []);
+      });
+    return () => { cancelled = true; };
+  }, [projectId, state.emailsLoadedAt]);
   const [loading, setLoading]            = useState(false);
   // Added 2026-09-17, alongside the loading-hang fixes above: a real
   // failure here previously only ever logged to the console — anyone
@@ -3334,9 +3365,17 @@ if (syncErr) throw syncErr;
   // database results (searchResults), never falls back to filtering
   // only whatever emails happen to be loaded locally — matching the
   // requirement that search must always query the full database.
+  const sharedEmails = state?.emails || [];
+  const projectScoped = projectId
+    ? (() => {
+        const mine = sharedEmails.filter(e => String(e.project_id) === String(projectId));
+        const have = new Set(mine.map(e => e.id));
+        return [...mine, ...projectEmails.filter(e => !have.has(e.id))];
+      })()
+    : sharedEmails;
   const emailsToFilter = search && search.trim()
-    ? (searchResults || [])
-    : (state?.emails || []);
+    ? (projectId ? (searchResults || []).filter(e => String(e.project_id) === String(projectId)) : (searchResults || []))
+    : projectScoped;
   const filtered = emailsToFilter.filter(e => {
     // Junk is shown only in the Junk folder, and nothing else is shown there
     if (folder === 'Junk') return !!e.junk_at;
@@ -3383,7 +3422,7 @@ if (syncErr) throw syncErr;
   // the data arrived.
   filtered.sort((a, b) => new Date(b.received_at || b.created_at || 0) - new Date(a.received_at || a.created_at || 0));
 
-  const unreadCount = (state.emails || []).filter(e => !e.is_read && !e.junk_at && !e.is_other).length;
+  const unreadCount = projectScoped.filter(e => !e.is_read && !e.junk_at && !e.is_other).length;
   const allChecked  = filtered.length > 0 && checkedIds.size === filtered.length;
 
   return (
@@ -3413,7 +3452,7 @@ if (syncErr) throw syncErr;
         </div>
       );
     })()}
-    <div style={{ display: 'flex', height: 'calc(100vh - 57px)', overflow: 'hidden', background: 'var(--bg)' }}>
+    <div style={{ display: 'flex', height: projectId ? 'max(560px, calc(100vh - 190px))' : 'calc(100vh - 57px)', overflow: 'hidden', background: 'var(--bg)', ...(projectId ? { border: '1px solid var(--border)', borderRadius: 12 } : {}) }}>
       {replyOverlay && selectedEmail && (
         <ReplyOverlay
           email={selectedEmail}
@@ -3443,7 +3482,7 @@ if (syncErr) throw syncErr;
               hamburger menu already provides navigation back to the
               dashboard, and this button was crowding the folder
               dropdown next to it, causing it to squash. */}
-          <button onClick={() => onOpenComposer?.({ mode: 'compose' })} className="btn btn-primary btn-sm" style={{ cursor: 'pointer', borderRadius: 99 }}>✎ Compose</button>
+          <button onClick={() => onOpenComposer?.({ mode: 'compose', ...(projectId ? { projectId } : {}) })} className="btn btn-primary btn-sm" style={{ cursor: 'pointer', borderRadius: 99 }}>✎ Compose</button>
           <div style={{ position: 'relative', flex: 1 }} ref={folderRef}>
             <button onClick={() => setFolderOpen(v => !v)} style={{ width: '100%', padding: '5px 10px', border: '1px solid var(--border)', borderRadius: 99, background: 'var(--bg3)', color: 'var(--text2)', fontSize: 12.5, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
               <span>☰ {folder}</span>
