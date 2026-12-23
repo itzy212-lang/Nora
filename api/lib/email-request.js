@@ -1,5 +1,11 @@
 // Working out which emails the user is asking the main chat to find, without an email being linked to the chat.
 
+// Words that show a captured phrase is not a person's name.
+const NOT_A_PERSON = new Set((
+  'him her them his hers their theirs my your our its the a an this that these those it me us everyone everybody someone somebody ' +
+  'details detail info information number numbers contact contacts email emails address details list name names signature'
+).split(/\s+/));
+
 // "find an email from Rob French", "the email from rob french about the party wall", "add Rob French to my contacts".
 export function extractEmailSenderFromPrompt(prompt = '') {
   const text = String(prompt || '');
@@ -18,7 +24,8 @@ export function extractEmailSenderFromPrompt(prompt = '') {
       // name at the first word that cannot be part of a name.
       const cut = m[1].trim().replace(/\s+/g, ' ').split(/\s+(?:i|i'm|i've|i'd|we|you|he|she|they|it|to|that|which|who|so|but|because|when|as|is|was|has|have|had|please|about|regarding|concerning|dated|sent|last|latest|recent|yesterday|today)\b/i)[0];
       const name = cut && cut.trim();
-      if (name && name.length > 1 && !NOT_NAMES.test(name)) return name;
+      // "put his details into the contact list" is not a person called "his details".
+      if (name && name.length > 1 && !NOT_NAMES.test(name) && !name.split(/\s+/).some((w) => NOT_A_PERSON.has(w.toLowerCase()))) return name;
     }
   }
   return null;
@@ -32,13 +39,16 @@ const mentionsEmail = (s) => /\bemails?\b/i.test(String(s || ''));
 // Returns the text to search with, and whether it came from an earlier message.
 export function emailRequestPrompt(prompt, chatHistory = []) {
   const current = String(prompt || '');
-  if (mentionsEmail(current) || extractEmailSenderFromPrompt(current)) return { prompt: current, followUp: false };
-  if (wordCount(current) > 18) return { prompt: current, followUp: false };
+  // A message is its own email request when it asks about email (or names a sender) AND names someone.
+  const asksForPerson = (text) => (mentionsEmail(text) || !!extractEmailSenderFromPrompt(text))
+    && (!!extractEmailSenderFromPrompt(text) || candidateNamePairs(text).length > 0);
+  if (asksForPerson(current)) return { prompt: current, followUp: false };
+  if (wordCount(current) > 25) return { prompt: current, followUp: false };
   const earlier = (Array.isArray(chatHistory) ? chatHistory : [])
     .filter((m) => m && m.role === 'user' && typeof m.content === 'string')
     .slice(-4)
     .reverse()
-    .find((m) => extractEmailSenderFromPrompt(m.content));
+    .find((m) => asksForPerson(m.content));
   return earlier ? { prompt: earlier.content, followUp: true } : { prompt: current, followUp: false };
 }
 

@@ -14,6 +14,11 @@ describe('who is the user asking about', () => {
     expect(who('add Rob French to my contacts')).toBe('Rob French');
     expect(who('Save Sarah Jane Smith into the contacts please')).toBe('Sarah Jane Smith');
   });
+  it('"put his details into the contact list" is not a person called "his details"', () => {
+    expect(who('Try again and put his details into the contact list.')).toBeNull();
+    expect(who('add his contact details to my contacts')).toBeNull();
+    expect(who('save the details in contacts')).toBeNull();
+  });
   it('a pronoun is not a name', () => {
     expect(who('add him to my contacts')).toBeNull();
     expect(who('put them in contacts')).toBeNull();
@@ -31,9 +36,16 @@ describe('a short follow-up borrows the earlier request', () => {
     expect(r.followUp).toBe(true);
     expect(who(r.prompt)).toBe('Rob French');
   });
+  it('a retry that only says "his details" still searches for the person asked about earlier', () => {
+    for (const retry of ['Try again and put his details into the contact list.', 'Now find his details and add them to my contacts', 'try again']) {
+      const r = emailRequestPrompt(retry, history);
+      expect(r.followUp).toBe(true);
+      expect(who(r.prompt)).toBe('Rob French');
+    }
+  });
   it('a message that is its own request is left alone', () => {
     expect(emailRequestPrompt('find an email from Jane Doe', history)).toEqual({ prompt: 'find an email from Jane Doe', followUp: false });
-    expect(emailRequestPrompt('what did the email say', history).followUp).toBe(false);
+    expect(emailRequestPrompt('find the email from Jane Doe about the roof', history).followUp).toBe(false);
   });
   it('nothing is borrowed when the earlier messages did not ask for an email, or when the message is long', () => {
     expect(emailRequestPrompt('try again', [{ role: 'user', content: 'how much is a notice fee' }]).followUp).toBe(false);
