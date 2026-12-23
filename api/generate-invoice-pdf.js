@@ -382,7 +382,8 @@ async function handler(req, res) {
     return res.status(500).json({ error: 'API2PDF_API_KEY not configured' });
   }
 
-  const { invoice, project_id, invoice_id, user_id } = req.body || {};
+  // save_only: file the PDF in the project without sending it back to the browser (the Accounting tab's "Save to project").
+  const { invoice, project_id, invoice_id, user_id, save_only } = req.body || {};
 
   if (!invoice) {
     return res.status(400).json({ error: 'No invoice provided' });
@@ -394,6 +395,22 @@ async function handler(req, res) {
   const invoiceNumber = invoice.invoice_number || invoice.id || Date.now();
   const fileName = safeFileName(`Invoice-${invoiceNumber}.pdf`);
   const storagePath = `${projectId || 'unlinked'}/invoices/${Date.now()}_${fileName}`;
+
+  // An invoice is filed once. Look for a copy already filed for this invoice and reuse it instead of adding another.
+  let existingDocId = null;
+  if (projectId && invoiceId) {
+    const { data: existing } = await sb
+      .from('documents')
+      .select('id')
+      .eq('project_id', projectId)
+      .eq('category', 'invoice')
+      .eq('metadata->>invoice_id', String(invoiceId))
+      .limit(1);
+    existingDocId = existing?.[0]?.id || null;
+  }
+  if (save_only && existingDocId) {
+    return res.status(200).json({ success: true, already_filed: true, document_id: existingDocId, file_name: fileName });
+  }
 
   try {
     const [firm, invoiceSettings] = await Promise.all([
@@ -485,7 +502,9 @@ async function handler(req, res) {
 
     let docId = null;
 
-    if (projectId) {
+    if (existingDocId) {
+      docId = existingDocId;
+    } else if (projectId) {
       const { data: doc, error: docError } = await sb
         .from('documents')
         .insert([{
@@ -515,7 +534,7 @@ async function handler(req, res) {
       file_name: fileName,
       storage_path: storagePath,
       document_id: docId,
-      base64: `data:application/pdf;base64,${base64}`,
+      ...(save_only ? { already_filed: false } : { base64: `data:application/pdf;base64,${base64}` }),
     });
   } catch (err) {
     console.error('[generate-invoice-pdf] failed:', err?.message || err);

@@ -65,6 +65,27 @@ export default function Accounting({ projects = [], settings = {}, onOpenCompose
     }
   };
 
+  // Files the invoice PDF in its project without downloading it. Used when the automatic filing did not happen.
+  const handleSaveToProject = async (inv) => {
+    if (!inv.project_id) { alert('This invoice is not linked to a project, so there is nowhere to file it.'); return; }
+    try {
+      const userEmail = await getCurrentUserEmail();
+      if (!userEmail) { alert('Could not determine your account — please refresh and try again.'); return; }
+      const res = await fetch('/api/generate-invoice-pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ invoice: inv, invoice_id: inv.id, project_id: inv.project_id, user_id: userEmail, save_only: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) { alert(data.error || 'Could not save the invoice to the project.'); return; }
+      alert(data.already_filed
+        ? `Invoice-${inv.invoice_number} is already filed in the project.`
+        : `Invoice-${inv.invoice_number} saved to the project.`);
+    } catch (e) {
+      alert('Could not save the invoice to the project: ' + e.message);
+    }
+  };
+
   const [showReconcile, setShowReconcile] = useState(false);
 
   const handleMarkPaid = async (inv) => {
@@ -196,6 +217,7 @@ export default function Accounting({ projects = [], settings = {}, onOpenCompose
                 onMarkPaid={handleMarkPaid}
                 onDelete={(id) => setConfirmDelete(id)}
                 onDownload={handleDownload}
+                onSaveToProject={handleSaveToProject}
               />
             </div>
           )}
@@ -214,6 +236,7 @@ export default function Accounting({ projects = [], settings = {}, onOpenCompose
                 onEdit={openEdit}
                 onDelete={(id) => setConfirmDelete(id)}
                 onDownload={handleDownload}
+                onSaveToProject={handleSaveToProject}
                 isPaid
               />
             </div>
@@ -304,7 +327,7 @@ function StatusBadge({ status }) {
   );
 }
 
-function InvoiceTable({ invoices, onEdit, onMarkPaid, onDelete, onDownload, isPaid }) {
+function InvoiceTable({ invoices, onEdit, onMarkPaid, onDelete, onDownload, onSaveToProject, isPaid }) {
   return (
     <div>
       {invoices.map(inv => (
@@ -324,6 +347,9 @@ function InvoiceTable({ invoices, onEdit, onMarkPaid, onDelete, onDownload, isPa
               <button onClick={() => onEdit(inv)} style={styles.actionBtn} title="Edit">✏️</button>
               {onDownload && (
                 <button onClick={() => onDownload(inv)} style={styles.actionBtn} title="Download PDF">⬇️</button>
+              )}
+              {onSaveToProject && inv.project_id && (
+                <button onClick={() => onSaveToProject(inv)} style={styles.actionBtn} title="Save to project file (no download)">📁</button>
               )}
               {!isPaid && onMarkPaid && (
                 <button onClick={() => onMarkPaid(inv)} style={styles.actionBtn} title="Mark paid">✅</button>
