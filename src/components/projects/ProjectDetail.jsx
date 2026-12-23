@@ -6136,17 +6136,30 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
 
       {showCreateDocument && (
         <ModalShell title="Create document" onClose={() => setShowCreateDocument(false)}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '4px 0 8px' }}>
-            <button className="btn btn-primary" style={{ textAlign: 'left', padding: '12px 14px', borderRadius: 12 }}
-              onClick={() => { setShowCreateDocument(false); setShowPdfEditor(true); }}>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>✍ Create PDF</div>
-              <div style={{ fontSize: 12, opacity: 0.85, marginTop: 2 }}>Open a project document, then sign or edit a copy</div>
-            </button>
-            <button className="btn" style={{ textAlign: 'left', padding: '12px 14px', borderRadius: 12 }}
-              onClick={() => { setShowCreateDocument(false); onOpenDisputeAgreement?.(project); }}>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>🤝 Create agreement</div>
-              <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>Dictate and generate a party agreement (.docx)</div>
-            </button>
+          {/* Same look as the cards on the project page: icon tile, title, one line of help, chevron. */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '2px 0 6px' }}>
+            {[
+              { key: 'pdf', icon: '✍', bg: 'var(--blue-bg, #eff6ff)', title: 'Create PDF', help: 'Open a project document, then sign or edit a copy',
+                go: () => { setShowCreateDocument(false); setShowPdfEditor(true); } },
+              { key: 'agreement', icon: '🤝', bg: 'var(--orange-bg, #fff7ed)', title: 'Create agreement', help: 'Dictate and generate a party agreement (.docx)',
+                go: () => { setShowCreateDocument(false); onOpenDisputeAgreement?.(project); } },
+            ].map(o => (
+              <div key={o.key} role="button" tabIndex={0}
+                style={{ ...card({ padding: '12px 14px', cursor: 'pointer' }) }}
+                onClick={o.go}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); o.go(); } }}
+                onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--blue)'; }}
+                onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <div style={{ width: 38, height: 38, borderRadius: 12, background: o.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}>{o.icon}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>{o.title}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 1 }}>{o.help}</div>
+                  </div>
+                  <span style={{ color: 'var(--text3)', fontSize: 16 }}>›</span>
+                </div>
+              </div>
+            ))}
           </div>
         </ModalShell>
       )}
