@@ -2323,11 +2323,17 @@ export default function Inbox({ onOpenComposer, onNavigate, resetKey, onLoadMore
   // reply flow. Reports this component's own overlay state up to
   // App.jsx, via a plain callback, so the guaranteed top-bar close
   // button can actually see and close whichever of these is open.
+  // The callback is kept in a ref so a new function from the parent on each render does not re-report; the report
+  // fires only when a window opens or closes, and clears itself if this screen goes away with one still open.
+  const overlayChangeRef = useRef(onOverlayChange);
+  overlayChangeRef.current = onOverlayChange;
+  const hasOverlayChange = !!onOverlayChange;
+  const overlayOpen = !!replyOverlay || !!draftWithEly;
   useEffect(() => {
-    if (!onOverlayChange) return;
-    const isOpen = !!replyOverlay || !!draftWithEly;
-    onOverlayChange(isOpen, () => { setReplyOverlay(null); setDraftWithEly(false); });
-  }, [replyOverlay, draftWithEly, onOverlayChange]);
+    if (!hasOverlayChange) return undefined;
+    overlayChangeRef.current?.(overlayOpen, () => { setReplyOverlay(null); setDraftWithEly(false); });
+    return () => { if (overlayOpen) overlayChangeRef.current?.(false, null); };
+  }, [overlayOpen, hasOverlayChange]);
 
   // Added 2026-09-24, real, confirmed live "Aw, Snap!" tab crash on
   // mobile only, reported during exactly this window: Reply/Draft

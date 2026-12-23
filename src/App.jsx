@@ -667,6 +667,7 @@ export default function App() {
             onOpenSOC={handleOpenSOC}
             onOpenDisputeAgreement={handleOpenDisputeAgreement}
             onActiveTabChange={setProjectActiveTab}
+            onEmailOverlayChange={(isOpen, closeFn) => setInboxOverlayClose(isOpen ? () => closeFn : null)}
           />
         </ErrorBoundary>
       );

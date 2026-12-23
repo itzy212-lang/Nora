@@ -3295,7 +3295,7 @@ function getProjectDraftRecipient({ project, draft = '', intro = '' }) {
 
 
 
-export default function ProjectDetail({ project: initialProject, onBack, onOpenComposer, onRaiseInvoice, onOpenSOC, onOpenDisputeAgreement, onActiveTabChange }) {
+export default function ProjectDetail({ project: initialProject, onBack, onOpenComposer, onRaiseInvoice, onOpenSOC, onOpenDisputeAgreement, onActiveTabChange, onEmailOverlayChange }) {
   // Added 2026-09-10, real, confirmed gap found while investigating a
   // live question about the Dashboard's own red/amber AO status:
   // this component's own project state is a local copy — saving or
@@ -6019,7 +6019,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
 
       {tab === 'emails' && (
         // The same Inbox as the main email screen, showing only this project's emails. Reply, signature, drafting and attachments all work as they do there.
-        <Inbox projectId={project.id} onOpenComposer={onOpenComposer} />
+        <Inbox projectId={project.id} onOpenComposer={onOpenComposer} onOverlayChange={onEmailOverlayChange} />
       )}
 
       {showCreateDocument && (
