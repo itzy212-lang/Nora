@@ -2143,6 +2143,29 @@ export default function Inbox({ onOpenComposer, onNavigate, resetKey, onLoadMore
   // A project's emails can be older than what the main Inbox has loaded, so they are fetched on their own and merged
   // with the shared list (the shared copy wins, so reading, replying and moving mail show up straight away).
   const [projectEmails, setProjectEmails] = useState([]);
+  // In a project the Inbox fills the rest of the screen, edge to edge, like the main one: step out of the page's own
+  // padding and take whatever height is left below the project's tabs.
+  const fillRef = useRef(null);
+  const [fill, setFill] = useState(null);
+  useEffect(() => {
+    if (!projectId) return;
+    const measure = () => {
+      const el = fillRef.current;
+      if (!el) return;
+      const parent = el.parentElement ? getComputedStyle(el.parentElement) : null;
+      const top = el.getBoundingClientRect().top;
+      setFill({
+        left: parent ? parseFloat(parent.paddingLeft) || 0 : 0,
+        right: parent ? parseFloat(parent.paddingRight) || 0 : 0,
+        bottom: parent ? parseFloat(parent.paddingBottom) || 0 : 0,
+        height: Math.max(420, window.innerHeight - Math.max(0, top)),
+      });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const t = setTimeout(measure, 300); // the tabs above can finish laying out just after the first paint
+    return () => { window.removeEventListener('resize', measure); clearTimeout(t); };
+  }, [projectId]);
   useEffect(() => {
     if (!projectId || !sb) { setProjectEmails([]); return; }
     let cancelled = false;
@@ -3452,7 +3475,7 @@ if (syncErr) throw syncErr;
         </div>
       );
     })()}
-    <div style={{ display: 'flex', height: projectId ? 'max(560px, calc(100vh - 190px))' : 'calc(100vh - 57px)', overflow: 'hidden', background: 'var(--bg)', ...(projectId ? { border: '1px solid var(--border)', borderRadius: 12 } : {}) }}>
+    <div ref={fillRef} style={{ display: 'flex', height: projectId ? (fill ? fill.height : 'calc(100vh - 190px)') : 'calc(100vh - 57px)', overflow: 'hidden', background: 'var(--bg)', ...(projectId && fill ? { marginLeft: -fill.left, marginRight: -fill.right, marginBottom: -fill.bottom } : {}) }}>
       {replyOverlay && selectedEmail && (
         <ReplyOverlay
           email={selectedEmail}
