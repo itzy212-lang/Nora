@@ -3318,6 +3318,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
   const [selectedFolderId, setSelectedFolderId] = useState(null); // null = project root
   const [subFolders, setSubFolders] = useState([]); // AO subfolders discovered in root
   const [oneDriveRefresh, setOneDriveRefresh] = useState(0); // increment to force reload
+  const [showCreateDocument, setShowCreateDocument] = useState(false); // chooser: Create PDF or Create agreement
   const [showPdfEditor, setShowPdfEditor] = useState(false); // Create PDF: open a project document, sign / edit a copy
   const [loaLoading, setLoaLoading] = useState(null);
   // Remember the last-known signing status per project so it shows the instant the project opens,
@@ -5861,7 +5862,7 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
 
             <div
               style={{ ...card({ padding: '12px 14px', cursor: 'pointer' }) }}
-              onClick={() => onOpenDisputeAgreement?.(project)}
+              onClick={() => setShowCreateDocument(true)}
               onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--orange, #f97316)'; }}
               onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; }}
             >
@@ -5877,14 +5878,14 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
                   fontSize: 20,
                   flexShrink: 0,
                 }}>
-                  🤝
+                  📄
                 </div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>
-                    Dispute Agreement
+                    Create document
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 1 }}>
-                    Dictate · generate Party Agreement · download .docx
+                    A PDF from a project document, or a party agreement
                   </div>
                 </div>
                 <span style={{ color: 'var(--text3)', fontSize: 16 }}>›</span>
@@ -6133,6 +6134,22 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
         </div>
       )}
 
+      {showCreateDocument && (
+        <ModalShell title="Create document" onClose={() => setShowCreateDocument(false)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '4px 0 8px' }}>
+            <button className="btn btn-primary" style={{ textAlign: 'left', padding: '12px 14px', borderRadius: 12 }}
+              onClick={() => { setShowCreateDocument(false); setShowPdfEditor(true); }}>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>✍ Create PDF</div>
+              <div style={{ fontSize: 12, opacity: 0.85, marginTop: 2 }}>Open a project document, then sign or edit a copy</div>
+            </button>
+            <button className="btn" style={{ textAlign: 'left', padding: '12px 14px', borderRadius: 12 }}
+              onClick={() => { setShowCreateDocument(false); onOpenDisputeAgreement?.(project); }}>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>🤝 Create agreement</div>
+              <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>Dictate and generate a party agreement (.docx)</div>
+            </button>
+          </div>
+        </ModalShell>
+      )}
       {showPdfEditor && <PdfEditor project={project} onClose={() => setShowPdfEditor(false)} onOpenComposer={onOpenComposer} />}
       {tab === 'documents' && (
         <div>
@@ -6141,13 +6158,6 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
               <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Project Files</span>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <button
-                  className="btn btn-sm btn-primary"
-                  style={{ cursor: 'pointer', borderRadius: 99, fontSize: 12 }}
-                  onClick={() => setShowPdfEditor(true)}
-                >
-                  ✍ Create PDF
-                </button>
                 {project?.onedrive_folder_url && (
                   <button
                     className="btn btn-sm btn-ghost"
