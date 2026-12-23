@@ -423,15 +423,25 @@ async function handler(req, res) {
       }),
     });
 
-    const pdfData = await pdfRes.json();
+    // The PDF service sometimes answers with a plain-text or HTML error page. Reading that as JSON threw a raw
+    // "Unexpected token" message at the user and logged nothing, so read it as text first and report what it said.
+    const pdfText = await pdfRes.text();
+    let pdfData = null;
+    try { pdfData = JSON.parse(pdfText); } catch { pdfData = null; }
 
     if (!pdfRes.ok || !pdfData?.FileUrl) {
+      console.error('[generate-invoice-pdf] PDF service failed:', pdfRes.status, String(pdfText).slice(0, 300));
       return res.status(500).json({
-        error: pdfData?.Message || pdfData?.error || 'PDF generation failed',
+        error: pdfData?.Message || pdfData?.error
+          || `The PDF service did not return a file (status ${pdfRes.status}). The invoice is saved; try the download again in a minute.`,
       });
     }
 
     const fileRes = await fetch(pdfData.FileUrl);
+    if (!fileRes.ok) {
+      console.error('[generate-invoice-pdf] could not fetch generated PDF:', fileRes.status);
+      throw new Error('The PDF was made but could not be fetched. The invoice is saved; try the download again.');
+    }
     const arrayBuffer = await fileRes.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
     const base64 = buffer.toString('base64');
@@ -504,6 +514,7 @@ async function handler(req, res) {
       base64: `data:application/pdf;base64,${base64}`,
     });
   } catch (err) {
+    console.error('[generate-invoice-pdf] failed:', err?.message || err);
     return res.status(500).json({
       error: err?.message || 'Could not generate invoice PDF',
     });

@@ -189,7 +189,7 @@ export default function InvoiceModal({ invoice, initialData = {}, nextNumber, se
       const pdfData = await pdfResponse.json().catch(() => ({}));
 
       if (!pdfResponse.ok || !pdfData?.success) {
-        throw new Error(pdfData?.error || 'Invoice saved, but PDF generation failed.');
+        throw new Error(`Invoice ${savedInvoice?.invoice_number || form.invoice_number} WAS saved, but its PDF could not be made (${pdfData?.error || 'PDF generation failed'}). It is in Accounting; open it there and download to try the PDF again. Do not raise it a second time.`);
       }
 
       if (mode === 'email') {
