@@ -1209,37 +1209,14 @@ export default function MainChat({ onOpenComposer, onClose }) {
   return (
     <div id="main-chat-overlay" className="ai-full-screen">
       <div className="ai-full-top">
-        {/* Burger — opens chat history sidebar */}
-        <button
-          className="btn btn-ghost btn-sm"
-          style={{ padding: '6px 10px', fontSize: 12.5, fontWeight: 600, lineHeight: 1, flexShrink: 0 }}
-          onClick={() => setSidebarOpen(v => !v)}
-          title="Chat history"
-        >
+        {/* Three equal buttons: chat history, a new chat, and close. */}
+        <button className="main-chat-top-btn" onClick={() => setSidebarOpen(v => !v)} title="Chat history" type="button">
           History
         </button>
-
-        <div style={{
-          width: 28, height: 28, borderRadius: '50%', background: 'var(--blue)', display: 'flex',
-          alignItems: 'center', justifyContent: 'center', fontSize: 13, flexShrink: 0,
-        }}>
-          ✨
-        </div>
-
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>Nora</div>
-          <div style={{ fontSize: 10, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {selectedProject
-              ? projectLabel(selectedProject)
-              : linkingProject ? 'Linking project...' : 'Practice Assistant'}
-          </div>
-        </div>
-
-        <button className="btn btn-sm" onClick={startNewChat} style={{ flexShrink: 0, fontSize: 12, padding: '4px 10px' }}>
+        <button className="main-chat-top-btn" onClick={startNewChat} type="button">
           + New
         </button>
-
-        <button className="main-chat-close-btn" onClick={closeToDashboard} title="Close chat and go to the dashboard" aria-label="Close chat" type="button" style={{ flexShrink: 0 }}>
+        <button className="main-chat-top-btn" onClick={closeToDashboard} title="Close chat and go to the dashboard" aria-label="Close chat" type="button">
           ✕ Close
         </button>
       </div>
@@ -1578,8 +1555,10 @@ export default function MainChat({ onOpenComposer, onClose }) {
         /* The chat sits under the app's top bar (menu, Ask Nora, bell, notes), which stays on screen. */
         #main-chat-overlay { top: 57px; z-index: 60; }
 
-        .main-chat-close-btn {
-          height: 34px;
+        .main-chat-top-btn {
+          flex: 1 1 0;
+          min-width: 0;
+          height: 38px;
           border-radius: 99px;
           border: 1.5px solid var(--border);
           background: var(--bg);
@@ -1591,12 +1570,11 @@ export default function MainChat({ onOpenComposer, onClose }) {
           font-weight: 700;
           line-height: 1;
           cursor: pointer;
-          margin-left: 2px;
-          padding: 0 14px;
+          padding: 0 10px;
           white-space: nowrap;
         }
 
-        .main-chat-close-btn:hover {
+        .main-chat-top-btn:hover {
           background: var(--bg3);
         }
 
