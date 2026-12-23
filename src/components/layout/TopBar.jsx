@@ -19,7 +19,7 @@ const VIEW_TITLES = {
   settings: 'Settings',
 };
 
-export default function TopBar({ currentView, onMenuToggle, onNavigate, onOpenNotepad, onOpenQuickRef, isOverlayOpen, onCloseOverlay, hideAskNora }) {
+export default function TopBar({ currentView, onMenuToggle, onNavigate, onOpenNotepad, onOpenQuickRef, isOverlayOpen, onCloseOverlay, hideAskNora, onCloseChat }) {
   const { state } = useApp();
   const [autoPlay, setAutoPlayLocal] = useState(() => getAutoPlay());
 
@@ -63,7 +63,7 @@ export default function TopBar({ currentView, onMenuToggle, onNavigate, onOpenNo
           </button>
         )}
         <button
-          onClick={() => onNavigate('chat')}
+          onClick={() => (currentView === 'chat' && onCloseChat ? onCloseChat() : onNavigate('chat'))}
           // Added 2026-09-03, on request: hidden whenever the user is
           // already inside a Nora chat surface — a composer/reply is
           // open (Draft with Nora is right there at the bottom), or

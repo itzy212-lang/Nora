@@ -495,9 +495,7 @@ export default function App() {
   }, [clearCurrentProject]);
 
   const handleCloseMainChat = useCallback(() => {
-    const targetView = previousView && previousView !== 'chat'
-      ? previousView
-      : 'dashboard';
+    const targetView = 'dashboard';
 
     setCurrentView(targetView);
     setSidebarOpen(false);
@@ -738,34 +736,8 @@ export default function App() {
     }
   };
 
-  const appBody = currentView === 'chat' ? (
-    <>
-      <MainChat onOpenComposer={openComposer} onClose={handleCloseMainChat} />
-      {composerOpts && (
-        <EmailComposer
-          opts={composerOpts}
-          onClose={closeComposer}
-          onSent={closeComposer}
-        />
-      )}
-      {showInvoiceModal && (
-        <InvoiceModal
-          initialData={invoiceProject || {}}
-          nextNumber={nextInvoiceNumber}
-          settings={settings || {}}
-          projects={state.projects || []}
-          onSave={handleSaveProjectInvoice}
-          onEmail={(opts) => {
-            setComposerOpts({
-              mode: 'compose',
-              ...opts,
-            });
-          }}
-          onClose={closeInvoiceModal}
-        />
-      )}
-    </>
-  ) : (
+  // The chat opens inside the normal app layout, so the top bar (menu, Ask Nora, bell, notes) stays on screen.
+  const appBody = (
     <div className="app">
       <TopBar
         currentView={currentView}
@@ -786,6 +758,7 @@ export default function App() {
           setShowQuickRef(false);
         }}
         hideAskNora={currentView === 'projects' && projectActiveTab === 'chat'}
+        onCloseChat={handleCloseMainChat}
       />
 
       <div className="app-body">

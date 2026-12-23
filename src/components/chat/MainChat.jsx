@@ -1212,11 +1212,11 @@ export default function MainChat({ onOpenComposer, onClose }) {
         {/* Burger — opens chat history sidebar */}
         <button
           className="btn btn-ghost btn-sm"
-          style={{ padding: '4px 8px', fontSize: 18, lineHeight: 1, flexShrink: 0 }}
+          style={{ padding: '6px 10px', fontSize: 12.5, fontWeight: 600, lineHeight: 1, flexShrink: 0 }}
           onClick={() => setSidebarOpen(v => !v)}
           title="Chat history"
         >
-          ☰
+          History
         </button>
 
         <div style={{
@@ -1239,8 +1239,8 @@ export default function MainChat({ onOpenComposer, onClose }) {
           + New
         </button>
 
-        <button className="main-chat-close-btn" onClick={closeToDashboard} title="Close chat" aria-label="Close chat" type="button" style={{ flexShrink: 0 }}>
-          ×
+        <button className="main-chat-close-btn" onClick={closeToDashboard} title="Close chat and go to the dashboard" aria-label="Close chat" type="button" style={{ flexShrink: 0 }}>
+          ✕ Close
         </button>
       </div>
 
@@ -1575,26 +1575,29 @@ export default function MainChat({ onOpenComposer, onClose }) {
       </div>
 
       <style>{`
+        /* The chat sits under the app's top bar (menu, Ask Nora, bell, notes), which stays on screen. */
+        #main-chat-overlay { top: 57px; z-index: 60; }
+
         .main-chat-close-btn {
-          width: 32px;
-          height: 32px;
-          border-radius: 50%;
-          border: 0;
-          background: transparent;
-          color: var(--text3);
+          height: 34px;
+          border-radius: 99px;
+          border: 1.5px solid var(--border);
+          background: var(--bg);
+          color: var(--text);
           display: flex;
           align-items: center;
           justify-content: center;
-          font-size: 22px;
+          font-size: 13px;
+          font-weight: 700;
           line-height: 1;
           cursor: pointer;
-          margin-left: 6px;
-          padding: 0;
+          margin-left: 2px;
+          padding: 0 14px;
+          white-space: nowrap;
         }
 
         .main-chat-close-btn:hover {
           background: var(--bg3);
-          color: var(--text);
         }
 
         .main-chat-selectors {
