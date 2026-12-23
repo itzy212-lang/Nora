@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { useApp } from '../../state/appStore';
 import VoiceInput from '../shared/VoiceInput';
 import VoiceStatus from '../shared/VoiceStatus';
+import { AGREEMENT_KINDS } from '../../../api/lib/agreement-kinds.js';
 
 function uid() { return Math.random().toString(36).slice(2); }
 
@@ -24,6 +25,8 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
   const [refinementInput, setRefinementInput] = useState('');
   const [refining, setRefining] = useState(false);
   const [uploadedFiles, setUploadedFiles] = useState([]);
+  const [kind, setKind] = useState('works'); // which agreement: works / scaffold / access / making_good
+  const kindInfo = AGREEMENT_KINDS[kind];
 
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -122,6 +125,7 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          agreement_kind: kind,
           message: text,
           project_id: projectId,
           session_id: uid(),
@@ -193,6 +197,7 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          agreement_kind: kind,
           project_id: projectId,
           export_pdf: true,
           preview_html: previewHtml,
@@ -208,7 +213,7 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
-      const filename = `Party Agreement - ${projectAddress || 'Agreement'}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const filename = `${kindInfo.fileLabel} - ${projectAddress || 'Agreement'}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
       link.href = url;
       link.download = filename;
       document.body.appendChild(link);
@@ -228,7 +233,7 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
     return (
       <div style={s.page}>
         <div style={s.header}>
-          <h1 style={s.title}>Dispute Agreement</h1>
+          <h1 style={s.title}>{kindInfo.label}</h1>
         </div>
         <div style={s.card}>
           <div style={s.field}>
@@ -276,9 +281,20 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
           </button>
         </div>
 
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {Object.entries(AGREEMENT_KINDS).map(([k, info]) => (
+            <button key={k} type="button" disabled={processing} onClick={() => setKind(k)} aria-pressed={kind === k}
+              style={{ padding: '7px 14px', borderRadius: 99, fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                border: `1px solid ${kind === k ? 'var(--blue)' : 'var(--border)'}`,
+                background: kind === k ? 'var(--blue-bg, #eff6ff)' : 'transparent', color: kind === k ? 'var(--blue)' : 'var(--text2)' }}>
+              {info.label}
+            </button>
+          ))}
+        </div>
+
         <div style={{ ...s.card, padding: '10px 14px' }}>
           <div style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.6 }}>
-            Dictate the type of agreement and the relevant facts — e.g. <em>"scaffold access agreement, Building Owner needs to erect scaffold on AO's land at No. 43 for two weeks to complete flank wall, AO has agreed verbally"</em>. Upload documents if relevant.
+            Choose the agreement above, then dictate the relevant facts — e.g. <em>"Building Owner needs to erect scaffold on AO's land at No. 43 for two weeks to complete flank wall, AO has agreed verbally"</em>. Upload documents if relevant.
           </div>
         </div>
 
@@ -370,7 +386,7 @@ export default function DisputeAgreement({ defaultProjectId, onOpenComposer }) {
     <div style={s.page}>
       <div style={s.header}>
         <div>
-          <h1 style={s.title}>Party Agreement — Review</h1>
+          <h1 style={s.title}>{kindInfo.label} — Review</h1>
           {projectAddress && (
             <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>{projectAddress}</div>
           )}

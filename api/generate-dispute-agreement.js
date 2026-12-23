@@ -1,3 +1,4 @@
+import { kindInstruction, AGREEMENT_KINDS } from './lib/agreement-kinds.js';
 import { openaiChat, textPart, imagePart, pdfPart, stripFences } from './lib/openai-call.js';
 import { withUser } from './lib/api-auth.js';
 import './lib/log-guard.js';
@@ -31,14 +32,14 @@ function aoServiceAddress(ao = {}) {
 
 // ── AI extraction ──────────────────────────────────────────────────────────
 
-async function extractStructuredData(message, projectMeta, uploadedFiles) {
+async function extractStructuredData(message, projectMeta, uploadedFiles, agreementKind = '') {
   const fileDescriptions = (uploadedFiles || []).map(f => `[Uploaded: ${f.name}]`).join('\n');
 
   const prompt = `You are an expert Party Wall Surveyor preparing a formal Party Agreement document. Always use British English spelling and legal terminology throughout.
 
 Analyse the dictated notes and any uploaded documents, then return structured JSON data to populate a Party Agreement.
 
-First, determine the AGREEMENT TYPE from the context:
+${kindInstruction(agreementKind)}First, determine the AGREEMENT TYPE from the context (unless the user has already chosen it, above):
 - "Party Agreement for Building Works" — works carried out without notice, dispute over works
 - "Party Agreement for Scaffold Access" — licence for scaffolding on or over adjoining owner's property
 - "Party Agreement for Access" — general access licence
@@ -363,6 +364,7 @@ async function handler(req, res, auth) {
       structured_data,
       export_pdf,
       preview_html,
+      agreement_kind,
     } = req.body || {};
 
     if (!project_id) return res.status(400).json({ error: 'Missing project_id' });
@@ -391,7 +393,7 @@ async function handler(req, res, auth) {
     // ── PDF export ──
     if (export_pdf && preview_html) {
       const boAddr = structured_data?.bo_address || projectMeta.bo_address || '';
-      const filename = `Party Agreement - ${boAddr || 'Agreement'}.pdf`
+      const filename = `${AGREEMENT_KINDS[agreement_kind]?.fileLabel || 'Party Agreement'} - ${boAddr || 'Agreement'}.pdf`
         .replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 
       const pdfBuffer = await exportPdf(preview_html, filename);
@@ -413,7 +415,7 @@ async function handler(req, res, auth) {
       return res.status(400).json({ error: 'Missing message or uploaded files' });
     }
 
-    const data = await extractStructuredData(message || '', projectMeta, uploaded_files || []);
+    const data = await extractStructuredData(message || '', projectMeta, uploaded_files || [], agreement_kind);
     const html = renderAgreementHtml(data, projectMeta);
 
     return res.status(200).json({ preview_html: html, structured_data: data });
