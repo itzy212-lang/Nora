@@ -1958,7 +1958,7 @@ function EmailPreview({ email, onOpenReply, onDraftWithEly, onEmailLinked, onBac
       {showSavePopup && <SaveAttachmentPopup email={email} attachments={attachments} onDismiss={() => setShowSavePopup(false)} />}
       <div style={{display:'flex',alignItems:'center',gap:8,padding:'9px 14px',borderBottom:'1px solid var(--border)',flexShrink:0,background:'var(--bg2)'}}>
         <button onClick={onBackToInbox} style={{border:'1px solid var(--border)',borderRadius:99,background:'var(--bg3)',padding:'7px 12px',color:'var(--text)',fontWeight:600,cursor:'pointer'}}>← Back to inbox</button>
-        {email.project_id && <button onClick={() => onOpenProject?.(email.project_id)} style={{border:'1px solid var(--blue)',borderRadius:99,background:'var(--blue-bg)',padding:'7px 12px',color:'var(--blue)',fontWeight:600,cursor:'pointer'}}>📁 Open project</button>}
+        {email.project_id && onOpenProject && <button onClick={() => onOpenProject(email.project_id)} style={{border:'1px solid var(--blue)',borderRadius:99,background:'var(--blue-bg)',padding:'7px 12px',color:'var(--blue)',fontWeight:600,cursor:'pointer'}}>📁 Open project</button>}
       </div>
       <ProjectLinkBanner email={email} onLinked={(projectId) => onEmailLinked?.(email, projectId)} />
       <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
@@ -3701,7 +3701,7 @@ if (syncErr) throw syncErr;
               >
                 ← Inbox
               </button>
-              {selectedEmail?.project_id && <button onClick={() => onOpenProject?.(selectedEmail.project_id)} style={{padding:'6px 12px',borderRadius:99,border:'1px solid var(--blue)',background:'var(--blue-bg)',color:'var(--blue)',fontSize:13,fontWeight:600,cursor:'pointer',whiteSpace:'nowrap'}}>📁 Project</button>}
+              {selectedEmail?.project_id && !projectId && <button onClick={() => onOpenProject?.(selectedEmail.project_id)} style={{padding:'6px 12px',borderRadius:99,border:'1px solid var(--blue)',background:'var(--blue-bg)',color:'var(--blue)',fontSize:13,fontWeight:600,cursor:'pointer',whiteSpace:'nowrap'}}>📁 Project</button>}
               <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
                 {selectedEmail?.subject}
               </span>
@@ -3713,7 +3713,7 @@ if (syncErr) throw syncErr;
               While a composer is open on mobile it is not mounted; it returns on close. */}
           {(isMobile && (replyOverlay || draftWithEly))
             ? <div style={{ flex: 1 }} />
-            : <EmailPreview email={selectedEmail} onOpenReply={mode => setReplyOverlay({ mode, email: selectedEmail })} onDraftWithEly={() => setDraftWithEly(true)} onEmailLinked={handleEmailLinked} onBackToInbox={restoreInboxPosition} onOpenProject={onOpenProject} />}
+            : <EmailPreview email={selectedEmail} onOpenReply={mode => setReplyOverlay({ mode, email: selectedEmail })} onDraftWithEly={() => setDraftWithEly(true)} onEmailLinked={handleEmailLinked} onBackToInbox={restoreInboxPosition} onOpenProject={projectId ? undefined : onOpenProject} />}
 
           {/* Auto-draft panel */}
           {autoDraft && (
