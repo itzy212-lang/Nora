@@ -15,8 +15,8 @@ import { waitUntil } from '@vercel/functions';
 import { resolveArchitectureVersion, buildDiagnosticsEnvelope } from './lib/v2-operating-system.js';
 import { resolveEffectiveVoice, buildGoldStandardBlock } from './lib/v2-voice-resolution.js';
 import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors, extractCurrentDraftState, extractProjectMemory, buildStructuredProjectFacts, identifyDiscussedEmail, splitSemanticResults, excludeExistingIds, filterByMatchedAnchor } from './lib/v2-working-memory.js';
-import { buildSenderFilter, buildOwnerFilter } from './lib/sender-search.js';
-import { extractEmailSenderFromPrompt, emailRequestPrompt } from './lib/email-request.js';
+import { buildSenderFilter, buildOwnerFilter, buildNamePairsFilter } from './lib/sender-search.js';
+import { extractEmailSenderFromPrompt, emailRequestPrompt, candidateNamePairs } from './lib/email-request.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 import { reportStatus, withProgress } from './lib/progress.js';
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
@@ -1846,11 +1846,15 @@ async function buildScopedEmailContext({ prompt, projectId, userId = null, email
     const namedEmails = await loadNamedCorrespondentEmails({ sb, prompt, projectId });
     if (namedEmails.length) return namedEmails;
     const senderName = extractEmailSenderFromPrompt(prompt);
-    if (senderName) {
-      const found = await searchEmailsBySender(senderName, 5, userId, await lookupUserEmail(sb, userId));
-      console.log('[ely-smart] sender email search:', JSON.stringify({ sender: senderName, found: found.length }));
+    // However the request is worded ("search through my emails and find rob French details"), any two neighbouring
+    // words that could be a name are tried against the sender names in the user's own mailbox.
+    const pairs = senderName ? [] : candidateNamePairs(prompt);
+    const pairsFilter = buildNamePairsFilter(pairs);
+    if (senderName || pairsFilter) {
+      const found = await searchEmailsBySender(senderName, 6, userId, await lookupUserEmail(sb, userId), senderName ? null : pairsFilter);
+      console.log('[ely-smart] sender email search:', JSON.stringify({ sender: senderName || pairs.map((p) => p.join(' ')), found: found.length }));
       if (found.length) {
-        // Return the most recent matching email as context
+        // Most recent matching emails as context
         return found;
       }
     }
@@ -2568,11 +2572,11 @@ async function lookupUserEmail(sb, userId) {
 // Search the signed-in user's own emails by sender name or address (no project required). Scoped to the user: this runs on
 // the service-role client, so without the user_id filter it would search every user's mailbox. A full name matches however
 // the sender is stored ("Rob French" or "French, Rob"): every word of it must appear in the sender name.
-async function searchEmailsBySender(senderName, limit = 3, userId = null, userEmail = null) {
+async function searchEmailsBySender(senderName, limit = 3, userId = null, userEmail = null, filterOverride = null) {
   const sb = getSupabase();
-  if (!sb || !senderName || !userId) return [];
+  if ((!senderName && !filterOverride) || !sb || !userId) return [];
   try {
-    const filter = buildSenderFilter(senderName);
+    const filter = filterOverride || buildSenderFilter(senderName);
     const ownerFilter = buildOwnerFilter(userId, userEmail);
     if (!filter || !ownerFilter) return [];
     const { data, error } = await sb

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { extractEmailSenderFromPrompt as who, emailRequestPrompt } from '../email-request.js';
+import { extractEmailSenderFromPrompt as who, emailRequestPrompt, candidateNamePairs } from '../email-request.js';
+import { buildNamePairsFilter } from '../sender-search.js';
 
 describe('who is the user asking about', () => {
   it('finds the name in the ways the user actually asks', () => {
@@ -44,5 +45,28 @@ describe('a short follow-up borrows the earlier request', () => {
   it('only the last few user messages count', () => {
     const old = [{ role: 'user', content: 'find an email from Rob French' }, ...Array.from({ length: 5 }, (_, i) => ({ role: 'user', content: `other thing ${i}` }))];
     expect(emailRequestPrompt('try again', old).followUp).toBe(false);
+  });
+});
+
+describe('a name anywhere in the message, whatever the wording', () => {
+  it('finds the name in the sentence that failed in the app', () => {
+    const pairs = candidateNamePairs('Search through my emails and find rob French details, contact details and put them into the contact list.');
+    expect(pairs).toEqual([['rob', 'French']]);
+  });
+  it('finds it in other wordings', () => {
+    expect(candidateNamePairs("What is Rob French's phone number?")).toEqual([['Rob', 'French']]);
+    expect(candidateNamePairs('get me the details for Sarah Jane Smith')).toEqual([['Sarah', 'Jane'], ['Jane', 'Smith']]);
+    expect(candidateNamePairs('did rob french ever reply')).toEqual([['rob', 'french']]);
+  });
+  it('finds nothing in a message with no name in it', () => {
+    expect(candidateNamePairs('search my emails for anything about the party wall')).toEqual([]);
+    expect(candidateNamePairs('how much should I charge for a notice')).toEqual([]);
+    expect(candidateNamePairs('')).toEqual([]);
+  });
+  it('builds a filter where both words must be in the sender name, and cannot be altered by what was typed', () => {
+    expect(buildNamePairsFilter([['rob', 'French']])).toBe('and(sender_name.ilike.%rob%,sender_name.ilike.%French%)');
+    expect(buildNamePairsFilter([['x),y', 'z(']])).toBe('and(sender_name.ilike.%xy%,sender_name.ilike.%z%)');
+    expect(buildNamePairsFilter([['Ann', 'Lee'], ['Bo', 'Ng']])).toBe('and(sender_name.ilike.%Ann%,sender_name.ilike.%Lee%),and(sender_name.ilike.%Bo%,sender_name.ilike.%Ng%)');
+    expect(buildNamePairsFilter([])).toBeNull();
   });
 });

@@ -32,3 +32,12 @@ export function buildOwnerFilter(userId, userEmail) {
   if (email.includes('@')) parts.push(`user_id.ilike.${email}`);
   return parts.length ? parts.join(',') : null;
 }
+
+// The same filter for several possible names at once: each pair needs both words in the sender name.
+export function buildNamePairsFilter(pairs) {
+  const parts = (pairs || [])
+    .map((pair) => senderSearchWords((pair || []).join(' ')))
+    .filter((w) => w.length === 2)
+    .map((w) => `and(sender_name.ilike.%${w[0]}%,sender_name.ilike.%${w[1]}%)`);
+  return parts.length ? parts.join(',') : null;
+}
