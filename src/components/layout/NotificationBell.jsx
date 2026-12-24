@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import sb from '../../supabaseClient';
 
-const ICONS = { loa_signed: '✍️', loa_part_signed: '✍️', notice_response: '📬' };
+const ICONS = { loa_signed: '✍️', loa_part_signed: '✍️', loa_opened: '👀', notice_response: '📬' };
 
 function ago(iso) {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));

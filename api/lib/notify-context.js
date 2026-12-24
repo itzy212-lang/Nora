@@ -41,6 +41,14 @@ export function loaNotification({ project, ao, appointmentType, signed = [], wai
   return { title: `${place}: ${kind} signed`, body: names ? `Signed by ${names}.` : 'All signatures received.' };
 }
 
+/** Someone opened their signing link for the first time. */
+export function loaOpenedNotification({ project, ao, appointmentType, name }) {
+  const isBo = String(appointmentType || '').startsWith('bo_');
+  const kind = isBo ? 'Building Owner LOA' : 'Adjoining Owner LOA';
+  const place = isBo ? boAddressOf(project) : placeLine(project, ao);
+  return { title: `${place}: ${kind} opened`, body: `${name || 'The signatory'} has opened the letter of appointment. It has not been signed yet.` };
+}
+
 export const noticeResponseNotification = ({ project, ao, outcome }) => ({
   title: `${boAddressOf(project)}: notice response received`,
   body: `Adjoining owner at ${aoAddressOf(ao) || 'the adjoining property'}: ${outcome}`,

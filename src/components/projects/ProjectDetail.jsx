@@ -1468,7 +1468,10 @@ function getAOWorkflowAction(ao, projectRole = 'BO') {
 // The signer line disappears once everyone has signed. While the live status is still
 // loading, the line's space is reserved so the card does not jump when it arrives.
 function aoLoaState(request, ao) {
-  if (request) return request.status === 'completed' ? 'signed' : 'sent';
+  if (request) {
+    if (request.status === 'completed') return 'signed';
+    return (request.loa_signers || []).some(sg => sg.opened_at && sg.status !== 'verified') ? 'opened' : 'sent';
+  }
   if (ao?.loa_signed_at) return 'signed';
   if (ao?.loa_sent_at) return 'sent';
   return null;
@@ -1485,7 +1488,7 @@ function LOASignerLine({ request, prefix = 'AO', reserve = false }) {
         return (
           <span key={sg.position} style={{ whiteSpace: 'nowrap' }}>
             <span style={{ color: 'var(--text2)' }}>{prefix}{sg.position} · {sg.name}</span>{' '}
-            <span style={{ fontWeight: 600, color: done ? 'var(--green)' : 'var(--amber)' }}>{done ? '✓ signed' : 'pending'}</span>
+            <span style={{ fontWeight: 600, color: done ? 'var(--green)' : 'var(--amber)' }}>{done ? '✓ signed' : sg.opened_at ? 'opened' : 'pending'}</span>
           </span>
         );
       })}
@@ -2000,10 +2003,10 @@ function AOCard({
 
             {aoLoaState(loaRequest, ao) && (
               <span
-                title={aoLoaState(loaRequest, ao) === 'signed' ? 'Letter of Appointment signed' : 'Letter of Appointment sent, awaiting signature'}
+                title={aoLoaState(loaRequest, ao) === 'signed' ? 'Letter of Appointment signed' : aoLoaState(loaRequest, ao) === 'opened' ? 'Letter of Appointment opened, not yet signed' : 'Letter of Appointment sent, awaiting signature'}
                 style={{ fontSize: 12, fontWeight: 600, padding: '4px 10px', color: aoLoaState(loaRequest, ao) === 'signed' ? 'var(--green)' : 'var(--amber)' }}
               >
-                {aoLoaState(loaRequest, ao) === 'signed' ? '✅ LOA signed' : '📄 LOA sent'}
+                {aoLoaState(loaRequest, ao) === 'signed' ? '✅ LOA signed' : aoLoaState(loaRequest, ao) === 'opened' ? '👀 LOA opened' : '📄 LOA sent'}
               </span>
             )}
 
@@ -5669,17 +5672,17 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
                   )}
                   {(() => {
                     const boState = boLOARequest
-                      ? (boLOARequest.status === 'completed' ? 'signed' : 'sent')
+                      ? (boLOARequest.status === 'completed' ? 'signed' : (boLOARequest.loa_signers || []).some(sg => sg.opened_at && sg.status !== 'verified') ? 'opened' : 'sent')
                       : project.bo_loa_signed_at ? 'signed' : project.bo_loa_sent_at ? 'sent' : null;
                     if (!boState) return null;
                     return (
                       <>
                         <div
-                          title={boState === 'signed' ? 'Building owner LOA signed' : 'Building owner LOA sent, awaiting signature'}
+                          title={boState === 'signed' ? 'Building owner LOA signed' : boState === 'opened' ? 'Building owner LOA opened, not yet signed' : 'Building owner LOA sent, awaiting signature'}
                           onClick={() => boState === 'signed' && project.bo_loa_signed_pdf_url && window.open(project.bo_loa_signed_pdf_url, '_blank')}
                           style={{ fontSize: 12, fontWeight: 600, marginTop: 6, color: boState === 'signed' ? 'var(--green)' : 'var(--amber)', cursor: boState === 'signed' && project.bo_loa_signed_pdf_url ? 'pointer' : 'default' }}
                         >
-                          {boState === 'signed' ? '✅ LOA signed' : '📄 LOA sent'}
+                          {boState === 'signed' ? '✅ LOA signed' : boState === 'opened' ? '👀 LOA opened' : '📄 LOA sent'}
                         </div>
                         <LOASignerLine request={boLOARequest} prefix="BO" reserve={!boLOARequest && boState === 'sent'} />
                       </>
