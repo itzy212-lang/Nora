@@ -185,7 +185,38 @@ export async function createAOFolder(userId, projectFolderId, aoAddress) {
  * user_integrations.user_id, a real UUID — same dual-identifier
  * pattern already handled for folder creation above.
  */
+// A file whose base64 is bigger than this will not fit in one request (the host's body limit is about 4.5 MB),
+// so it is sent in pieces through api/storage-upload.js. Works for OneDrive and Google Drive alike.
+const ONE_REQUEST_BASE64_LIMIT = 4_000_000;
+
+async function uploadDocumentInPieces(userId, userEmail, folderId, fileName, contentBase64, mimeType) {
+  const raw = atob(contentBase64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  const post = async (body) => {
+    const r = await fetch('/api/storage-upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: userEmail, user_uuid: userId, ...body }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || `Upload failed (${r.status})`);
+    return d;
+  };
+  const start = await post({ action: 'begin', folder_id: folderId, name: fileName, size: bytes.length, mime: mimeType });
+  const piece = start.pieceBytes || 2621440;
+  let item = null;
+  for (let at = 0; at < bytes.length; at += piece) {
+    const part = bytes.subarray(at, Math.min(at + piece, bytes.length));
+    let bin = '';
+    for (let i = 0; i < part.length; i += 0x8000) bin += String.fromCharCode.apply(null, part.subarray(i, i + 0x8000));
+    const out = await post({ action: 'piece', session: start.session, offset: at, total: bytes.length, base64: btoa(bin) });
+    if (out.done) item = out.item;
+  }
+  if (!item) throw new Error('The upload did not finish');
+  return { ...item, provider: 'chunked' };
+}
+
 export async function uploadDocument(userId, userEmail, folderId, fileName, contentBase64, mimeType) {
+  if (typeof contentBase64 === 'string' && contentBase64.length > ONE_REQUEST_BASE64_LIMIT) {
+    return uploadDocumentInPieces(userId, userEmail, folderId, fileName, contentBase64, mimeType);
+  }
   try {
     const integrations = await getUserIntegrations(userId);
 
