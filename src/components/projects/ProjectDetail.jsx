@@ -4781,7 +4781,10 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
             .map(w => (w?.text || w || '').trim())
             .filter(Boolean)
             .filter((w, i, arr) => arr.findIndex(x => x.toLowerCase() === w.toLowerCase()) === i);
-          const mergeData = buildNoticeMergeData({ project, ao, sectionKey: key, includeCover, noticeDate, section2Subsections: aoS2Subs, section1Is2, allSections: aoSections, worksItems: sectionWorks });
+          const mergeData = buildNoticeMergeData({ project, ao, sectionKey: key, includeCover, noticeDate, section2Subsections: aoS2Subs, section1Is2, allSections: aoSections, worksItems: sectionWorks,
+            // This owner's own safeguarding and freeholder/leaseholder choices from the serving form. Without them the
+            // "NOT" wording and the leaseholder shared-surveyor note were always left at their defaults.
+            extraOptions: { safeguarding: safeguardingMap[ak] !== undefined ? !!safeguardingMap[ak] : !!safeguarding, tenure: tenureMap[ak] || '' } });
           // Every notice in this pack uses the same permanent AO response link.
           mergeData.NOTICE_RESPONSE_URL=prepared.url;
           mergeData.notice_response_url=prepared.url;
