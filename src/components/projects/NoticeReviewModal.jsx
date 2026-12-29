@@ -428,6 +428,8 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
   const [currentPageIdx, setCurrentPageIdx] = useState(0);
   const [selectedPageIds, setSelectedPageIds] = useState(() => new Set());
   const [showAttach, setShowAttach] = useState(false);
+  // Attachments (e.g. drawings) of the notice just confirmed, offered again on the next notice so identical packs need no re-uploading.
+  const [reusableAttachments, setReusableAttachments] = useState([]);
   const [showSave, setShowSave] = useState(false);
   // Added 2026-09-11, on request, after reviewing a mockup together:
   // the desktop side-by-side layout (thumbnail rail + preview pane)
@@ -589,6 +591,24 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
     }
   }, [mergePageList, pages]);
 
+  const handleReuseAttachments = useCallback(async () => {
+    if (!reusableAttachments.length) return;
+    setGenerating(true);
+    try {
+      const stamp = Date.now();
+      const copies = reusableAttachments.map((page, index) => ({ ...page, id: `attachment-${stamp}-${index}` }));
+      const next = [...pages, ...copies];
+      await mergePageList(next);
+      setPages(next);
+      setCurrentPageIdx(Math.min(next.length - 1, pages.length));
+      setSelectedPageIds(new Set());
+    } catch (err) {
+      alert(`Could not add the same attachments: ${err.message}`);
+    } finally {
+      setGenerating(false);
+    }
+  }, [mergePageList, pages, reusableAttachments]);
+
   const finalise104b = useCallback(async ({ pack, action }) => {
     const ao = pack.ao;
     // Fixed 2026-09-17, real, confirmed bug found while starting the
@@ -705,6 +725,7 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
       }
     }
 
+    setReusableAttachments(pages.filter(page => page.source === 'attachment'));
     const is104b = (currentEntry?.aoSections || []).includes('s10_4b');
     const fileName = safeFileName(noticeFileName(project?.bo_premise_address, currentEntry.ao?.premise, currentEntry.ao?.name, is104b ? '10_4b_Appointment' : 'Notice_Pack'));
     const pack = {
@@ -752,7 +773,7 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
     } finally {
       setSaving(false);
     }
-  }, [currentEntry, finalise104b, isLastAO, onClose, onComplete, pdfB64, project, saving]);
+  }, [currentEntry, finalise104b, isLastAO, onClose, onComplete, pages, pdfB64, project, saving]);
 
   if (!currentEntry) return null;
   const aoLabel = currentEntry.ao?.premise || currentEntry.ao?.address || currentEntry.ao?.name || 'Adjoining Owner';
@@ -778,7 +799,12 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
               <div style={{ padding: 10, borderBottom: '1px solid #2a2d3a' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <span style={{ fontSize: 12, fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{pages.length} pages</span>
-                  <button onClick={() => setShowAttach(true)} disabled={generating} style={{ ...btn('ghost', generating), padding: '5px 10px', fontSize: 12 }}>+ Add page</button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {reusableAttachments.length > 0 && !pages.some(page => page.source === 'attachment') && (
+                      <button onClick={handleReuseAttachments} disabled={generating} style={{ ...btn('ghost', generating), padding: '5px 10px', fontSize: 12 }}>Use same attachments as previous notice</button>
+                    )}
+                    <button onClick={() => setShowAttach(true)} disabled={generating} style={{ ...btn('ghost', generating), padding: '5px 10px', fontSize: 12 }}>+ Add page</button>
+                  </div>
                 </div>
               </div>
 
@@ -838,6 +864,9 @@ export default function NoticeReviewModal({ aoQueue = [], project, onComplete, o
               <button onClick={handleSelectAll} disabled={generating || !pages.length} style={{ background: 'transparent', border: 0, color: '#93c5fd', fontSize: 11, cursor: 'pointer' }}>{allSelected ? 'Clear all' : 'Select all'}</button>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
+              {reusableAttachments.length > 0 && !pages.some(page => page.source === 'attachment') && (
+                <button onClick={handleReuseAttachments} disabled={generating} style={{ ...btn('ghost', generating), padding: '6px 8px', flex: 1, fontSize: 11 }}>Same attachments as previous</button>
+              )}
               <button onClick={() => setShowAttach(true)} disabled={generating} style={{ ...btn('ghost', generating), padding: '6px 8px', flex: 1, fontSize: 11 }}>+ Attach PDF</button>
               <button onClick={handleDeleteSelected} disabled={generating || !selectedCount} style={{ ...btn('danger', generating || !selectedCount), padding: '6px 8px', flex: 1, fontSize: 11 }}>Delete {selectedCount || ''}</button>
             </div>

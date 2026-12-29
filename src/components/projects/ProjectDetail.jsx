@@ -5222,11 +5222,24 @@ export default function ProjectDetail({ project: initialProject, onBack, onOpenC
       if(pack.noticeId&&pack.responseToken){
         const {data:{session:finalSession}}=await sb.auth.getSession();
         if(!finalSession?.access_token)throw Error('Session expired before notice could be archived');
+        // The finished PDF can be bigger than a request body may be, so it goes to storage first and the server reads it from there.
+        let stagedPath=null;
+        try{
+          const up=await fetch('/api/notice-upload-url',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+finalSession.access_token},body:JSON.stringify({noticeId:pack.noticeId})});
+          const upJson=await up.json();
+          if(!up.ok||!upJson?.token)throw Error(upJson?.error||'No upload URL');
+          const raw=atob(pack.pdf_b64);const buf=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)buf[i]=raw.charCodeAt(i);
+          const {error:upErr}=await sb.storage.from('documents').uploadToSignedUrl(upJson.path,upJson.token,new Blob([buf],{type:'application/pdf'}),{contentType:'application/pdf'});
+          if(upErr)throw upErr;
+          stagedPath=upJson.path;
+        }catch(stageErr){
+          if(pack.pdf_b64.length>3000000)throw Error('The notice PDF is too large to send and could not be uploaded: '+(stageErr?.message||stageErr));
+        }
         const activation=await fetch('/api/notice-response-activate',{
           method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+finalSession.access_token},
-          body:JSON.stringify({noticeId:pack.noticeId,token:pack.responseToken,pdfB64:pack.pdf_b64})
+          body:JSON.stringify(stagedPath?{noticeId:pack.noticeId,token:pack.responseToken,stagedPath}:{noticeId:pack.noticeId,token:pack.responseToken,pdfB64:pack.pdf_b64})
         });
-        const activated=await activation.json();
+        const activated=await activation.json().catch(()=>({error:activation.status===413?'The notice PDF is too large to archive':'Could not archive original notice PDF'}));
         if(!activation.ok||!activated?.success)throw Error(activated?.error||'Could not archive original notice PDF');
       }
       logDiag('notice_archive_done');

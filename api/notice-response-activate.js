@@ -11,9 +11,10 @@ export default async function handler(req,res){
   const sb=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY);
   const {data:{user}}=await sb.auth.getUser(auth[1]);
   if(!user)return res.status(401).json({error:'Invalid session'});
-  const {noticeId,token,pdfB64}=req.body||{};
+  const {noticeId,token,pdfB64,stagedPath}=req.body||{};
+  const staged=typeof stagedPath==='string'&&stagedPath?stagedPath:null;
   if(typeof noticeId!=='string'||typeof token!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(token)||
-     typeof pdfB64!=='string'||pdfB64.length>4500000)
+     (staged?false:(typeof pdfB64!=='string'||pdfB64.length>4500000)))
    return res.status(400).json({error:'Invalid or oversized notice PDF'});
   const {data:link}=await sb.from('notice_response_links').select('id,notice_id,user_id,pdf_path,notices(project_id,ao_id)').eq('user_id',user.id).eq('token_hash',sha(token)).is('revoked_at',null).maybeSingle();
   const {data:notice}=await sb.from('notices').select('id,user_id,project_id,ao_id,status')
@@ -21,10 +22,22 @@ export default async function handler(req,res){
   if(!link||!notice||link.notices?.project_id!==notice.project_id||link.notices?.ao_id!==notice.ao_id)return res.status(403).json({error:'Notice access denied'});
   const {data:archived}=await sb.from('notice_response_archives').select('notice_id').eq('notice_id',noticeId).maybeSingle();
   if(archived)return res.status(409).json({error:'Original served notice is already archived'});
-  const bytes=Buffer.from(pdfB64,'base64');
+  let bytes;
+  if(staged){
+   // The PDF was uploaded straight to storage (too big for a request body). Only a file this notice's own upload URL made is accepted.
+   if(!staged.startsWith(notice.project_id+'/served-notices/staging/'+noticeId+'-')||staged.includes('..'))return res.status(400).json({error:'Invalid staged file'});
+   const {data:blob,error:dlError}=await sb.storage.from('documents').download(staged);
+   if(dlError||!blob)return res.status(400).json({error:'Uploaded notice PDF not found'});
+   bytes=Buffer.from(await blob.arrayBuffer());
+  }else bytes=Buffer.from(pdfB64,'base64');
   if(bytes.length<20||bytes.subarray(0,5).toString()!=='%PDF-')return res.status(400).json({error:'Invalid PDF'});
   const path=notice.project_id+'/served-notices/'+noticeId+'.pdf';
-  const {error:uploadError}=await sb.storage.from('documents').upload(path,bytes,{contentType:'application/pdf',upsert:false});
+  let uploadError=null;
+  if(staged){
+   // Move rather than copy-and-delete: the staged file simply becomes the archived one.
+   const {error:moveError}=await sb.storage.from('documents').move(staged,path);
+   if(moveError)({error:uploadError}=await sb.storage.from('documents').upload(path,bytes,{contentType:'application/pdf',upsert:false}));
+  }else({error:uploadError}=await sb.storage.from('documents').upload(path,bytes,{contentType:'application/pdf',upsert:false}));
   if(uploadError)throw uploadError;
   const {error:archiveError}=await sb.from('notice_response_archives').insert({notice_id:noticeId,link_id:link.id,pdf_bucket:'documents',pdf_path:path,pdf_sha256:sha(bytes),pdf_bytes:bytes.length});
   if(archiveError)throw archiveError;
