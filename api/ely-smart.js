@@ -18,7 +18,8 @@ import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors
 import { buildSenderFilter, buildOwnerFilter, buildNamePairsFilter } from './lib/sender-search.js';
 import { extractEmailSenderFromPrompt, emailRequestPrompt, candidateNamePairs } from './lib/email-request.js';
 import { resolveContacts } from './lib/user-contacts.js';
-import { editorialEligible, runEditorialDraft } from './lib/v2-editorial-drafting.js';
+import { conversationMessages, buildTurnPrompt, paragraphDelta } from './lib/v2-turn-context.js';
+import { POSITION_SURFACES, loadPosition, savePosition, splitPositionOps, applyPositionOps, renderPosition } from './lib/v2-working-position.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 import { reportStatus, withProgress } from './lib/progress.js';
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
@@ -1165,7 +1166,7 @@ async function runV2Pipeline({
   userId, surface, modeHint, prompt, representation, effectiveProjectId,
   projectBundle, scopedEmailContext, chatHistory, hasExplicitEmailSelection,
   confirmedDraftText, draftingExamples, domainKnowledgeText, contactsContext,
-  clauseLibraryMatches, inboxSearchContext,
+  clauseLibraryMatches, inboxSearchContext, sessionId = null,
 }) {
   const t0 = Date.now();
   const { universalBrain, defaultVoiceProfile, userBrainV2 } = await loadV2Sources({ userId });
@@ -1417,7 +1418,7 @@ async function runV2Pipeline({
     projectMemory: [...directProjectMemory, ...supplementalMemoryFromSearch],
     projectDocuments,
     projectChatHistory,
-    chatHistory: (chatHistory || []).slice(-40).map((m, i) => ({ id: `history_${i}`, content: `${m.role}: ${m.content}` })),
+    // 30 Dec 2026: the conversation is no longer flattened into the system prompt; it is sent as turns (v2-turn-context.js).
   };
   // When the user named a correspondent, all of that person's emails (up to 40)
   // are the evidence being asked for, so the thread category gets headroom for
@@ -1437,6 +1438,12 @@ async function runV2Pipeline({
   }
   const workingMemory = assembleWorkingMemory(rawSources, workingMemoryOptions);
 
+  // 30 Dec 2026: the working position of this conversation (see api/lib/v2-working-position.js). Conversational surfaces
+  // with a verified session only. Read here, updated from the model's own reply below: no extra model call.
+  const positionActive = POSITION_SURFACES.has(surface) && !!sessionId;
+  const positionState = positionActive ? await loadPosition(getSupabase(), sessionId, userId) : null;
+  const positionText = positionState ? renderPosition(positionState.position) : '';
+
   const { prompt: systemPrompt, sections, cachePrefixes } = assembleV2Prompt({
     universalBrain,
     effectiveVoice,
@@ -1449,6 +1456,7 @@ async function runV2Pipeline({
     contactsContext,
     clauseLibraryMatches,
     inboxSearchContext,
+    workingPositionContract: positionActive,
   });
 
   const mainModelConfig = modelFor('chat_main');
@@ -1458,21 +1466,21 @@ async function runV2Pipeline({
   let fallbackOccurred = false;
   let replyText = '';
 
-  const callModel = async (messages, options = {}) => {
+  const callModel = async (messages) => {
     const OPENAI_KEY = process.env.OPENAI_API_KEY;
     const post = async (msgs, withCache) => await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENAI_KEY}` },
       body: JSON.stringify({
         model: mainModelConfig.model,
-        ...tokenParams(mainModelConfig.model, { maxTokens: options.maxTokens || mainModelConfig.maxCompletionTokens, reasoningEffort: requestedReasoningEffort }),
+        ...tokenParams(mainModelConfig.model, { maxTokens: mainModelConfig.maxCompletionTokens, reasoningEffort: requestedReasoningEffort }),
         messages: msgs,
         ...(withCache ? { prompt_cache_options: PROMPT_CACHE_OPTIONS } : {}),
       }),
     });
     // 20 Dec 2026: mark the fixed opening of the prompt as a cache breakpoint (api/lib/prompt-cache.js). If OpenAI
     // rejects the option on this endpoint, retry once without it and stop trying until the server restarts.
-    const cachedMessages = promptCacheRejected ? messages : withCachePrefixes(messages, options.cachePrefixes ?? cachePrefixes);
+    const cachedMessages = promptCacheRejected ? messages : withCachePrefixes(messages, cachePrefixes);
     const tryCache = cachedMessages !== messages;
     let res = await post(cachedMessages, tryCache);
     if (!res.ok && tryCache) {
@@ -1491,44 +1499,48 @@ async function runV2Pipeline({
     }
     const data = await res.json();
     modelReturned = data.model || mainModelConfig.model;
-    const reasoning = data.usage?.completion_tokens_details?.reasoning_tokens;
-    if (typeof reasoning === 'number') observedReasoningTokens = (observedReasoningTokens ?? 0) + reasoning;
+    observedReasoningTokens = data.usage?.completion_tokens_details?.reasoning_tokens ?? null;
     return data.choices?.[0]?.message?.content || '';
   };
 
-  let editorial = null;
   try {
+    const hasCurrentDraft = !!(confirmedDraftText && String(confirmedDraftText).trim());
     const baseMessages = [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: prompt },
+      ...conversationMessages(chatHistory, { currentPrompt: prompt, currentDraftSupplied: hasCurrentDraft }),
+      { role: 'user', content: buildTurnPrompt({ prompt, positionText, hasCurrentDraft, modeHint, surface }) },
     ];
-    const editorialArgs = { callModel, systemPrompt, prompt, draft: confirmedDraftText, effectiveVoice, userBrainV2, examples: draftingExamples, modeHint };
-    if (editorialEligible({ surface, modeHint, prompt, draft: confirmedDraftText })) {
-      editorial = await runEditorialDraft(editorialArgs);
-      if (editorial.operation === 'delegate') editorial = null;
+    replyText = await callModel(baseMessages);
+    // 3 Dec 2026: a drafting request must always end with an actual draft. If the reply has no draft between the
+    // fixed markers (the model only commented, skipped the markers, or spent its whole budget thinking), ask once
+    // more, in the same conversation, for just the draft. Mechanical: it checks for the markers, never judges the
+    // draft. See "Guaranteed draft" in docs/nora-v2/NORA_V2_OPERATING_SYSTEM.md.
+    if (modeHint === 'draft' && !splitDraftFromCommentary(replyText).draft) {
+      console.warn('[nora-v2] draft requested but none returned; asking once more');
+      const repairMessages = [
+        ...baseMessages,
+        ...(replyText ? [{ role: 'assistant', content: replyText }] : []),
+        { role: 'user', content: DRAFT_REPAIR_INSTRUCTION },
+      ];
+      const repaired = await callModel(repairMessages);
+      // The first reply (commentary with no draft) is dropped: it would only repeat or contradict the draft.
+      replyText = splitDraftFromCommentary(repaired).draft ? repaired : (replyText || repaired);
     }
-    if (!editorial) {
-      replyText = await callModel(baseMessages);
-      // A model-generated draft on an advisory route must pass through the
-      // same editorial contract rather than bypassing it due to a routing hint.
-      if ((modeHint === 'discuss' || modeHint === 'draft') && editorialEligible({ surface, modeHint: 'draft', prompt, draft: confirmedDraftText })
-          && splitDraftFromCommentary(replyText).draft) {
-        editorial = await runEditorialDraft(editorialArgs);
-        if (editorial.operation === 'delegate') editorial = { operation: 'failed', reply: 'I couldn’t safely generate that draft. Please clarify the requested change.', draft: null, validation: { status: 'invalid', operation: 'failed' } };
-      }
-      if (!editorial && modeHint === 'draft' && !splitDraftFromCommentary(replyText).draft) {
-        const repairMessages = [...baseMessages, ...(replyText ? [{ role: 'assistant', content: replyText }] : []), { role: 'user', content: DRAFT_REPAIR_INSTRUCTION }];
-        const repaired = await callModel(repairMessages);
-        replyText = splitDraftFromCommentary(repaired).draft ? repaired : (replyText || repaired);
-      }
-    }
-    if (editorial) replyText = editorial.draft
-      ? [editorial.reply, '<<<DRAFT>>>\n' + editorial.draft + '\n<<<END_DRAFT>>>'].filter(Boolean).join('\n\n')
-      : editorial.reply;
   } catch (err) {
     console.warn('[nora-v2] model call failed, no fallback model used:', err.message);
     fallbackOccurred = false; // explicitly: this codebase never silently falls back to another model for V2
     throw err;
+  }
+
+  // The working position block is taken out of the reply whether or not it was asked for, and applied when the position is
+  // active. Bookkeeping only: nothing here reads the content.
+  {
+    const { reply: withoutPosition, ops, found } = splitPositionOps(replyText);
+    if (found) replyText = withoutPosition;
+    if (positionActive && positionState && ops) {
+      const updated = applyPositionOps(positionState.position, ops);
+      if (!(await savePosition(getSupabase(), sessionId, userId, positionState.metadata, updated))) console.warn('[nora-v2] working position not saved');
+    }
   }
 
   // Mechanical split only — a fixed-delimiter extraction, not a judgement
@@ -1537,19 +1549,17 @@ async function runV2Pipeline({
   // v2-prompt-assembly.js) is taken out of the reply by the same kind of
   // fixed-marker split. The user confirms it in the app before anything is created.
   // Project Chat only: an adjoining-owner proposal (NEW_AO_CONTRACT) is taken out the same way.
-  const aoSplit = !editorial && surface === 'project_chat' && modeHint !== 'draft'
+  const aoSplit = surface === 'project_chat' && modeHint !== 'draft'
     ? splitNewAoProposal(replyText)
     : { reply: replyText, proposal: null };
-  const projectSplit = !editorial && surface === 'main_chat' && modeHint !== 'draft'
+  const projectSplit = surface === 'main_chat' && modeHint !== 'draft'
     ? splitNewProjectProposal(replyText)
     : { reply: aoSplit.reply, proposal: null };
   // Main Chat and Project Chat: a contact proposal (NEW_CONTACT_CONTRACT) is taken out the same way, after the two above.
-  const contactSplit = !editorial && (surface === 'main_chat' || surface === 'project_chat') && modeHint !== 'draft'
+  const contactSplit = (surface === 'main_chat' || surface === 'project_chat') && modeHint !== 'draft'
     ? splitNewContactProposal(projectSplit.reply)
     : { reply: projectSplit.reply, proposal: null };
-  const { reply: splitReply, draft: splitDraft } = editorial
-    ? { reply: editorial.reply, draft: editorial.draft }
-    : splitDraftFromCommentary(contactSplit.reply);
+  const { reply: splitReply, draft: splitDraft } = splitDraftFromCommentary(contactSplit.reply);
 
   const diagnostics = buildDiagnosticsEnvelope({
     architectureVersion: 'v2',
@@ -1565,7 +1575,7 @@ async function runV2Pipeline({
     contextExcluded: workingMemory.excluded,
     goldStandardExampleId: goldStandardBlock?.exampleId || null,
     fallbackOccurred,
-    validationResult: editorial?.validation || null,
+    validationResult: (confirmedDraftText && splitDraft) ? { status: 'recorded', paragraphs: paragraphDelta(confirmedDraftText, splitDraft) } : null,
   });
 
   try {
@@ -1590,7 +1600,7 @@ async function runV2Pipeline({
   // Analysis-only log of drafting exchanges (inbox drafting, Draft with Nora, clause requests). Kept in its own
   // table, never read back into project memory, chat history or any prompt. Non-fatal; never blocks the reply.
   const isSilentThreadRead = /^\s*SILENT THREAD READ/i.test(prompt || '');
-  if (!isSilentThreadRead && (editorial?.draft || modeHint === 'draft' || surface === 'inbox_draft' || surface === 'clause_request')) {
+  if (!isSilentThreadRead && (modeHint === 'draft' || surface === 'inbox_draft' || surface === 'clause_request')) {
     try {
       const sbLog = getSupabase();
       if (sbLog) {
@@ -1629,11 +1639,8 @@ async function runV2Pipeline({
   // site and the response construction there, and this keeps both
   // completely untouched while still correcting what's actually
   // returned.
-  const correctedReply = editorial ? splitReply : applyContactCorrections(splitReply, contactsContext);
-  // Editorial output already uses the authenticated facts and exact names.
-  // A global contact replacement would modify protected paragraphs.
-  const correctedDraft = editorial ? splitDraft : applyContactCorrections(splitDraft, contactsContext);
-  diagnostics.draft_operation = editorial?.operation || null;
+  const correctedReply = applyContactCorrections(splitReply, contactsContext);
+  const correctedDraft = applyContactCorrections(splitDraft, contactsContext);
   // Carried on the diagnostics object (after it was logged above) so the call
   // site's destructuring, which several tests pin, stays exactly as it was.
   diagnostics.new_project_proposal = projectSplit.proposal;
@@ -3922,11 +3929,10 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
         .from('ai_drafting_examples')
         .select('*')
         .eq('active', true)
-        .in('category', ['short_factual_reply', 'complex_analytical'])
-        .order('id', { ascending: true })
-        .limit(12);
+        .eq('category', _targetCategory)
+        .limit(1);
 
-      draftingExamples = [...(_exData || [])].sort((a, b) => Number(b.category === _targetCategory) - Number(a.category === _targetCategory));
+      draftingExamples = _exData || [];
       console.log(`[ely-smart] drafting example: category=${_targetCategory} found=${draftingExamples.length} complex=${_hasComplex} simple=${_hasSimple}`);
     } catch (err) {
       console.warn('[ely-smart] drafting examples load failed:', err.message);
@@ -4027,6 +4033,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
           scopedEmailContext,
           hasExplicitEmailSelection: !!(suppliedEmailContext || body.threadId || body.emailId || body.emailContext?.threadId || body.emailContext?.id),
           chatHistory: body.chatHistory || [],
+          sessionId: typeof body.sessionId === 'string' ? body.sessionId : null,
           confirmedDraftText: confirmedDraftFromBody(body),
           draftingExamples,
           domainKnowledgeText: [brain?.knowledge_layer?.system_prompt || '', statutoryReferenceText || ''].filter(Boolean).join('\n\n') || null,
@@ -4037,7 +4044,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
         console.log('[nora-v2] response served', {
           surface: body.surface, mode: modeHint, model: diagnostics.model_returned, hasDraft: !!draft,
         });
-        return res.status(200).json({ reply: replyText, draft, draftType: draft ? 'email' : null, mode: modeHint, architecture_version: 'v2', pending_project: diagnostics?.new_project_proposal || null, pending_ao: diagnostics?.new_ao_proposal || null, pending_contact: diagnostics?.new_contact_proposal || null, draftOperation: diagnostics?.draft_operation || null });
+        return res.status(200).json({ reply: replyText, draft, draftType: draft ? 'email' : null, mode: modeHint, architecture_version: 'v2', pending_project: diagnostics?.new_project_proposal || null, pending_ao: diagnostics?.new_ao_proposal || null, pending_contact: diagnostics?.new_contact_proposal || null });
       } catch (v2Err) {
         console.error('[nora-v2] pipeline failed:', v2Err.message);
         return res.status(500).json({ error: 'Nora V2 request failed', detail: v2Err.message });

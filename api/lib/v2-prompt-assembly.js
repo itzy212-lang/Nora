@@ -1,6 +1,7 @@
 // api/lib/v2-prompt-assembly.js
 //
 // Final ordered assembly into the single prompt sent to Terra.
+import { POSITION_CONTRACT } from './v2-working-position.js';
 
 // Fixed 2026-09-03, real, directly-evidenced problem reported live:
 // the Draft with Nora surface contract's own rules were actively
@@ -277,7 +278,7 @@ function withoutCommentaryRules(brain) {
   return COMMENTARY_RULES.reduce((text, re) => text.replace(re, ''), String(brain || ''));
 }
 
-function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, domainKnowledge, workingMemory, surface, modeHint, representationLock, contactsContext, clauseLibraryMatches, inboxSearchContext, now = new Date() }) {
+function assembleV2Prompt({ workingPositionContract = false, universalBrain, effectiveVoice, goldStandardBlock, domainKnowledge, workingMemory, surface, modeHint, representationLock, contactsContext, clauseLibraryMatches, inboxSearchContext, now = new Date() }) {
   const sections = [];
   sections.push({ name: 'universal_brain', content: withoutCommentaryRules(universalBrain) });
   // 20 Dec 2026: the user's voice now comes BEFORE the representation lock. The voice is the same on every request for a
@@ -303,10 +304,13 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   const standingMemory = standingItems.filter((item) => item.category === 'projectMemory');
   if (standingFacts.length) sections.push({ name: 'project_standing_context', content: standingFacts.map(formatMemoryItem).join('\n\n---\n\n') });
   const todayStr = new Date(now).toISOString().slice(0, 10);
-  const memoryLine = (item) => `[${String(item.date || 'undated').slice(0, 10)}] ${String(item.content || '').replace(/\s*\n\s*/g, ' ').trim()}`;
+  // 30 Dec 2026: every line says where the fact came from, so a fact taken from the user's own sent email (their position
+  // on that date) is not confused with something another party asserted or with a note the user wrote.
+  const SOURCE_TAGS = { email_sent: 'sent by you', email_received: 'received', user_note: 'your note' };
+  const memoryLine = (item) => `[${String(item.date || 'undated').slice(0, 10)}${SOURCE_TAGS[item.author] ? ' · ' + SOURCE_TAGS[item.author] : ''}] ${String(item.content || '').replace(/\s*\n\s*/g, ' ').trim()}`;
   const settledMemory = standingMemory.filter((item) => !item.date || String(item.date).slice(0, 10) < todayStr);
   const todayMemory = standingMemory.filter((item) => item.date && String(item.date).slice(0, 10) >= todayStr);
-  if (settledMemory.length) sections.push({ name: 'project_memory_settled', content: `PROJECT MEMORY: facts stored from this project's emails and notes, newest first. Each line begins with its date.\n${settledMemory.map(memoryLine).join('\n')}` });
+  if (settledMemory.length) sections.push({ name: 'project_memory_settled', content: `PROJECT MEMORY: facts stored from this project's emails and notes, newest first. Each line begins with its date and where it came from: "sent by you" is an email you sent (your position on that date, replaced by anything you have said since), "received" is an email from another party (what they assert, not established fact), "your note" is a note you wrote.\n${settledMemory.map(memoryLine).join('\n')}` });
   if (todayMemory.length) sections.push({ name: 'project_memory_today', content: `PROJECT MEMORY ADDED TODAY:\n${todayMemory.map(memoryLine).join('\n')}` });
   if (goldStandardBlock?.text) sections.push({ name: 'gold_standard_examples', content: goldStandardBlock.text });
   if (domainKnowledge) sections.push({ name: 'domain_knowledge', content: domainKnowledge });
@@ -365,6 +369,7 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   // not the parallel V1 codepath those fixes lived in, is what
   // actually runs for main_chat. Wired directly in now.
   if (inboxSearchContext) sections.push({ name: 'inbox_calendar_search', content: inboxSearchContext });
+  if (workingPositionContract) sections.push({ name: 'working_position_contract', content: POSITION_CONTRACT });
   sections.push({ name: 'surface_contract', content: buildSurfaceContract(surface, modeHint) });
   sections.push({ name: 'final_validation', content: FINAL_VALIDATION_INSTRUCTION });
   const SECTION_SEPARATOR = '\n\n---\n\n';

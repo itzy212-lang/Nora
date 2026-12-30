@@ -93,6 +93,11 @@ export function emailEvidenceHeader(e) {
   if (from) parts.push(`From: ${from}`);
   if (e.to) parts.push(`To: ${e.to}`);
   if (e.subject) parts.push(`Subject: ${e.subject}`);
-  if (dir) parts.push(`Direction: ${dir}`);
+  // 30 Dec 2026: say plainly what kind of source this is. An email the user sent shows what their position was on that
+  // date; an email they received shows what someone else asserted. Neither outranks what the user says in the conversation.
+  const d = String(dir).toLowerCase();
+  if (/^(outgoing|sent|sent items)$/.test(d)) parts.push('Source: sent by the user (their position on that date; anything they have said since replaces it)');
+  else if (/^(incoming|inbox|received)$/.test(d)) parts.push('Source: received from another party (what they assert, not established fact)');
+  else if (dir) parts.push(`Direction: ${dir}`);
   return parts.length ? `[${parts.join(' | ')}]\n` : '';
 }

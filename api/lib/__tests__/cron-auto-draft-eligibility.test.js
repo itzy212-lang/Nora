@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isWithinTimedEntry,
   realFinishTime,
@@ -328,6 +328,12 @@ describe('findSameAppointmentMatch', () => {
 });
 
 describe('computeSendEligibility - SOC same-property phrasing', () => {
+  // 30 Dec 2026: these tests build an appointment time from the clock as minutes since midnight, so at 23:40 an
+  // appointment 20 minutes ahead is 00:00, which the code correctly reads as earlier today. The failure only appears
+  // in the last 20 to 60 minutes of the day. The clock is fixed at midday so the result no longer depends on when the
+  // suite runs. No production code was involved.
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 11, 30, 12, 0, 0)); });
+  afterEach(() => { vi.useRealTimers(); });
   // End-to-end coverage of the phase-aware wording through
   // computeSendEligibility itself: "on his way" before the
   // appointment, "on site" during it, and - per explicit instruction -
