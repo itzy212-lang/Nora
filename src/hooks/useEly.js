@@ -713,7 +713,7 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
       // Project Chat keeps its note and its draft in one saved message (see combineReplyAndDraft), so a reloaded chat
       // still shows the draft and the model sees its own working draft in the history.
       const assistantText =
-        (surface === 'project_chat' && result.draft)
+        (['project_chat', 'inbox_draft'].includes(surface) && result.draft)
           ? combineReplyAndDraft(result.reply || result.replyText, result.draft)
           : (result.reply ||
         result.replyText ||
@@ -761,7 +761,7 @@ export function useEly({ surface = 'main_chat', projectId = null } = {}) {
       setChatHistory(prev => [
         ...prev,
         userMsg,
-        { role: 'assistant', content: (surface === 'project_chat' && result.draft) ? assistantText : (result.reply || result.replyText || assistantText || '') },
+        { role: 'assistant', content: (['project_chat', 'inbox_draft'].includes(surface) && result.draft) ? assistantText : (result.reply || result.replyText || assistantText || '') },
       ].slice(-30));
 
       if (effectiveProjectId) {

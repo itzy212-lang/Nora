@@ -25,6 +25,7 @@ import { edgeErrorMessage } from '../../utils/edgeError';
 import NoraTyping from '../shared/NoraTyping';
 import { useComposerSpell } from './useComposerSpell';
 import { readProgressReply } from '../../api/progressStream';
+import { inboxEditorialParts } from '../../utils/editorialDraftState.js';
 
 // Added 2026-09-17, same defense-in-depth reasoning as the email
 // query timeout above (and the IndexedDB connection fix before that):
@@ -327,22 +328,19 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
         .map(m => ({
           role: m.role === 'ely' ? 'assistant' : 'user',
           content: m.draft
-            ? `${m.explanation || ''}\n\n---\n${m.draft}\n---`
+            ? [m.explanation && m.explanation !== m.draft ? m.explanation : '', `<<<DRAFT>>>\n${m.draft}\n<<<END_DRAFT>>>`].filter(Boolean).join('\n\n')
             : (m.content || m.explanation || ''),
         }));
 
       // Only inject workingDraft if it is a genuine draft body, not a summary/brief
-      const safeWorkingDraft = workingDraft && !isBriefContent(workingDraft) ? workingDraft : null;
-      const promptWithDraft = safeWorkingDraft && !isAuto
-        ? `Current working draft:\n---\n${safeWorkingDraft}\n---\n\nInstruction: ${text}`
-        : text;
+      const safeWorkingDraft = !isAuto && typeof workingDraft === 'string' && workingDraft.trim() ? workingDraft : null;
 
       const { data: { session: _inboxSession } } = await (sb?.auth.getSession() || Promise.resolve({ data: { session: null } }));
       const contactsForRequest = await getContactsForRequest();
       logDiag('generate_start', {
         fullThreadLen: fullThread.length,
         historyLen: JSON.stringify(history).length,
-        promptLen: promptWithDraft.length,
+        promptLen: text.length,
       });
       const res = await fetch('/api/ely-smart', {
         method: 'POST',
@@ -351,7 +349,8 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
           ...(_inboxSession?.access_token ? { 'Authorization': `Bearer ${_inboxSession.access_token}` } : {}),
         },
         body: JSON.stringify({
-          prompt: promptWithDraft,
+          prompt: text,
+          context: { previousDraft: safeWorkingDraft },
           surface: 'inbox_draft',
           mode: 'draft_with_ely',
           workflowStage: 'draft_with_ely',
@@ -413,7 +412,10 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
       // cleanly on the backend (fallback_occurred: false, mode: draft,
       // architecture_version: v2) — this was never a generation failure.
       let reply, draft, explanation;
-      if (data.draft) {
+      const editorialParts = inboxEditorialParts(data);
+      if (editorialParts) {
+        ({ reply, draft, explanation } = editorialParts);
+      } else if (data.draft) {
         draft = data.draft;
         reply = data.reply || '';
         explanation = reply || draft;
@@ -466,7 +468,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
       }
 
       const msgId = Date.now() + 1;
-      const newMsg = { id: msgId, role: 'ely', explanation: explanation?.trim(), draft, missingPoints };
+      const newMsg = { id: msgId, role: 'ely', explanation: explanation?.trim(), draft, missingPoints, draftOperation: data.draftOperation || null };
 
       if (isAuto) {
         setMessages([newMsg]);
@@ -475,7 +477,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
       }
 
       // Only store as workingDraft if it is an actual email draft body, not a brief/summary
-      if (draft && !isBriefContent(draft)) {
+      if (draft && (editorialParts || !isBriefContent(draft))) {
         setWorkingDraft(draft);
         workingDraftRef.current = draft;
         logDiag('draft_ready', { draftLen: (typeof draft === 'string' ? draft : (draft?.body || '')).length });
@@ -528,15 +530,13 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
             style={{ width: 32, height: 32, borderRadius: '50%', border: '1px solid var(--border)', background: 'var(--bg)', cursor: 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             🔍
           </button>
-          {messages.some(m => m.role === 'ely') && (
+          {(workingDraft || messages.some(m => m.role === 'ely' && m.draft)) && (
             <button
               onClick={() => {
                 // Use ref first (most reliable), then state, then latest message draft
                 const body = workingDraftRef.current
                   || workingDraft
                   || [...messages].reverse().find(m => m.role === 'ely' && m.draft)?.draft
-                  || extractDraft([...messages].reverse().find(m => m.role === 'ely')?.explanation || '')
-                  || [...messages].reverse().find(m => m.role === 'ely')?.explanation
                   || '';
                 // Strip Subject line from body before transferring to composer
                 const cleanedBody = body.replace(/^Subject\s*:[^\n]+\n*/im, '').trim();

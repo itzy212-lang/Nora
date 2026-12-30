@@ -266,10 +266,11 @@ export function computeAssistantMessagesFromResult(result, wantsDraft, projectId
     }
     newMessages.push({
       id: uid(), role: 'ely', content: draft || result.draft, draft: draft || result.draft,
+      ...(result.draftOperation ? { workingDraft: result.draft, draftOperation: result.draftOperation } : {}),
       draftType: result.draftType || 'email', messageType: 'draft',
       suggestedActions: [], projectId, createdAt: new Date().toISOString(),
     });
-    updatedLastDraft = draft || result.draft;
+    updatedLastDraft = result.draftOperation ? result.draft : (draft || result.draft);
   } else if (result.documentText || result.replyText) {
     const raw = result.documentText || result.replyText || '';
     const { brief, draft: rawDraft, after } = splitAssistantResponse(raw);

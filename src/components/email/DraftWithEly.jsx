@@ -4,6 +4,7 @@ import { useEly } from '../../hooks/useEly';
 import { useApp } from '../../state/appStore';
 import ChatMessage, { normaliseDraftText, splitSubjectFromDraft } from '../chat/ChatMessage';
 import { toHtml, cleanSignOff, stripHtml } from '../../utils/draftUtils';
+import { latestConfirmedDraft } from '../../utils/editorialDraftState.js';
 
 // Split Ely response into brief + draft + after
 function isBriefOrSummary(text = '') {
@@ -233,6 +234,7 @@ export default function DraftWithEly({ email, threadId, projectId, onUseDraft, o
         emailId: email?.id || email?.external_id,
         threadId: threadId || email?.thread_id,
         projectId,
+        context: { previousDraft: latestConfirmedDraft(messages) || null },
         // Only pass emailContext if there is an actual existing email being replied to.
         // On a blank compose, email is null/empty — passing an empty object here
         // causes ely-smart to treat it as a supplied email and fetch all project emails.
@@ -280,7 +282,7 @@ export default function DraftWithEly({ email, threadId, projectId, onUseDraft, o
 
       const newMsgs = parts.map((part) => {
         if (part.kind === 'draft') {
-          const cleanDraft = cleanSignOff(part.text.trim());
+          const cleanDraft = result.draftOperation ? part.text : cleanSignOff(part.text.trim());
           return {
             id: uid(), role: 'ely',
             content: cleanDraft,
@@ -300,7 +302,7 @@ export default function DraftWithEly({ email, threadId, projectId, onUseDraft, o
     } finally {
       setLoading(false);
     }
-  }, [input, loading, send, sessionId, email, threadId, projectId, pendingCaseReview]);
+  }, [input, loading, send, sessionId, email, threadId, projectId, pendingCaseReview, messages]);
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
