@@ -37,6 +37,9 @@
   };
   const PRESETS = [
     ['A: Terra and Claude on dev set', 'split=dev&variants=prod,contract&models=terra,claude&batch=dev2'],
+    ['H1: real conversations, production behaviour (Sol)', 'kind=handoff&split=dev&variants=prod&models=sol&batch=h1'],
+    ['H2: same conversations, single-call with working position (Sol)', 'kind=handoff&split=dev&variants=fix1&models=sol&batch=h2'],
+    ['H3: judge H1 vs H2 against what you approved (blind)', 'kind=handoff&split=dev&judge=h1,h2&label=judge-h12'],
     ['B: judge dev set (blind)', 'split=dev&variants=none&judge=dev1,dev2&label=judge-dev'],
   ];
   const extra = new URLSearchParams(location.search).get('presets');
