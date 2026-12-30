@@ -53,6 +53,8 @@
     ['F2: FINAL judge conversations (blind)', 'kind=handoff&split=final&multi=1&judge=f1&label=judge-f1'],
     ['F3: FINAL single emails, today vs candidate', 'split=final&variants=prod,rc&models=sol&batch=f3'],
     ['F4: FINAL judge single emails (blind)', 'split=final&variants=none&judge=f3&label=judge-f3'],
+    ['X1: diagnostics 1 to 3 (stripped prompt, working position, production continuation, understanding probes)', 'kind=diag&conds=S,SP,P,probeP,probeS&batch=dx1'],
+    ['X2: diagnostic 4 (production prompt with contradictions removed)', 'kind=diag&conds=B&batch=dx2'],
     ['B: judge dev set (blind)', 'split=dev&variants=none&judge=dev1,dev2&label=judge-dev'],
   ];
   const extra = new URLSearchParams(location.search).get('presets');

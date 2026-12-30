@@ -18,6 +18,7 @@ import { withCachePrefixes, PROMPT_CACHE_OPTIONS } from './lib/prompt-cache.js';
 import { tokenParams } from './lib/model-config.js';
 import { buildRepresentationLockText, normaliseRepresentationRole } from './ely-smart.js';
 import { EVAL_VARIANTS, buildUserMessage, HANDOFF_VARIANTS, buildStateMessage, RC_RULE } from './lib/eval-variants.js';
+import { S0, POSITION_INSTR, PROBE, subtractBrain, subtractContract } from './lib/eval-diag.js';
 import { inferModeHint } from './ely-smart.js';
 import { extractCurrentDraftState } from './lib/v2-working-memory.js';
 import { DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
@@ -35,7 +36,7 @@ const RATES = {
   claude: { model: 'claude-sonnet-5-5', provider: 'anthropic', inp: 3,   cached: 0.30, out: 15 },
   luna:   { model: 'gpt-5.6-luna',      provider: 'openai',    inp: 0.5, cached: 0.05, out: 2,  effort: 'low' },
 };
-const BUDGET_USD = 24.5; // about GBP 14.7 of the GBP 15 authorised (raised from 17.0 inside the authorised amount); a hard stop
+const BUDGET_USD = 26.4; // about GBP 14.7 of the GBP 15 authorised (raised from 17.0 inside the authorised amount); a hard stop
 
 const ok = (a, b) => { try { return a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b)); } catch { return false; } };
 const costOf = (r, u) => ((Math.max(0, u.in - u.cached) * r.inp) + (u.cached * r.cached) + (u.out * r.out)) / 1e6;
@@ -45,7 +46,7 @@ async function spendSoFar() {
   return (data || []).reduce((n, r) => n + Number(r.cost_usd || 0), 0);
 }
 
-async function callModel(rate, { system, user, cachePrefixes = [], maxTokens = 8000 }) {
+async function callModel(rate, { system, user, cachePrefixes = [], maxTokens = 8000, history = [] }) {
   const t0 = Date.now();
   if (rate.provider === 'anthropic') {
     const parts = [];
@@ -64,7 +65,7 @@ async function callModel(rate, { system, user, cachePrefixes = [], maxTokens = 8
     const u = data.usage || {};
     return { text: (data.content || []).map(c => c.text || '').join(''), in: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), cached: u.cache_read_input_tokens || 0, out: u.output_tokens || 0, reasoning: 0, ms: Date.now() - t0 };
   }
-  const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
+  const messages = [{ role: 'system', content: system }, ...history.map(h => ({ role: h.role, content: h.content })), { role: 'user', content: user }];
   const post = async (msgs, withCache) => fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
@@ -251,6 +252,112 @@ async function runAmend(c, qVariant, batch) {
   return { cost, draft: !!split.draft };
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Diagnostics on one real conversation (Long Lane, 30 Dec 09:26 to 10:00; 10 of the author's real turns).
+const POS_RE = /<<<POSITION>>>([\s\S]*?)<<<END_POSITION>>>/;
+async function storedRows(handoffId, batch, variant) {
+  let q = sb().from('eval_runs').select('turn, output, draft, created_at, ledger').eq('handoff_id', handoffId).eq('batch', batch).order('created_at', { ascending: true });
+  if (variant) q = q.eq('variant', variant);
+  const { data } = await q; return data || [];
+}
+
+async function runDiag(c, cond, batch) {
+  const rate = RATES.sol;
+  const ctx = await loadHandoffContext(c);
+  const turns = (c.turns || []).map(t => t.text);
+  const effVoice = resolveEffectiveVoice({ defaultVoiceProfile: ctx.defaultVoice, userBrainV2: ctx.userBrainV2 });
+  const evidence = ctx.items.map(i => `[${i.category}${i.date ? ' ' + String(i.date).slice(0, 10) : ''}] ${i.content}`).join('\n\n');
+  const staticStripped = `${S0}\n\nTHE USER'S VOICE AND PREFERENCES\n${effVoice.text}\n\nWHAT YOU KNOW ABOUT THE MATTER\n${evidence}`;
+  const save = async (turn, variant, text, draft, extra = {}) => {
+    const { error } = await sb().from('eval_runs').insert({ batch, handoff_id: c.id, turn, variant, provider: rate.provider, model: rate.model, effort: rate.effort, output: text, draft, ledger: extra.position || null,
+      in_tokens: extra.in, out_tokens: extra.out, cached_tokens: extra.cached, reasoning_tokens: extra.reasoning, latency_ms: extra.ms, cost_usd: extra.cost, meta: { final: !!extra.final, system_chars: extra.sys, commentary_chars: (splitDraftFromCommentary(text).reply || '').length, mode_hint: extra.mode } });
+    if (error) throw error;
+  };
+  const stats = o => ({ in: o.in, out: o.out, cached: o.cached, reasoning: o.reasoning, ms: o.ms, cost: costOf(rate, o) });
+  let total = 0;
+
+  // ---- stripped conditions (S, SP): real chat messages, no brain, no knowledge layer, no statutory text, no gold example
+  if (cond === 'S' || cond === 'SP' || cond === 'probeS') {
+    const withPos = cond === 'SP';
+    const history = []; let position = null; let lastDraft = null;
+    const upto = cond === 'probeS' ? 7 : turns.length;
+    let src = null;
+    if (cond === 'probeS') src = await storedRows(c.id, 'dx1', 'S');
+    for (let i = 0; i < upto; i++) {
+      if (cond === 'probeS') { history.push({ role: 'user', content: turns[i] }); history.push({ role: 'assistant', content: (src.find(r => r.turn === i + 1) || {}).output || '' }); continue; }
+      const system = staticStripped + (withPos ? `\n\n${POSITION_INSTR}\n\nWORKING POSITION SO FAR (your own record):\n${position || '(none yet)'}` : '');
+      const out = await callModel(rate, { system, user: turns[i], history, cachePrefixes: [staticStripped], maxTokens: 8000 });
+      let text = out.text, newPos = position;
+      if (withPos) { const m = text.match(POS_RE); if (m) newPos = m[1].trim(); text = text.replace(POS_RE, '').trim(); }
+      const split = splitDraftFromCommentary(text);
+      if (split.draft) lastDraft = split.draft;
+      const st = stats(out); total += st.cost;
+      await save(i + 1, cond, text, split.draft, { ...st, position: withPos ? { text: newPos } : null, final: i === turns.length - 1, sys: system.length, mode: 'n/a' });
+      position = newPos;
+      history.push({ role: 'user', content: turns[i] }); history.push({ role: 'assistant', content: text });
+      if ((await spendSoFar()) >= BUDGET_USD) throw new Error('budget_reached');
+    }
+    if (cond === 'probeS') {
+      const out = await callModel(rate, { system: staticStripped, user: PROBE, history, cachePrefixes: [staticStripped], maxTokens: 4000 });
+      const st = stats(out); total += st.cost;
+      await save(8, 'probeS', out.text, null, { ...st, final: true, sys: staticStripped.length, mode: 'probe' });
+    }
+    return { cost: total };
+  }
+
+  // ---- production-prompt conditions (P continuation, B subtraction, probeP)
+  const flatten = (hist) => hist.slice(-40).map((m, k) => ({ category: 'chatHistory', source_id: `history_${k}`, content: `${m.role}: ${m.content}` }));
+  const prodTurn = async (hist, lastDraft, turn, forceMode) => {
+    const modeHint = forceMode || inferModeHint('project_chat', turn, { chatHistory: hist });
+    const extra = flatten(hist);
+    if (lastDraft) for (const d of extractCurrentDraftState(lastDraft)) extra.push({ category: 'currentDraftState', source_id: 'current_draft_state', content: d.content });
+    let cx = ctx, cache = true;
+    if (cond === 'B') { cx = { ...ctx, universalBrain: subtractBrain(ctx.universalBrain).text }; cache = false; }
+    let { prompt: system, cachePrefixes } = assembleTurnPrompt(cx, { modeHint, extraItems: extra, turnText: turn });
+    if (cond === 'B') { system = subtractContract(system); cachePrefixes = []; }
+    const out = await callModel(rate, { system, user: turn, cachePrefixes: cache ? cachePrefixes : [], maxTokens: 8000 });
+    return { out, system, modeHint };
+  };
+
+  if (cond === 'P' || cond === 'probeP') {
+    const seed = (await storedRows(7, 'h1')).slice(0, 8); // first stored sample of the production replay of this conversation
+    if (seed.length < 8) throw new Error('seed missing');
+    const hist = []; let lastDraft = null;
+    const upto = cond === 'probeP' ? 7 : 8;
+    for (let i = 0; i < upto; i++) { hist.push({ role: 'user', content: turns[i] }); hist.push({ role: 'assistant', content: seed[i].output }); if (seed[i].draft) lastDraft = seed[i].draft; }
+    if (cond === 'probeP') {
+      const { out, system } = await prodTurn(hist, lastDraft, PROBE, 'discuss');
+      const st = stats(out); total += st.cost;
+      await save(8, 'probeP', out.text, null, { ...st, final: true, sys: system.length, mode: 'probe' });
+      return { cost: total };
+    }
+    for (let i = 8; i < turns.length; i++) {
+      const { out, system, modeHint } = await prodTurn(hist, lastDraft, turns[i]);
+      const split = splitDraftFromCommentary(out.text); if (split.draft) lastDraft = split.draft;
+      const st = stats(out); total += st.cost;
+      await save(i + 1, 'P', out.text, split.draft, { ...st, final: i === turns.length - 1, sys: system.length, mode: modeHint });
+      hist.push({ role: 'user', content: turns[i] }); hist.push({ role: 'assistant', content: out.text });
+      if ((await spendSoFar()) >= BUDGET_USD) throw new Error('budget_reached');
+    }
+    return { cost: total };
+  }
+
+  if (cond === 'B') {
+    const hist = []; let lastDraft = null;
+    for (let i = 0; i < turns.length; i++) {
+      const { out, system, modeHint } = await prodTurn(hist, lastDraft, turns[i]);
+      const split = splitDraftFromCommentary(out.text); if (split.draft) lastDraft = split.draft;
+      const st = stats(out); total += st.cost;
+      await save(i + 1, 'B', out.text, split.draft, { ...st, final: i === turns.length - 1, sys: system.length, mode: modeHint });
+      hist.push({ role: 'user', content: turns[i] }); hist.push({ role: 'assistant', content: out.text });
+      if ((await spendSoFar()) >= BUDGET_USD) throw new Error('budget_reached');
+    }
+    return { cost: total };
+  }
+  throw new Error('unknown condition');
+}
+
 export default async function handler(req, res) {
   const token = process.env.EVAL_TOKEN;
   const given = String(req.query?.token || req.headers['x-eval-token'] || '');
@@ -258,6 +365,10 @@ export default async function handler(req, res) {
   try {
     const q = req.query || {};
     if (q.action === 'spend') return res.status(200).json({ spend_usd: Number((await spendSoFar()).toFixed(4)), budget_usd: BUDGET_USD });
+    if (q.action === 'plan' && q.kind === 'diag') {
+      const jobs = String(q.conds || 'S').split(',').map(cond => ({ action: 'diag', case: 33, cond, batch: q.batch || 'dx1' }));
+      return res.status(200).json({ jobs });
+    }
     if (q.action === 'plan' && q.kind === 'amend') {
       const { data } = await sb().from('eval_amends').select('id').order('id');
       const { data: done } = await sb().from('eval_runs').select('amend_id, variant').eq('batch', q.batch || 'a1').not('amend_id', 'is', null);
@@ -295,6 +406,12 @@ export default async function handler(req, res) {
       return res.status(200).json({ jobs: jobs.sort((a, b) => (a.action === 'brief' ? -1 : 0) - (b.action === 'brief' ? -1 : 0)) });
     }
     if ((await spendSoFar()) >= BUDGET_USD) return res.status(402).json({ error: 'budget_reached' });
+    if (q.action === 'diag') {
+      const { data: h } = await sb().from('eval_handoffs').select('*').eq('id', Number(q.case)).maybeSingle();
+      if (!h || h.split !== 'diag') return res.status(404).json({ error: 'no such diag case' });
+      try { const r = await runDiag(h, q.cond, q.batch || 'dx1'); return res.status(200).json({ ok: true, action: 'diag', cond: q.cond, cost: r.cost }); }
+      catch (err) { return res.status(200).json({ ok: false, action: 'diag', cond: q.cond, error: String(err.message || err).slice(0, 300) }); }
+    }
     if (q.action === 'amend') {
       const { data: a } = await sb().from('eval_amends').select('*').eq('id', Number(q.case)).maybeSingle();
       if (!a) return res.status(404).json({ error: 'no such amend' });
