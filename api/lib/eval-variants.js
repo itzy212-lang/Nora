@@ -17,11 +17,12 @@ The sender is the signed-in user. Greet and sign off as the voice profile says.`
 export const EVAL_VARIANTS = {
   prod: { contract: false },
   contract: { contract: true },
+  rc: { contract: false, rc: true },
 };
 
 export function buildUserMessage(variant, notes) {
   const base = String(notes || '').trim();
-  return { text: variant.contract ? `${base}\n\n${CONTRACT}` : base };
+  return { text: variant.rc ? `${base}\n\n${RC_RULE}` : variant.contract ? `${base}\n\n${CONTRACT}` : base };
 }
 
 
@@ -29,7 +30,7 @@ export function buildUserMessage(variant, notes) {
 // prod  : exactly what production does: earlier turns flattened into the system prompt, current draft as one memory item.
 // fix1  : same single call, but the conversation is carried as a short record, a working-position ledger that the model
 //         updates in the SAME call, and the current draft placed beside the author's latest words.
-export const HANDOFF_VARIANTS = { prod: { state: false }, fix1: { state: true } };
+export const HANDOFF_VARIANTS = { prod: { state: false }, fix1: { state: true }, rc: { state: false } };
 
 export const TURN_CONTRACT = `THIS TURN
 You are working with the author on one piece of correspondence over a conversation. First decide what the author's latest words are:
@@ -50,3 +51,7 @@ export function buildStateMessage({ record, ledger, draft, turn }) {
   parts.push(TURN_CONTRACT);
   return parts.join('\n\n---\n\n');
 }
+
+
+// ---- Release candidate 1 (frozen once dev checks pass): one rule appended to the author's message on every turn ----
+export const RC_RULE = "(How to handle this message. If I am discussing, asking a question or thinking aloud, answer as an adviser and do not write a draft. If I ask for a draft, write the email I would send from what I have told you: lead with my main point, make each point once, keep supporting points in proportion to it, add no argument, caveat, assurance, commitment or explanation I did not give you, and do not explain my reasoning to the recipient; let the length follow the purpose of the email. If I ask you to change the current draft, change only what I asked for and keep every other paragraph word for word; if I ask for the whole draft to be redone, shortened or tightened, every argument and point already in the current draft stays unless I tell you to drop it. Return a draft between <<<DRAFT>>> and <<<END_DRAFT>>> and nothing else unless something needs my attention, in which case add one short sentence after the draft.)";

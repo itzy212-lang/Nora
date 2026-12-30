@@ -45,6 +45,14 @@
     ['M2: judge Sol vs Terra vs my fix (blind, OpenAI marker)', 'kind=handoff&split=dev&judge=h1,h2,h4&label=judge-models2'],
     ['R1: real amendment requests, today vs with a keep-it-as-it-is rule (Sol)', 'kind=amend&variants=prod,keep&batch=a1'],
     ['R2: judge the amendments (blind)', 'kind=amend&judge=a1&label=judgea1'],
+    ['D1: candidate on the 8 real conversations (dev)', 'kind=handoff&split=dev&variants=rc&models=sol&batch=h5'],
+    ['D2: judge candidate vs today (dev, blind)', 'kind=handoff&split=dev&judge=h1,h5&label=judge-rc-dev'],
+    ['D3: candidate on the 15 single emails (dev)', 'split=dev&variants=rc&models=sol&batch=dev3'],
+    ['D4: judge single emails today vs candidate (dev, blind)', 'split=dev&variants=none&judge=dev1,dev3&label=judge-dev3'],
+    ['F1: FINAL conversations, today vs candidate', 'kind=handoff&split=final&multi=1&variants=prod,rc&models=sol&batch=f1'],
+    ['F2: FINAL judge conversations (blind)', 'kind=handoff&split=final&multi=1&judge=f1&label=judge-f1'],
+    ['F3: FINAL single emails, today vs candidate', 'split=final&variants=prod,rc&models=sol&batch=f3'],
+    ['F4: FINAL judge single emails (blind)', 'split=final&variants=none&judge=f3&label=judge-f3'],
     ['B: judge dev set (blind)', 'split=dev&variants=none&judge=dev1,dev2&label=judge-dev'],
   ];
   const extra = new URLSearchParams(location.search).get('presets');

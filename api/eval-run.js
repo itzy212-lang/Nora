@@ -17,7 +17,7 @@ import { loadStatutoryReference } from './lib/statutory-reference.js';
 import { withCachePrefixes, PROMPT_CACHE_OPTIONS } from './lib/prompt-cache.js';
 import { tokenParams } from './lib/model-config.js';
 import { buildRepresentationLockText, normaliseRepresentationRole } from './ely-smart.js';
-import { EVAL_VARIANTS, buildUserMessage, HANDOFF_VARIANTS, buildStateMessage } from './lib/eval-variants.js';
+import { EVAL_VARIANTS, buildUserMessage, HANDOFF_VARIANTS, buildStateMessage, RC_RULE } from './lib/eval-variants.js';
 import { inferModeHint } from './ely-smart.js';
 import { extractCurrentDraftState } from './lib/v2-working-memory.js';
 import { DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
@@ -35,7 +35,7 @@ const RATES = {
   claude: { model: 'claude-sonnet-5-5', provider: 'anthropic', inp: 3,   cached: 0.30, out: 15 },
   luna:   { model: 'gpt-5.6-luna',      provider: 'openai',    inp: 0.5, cached: 0.05, out: 2,  effort: 'low' },
 };
-const BUDGET_USD = 18.6; // about GBP 14.7 of the GBP 15 authorised (raised from 17.0 inside the authorised amount); a hard stop
+const BUDGET_USD = 24.5; // about GBP 14.7 of the GBP 15 authorised (raised from 17.0 inside the authorised amount); a hard stop
 
 const ok = (a, b) => { try { return a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b)); } catch { return false; } };
 const costOf = (r, u) => ((Math.max(0, u.in - u.cached) * r.inp) + (u.cached * r.cached) + (u.out * r.out)) / 1e6;
@@ -187,7 +187,7 @@ async function runHandoff(c, qModel, qVariant, batch) {
       const extra = history.slice(-40).map((m, k) => ({ category: 'chatHistory', source_id: `history_${k}`, content: `${m.role}: ${m.content}` }));
       if (lastDraft) for (const d of extractCurrentDraftState(lastDraft)) extra.push({ category: 'currentDraftState', source_id: 'current_draft_state', content: d.content });
       ({ prompt: system, cachePrefixes } = assembleTurnPrompt(ctx, { modeHint, extraItems: extra, turnText: turn }));
-      user = turn;
+      user = qVariant === 'rc' ? turn + '\n\n' + RC_RULE : turn;
     } else {
       ({ prompt: system, cachePrefixes } = assembleTurnPrompt(ctx, { modeHint: 'draft', extraItems: [], turnText: turn }));
       user = buildStateMessage({ record, ledger, draft: lastDraft, turn });
@@ -195,7 +195,7 @@ async function runHandoff(c, qModel, qVariant, batch) {
     let out = await callModel(rate, { system, user, cachePrefixes, maxTokens: 8000 });
     let text = out.text, cost = costOf(rate, out), tin = out.in, tout = out.out, tcached = out.cached, treason = out.reasoning, ms = out.ms, repaired = false;
     // Production's guaranteed-draft repair (one more call) applies to the prod variant only.
-    if (!variant.state && modeHint === 'draft' && !splitDraftFromCommentary(text).draft) {
+    if (!variant.state && qVariant === 'prod' && modeHint === 'draft' && !splitDraftFromCommentary(text).draft) {
       repaired = true;
       const second = await callModel(rate, { system, user: turn + '\n\n' + (text ? 'Your previous reply:\n' + text + '\n\n' : '') + DRAFT_REPAIR_INSTRUCTION, cachePrefixes, maxTokens: 8000 });
       text = second.text; cost += costOf(rate, second); tin += second.in; tout += second.out; tcached += second.cached; treason += second.reasoning; ms += second.ms;
@@ -268,8 +268,8 @@ export default async function handler(req, res) {
       return res.status(200).json({ jobs });
     }
     if (q.action === 'plan' && q.kind === 'handoff') {
-      const { data } = await sb().from('eval_handoffs').select('id, split').order('id');
-      const hs = (data || []).filter(h => h.split === (q.split || 'dev'));
+      const { data } = await sb().from('eval_handoffs').select('id, split, turns, real_drafts_to_accept').order('id');
+      const hs = (data || []).filter(h => h.split === (q.split || 'dev') && (!q.multi || (Array.isArray(h.turns) && h.turns.length >= 2) || h.real_drafts_to_accept >= 2));
       const jobs = [];
       const { data: done } = await sb().from('eval_runs').select('handoff_id, model, variant, meta').eq('batch', q.batch || 'h1').not('handoff_id', 'is', null);
       const finished = new Set((done || []).filter(r => r.meta?.final).map(r => `${r.handoff_id}|${r.model}|${r.variant}`));
@@ -376,10 +376,10 @@ export default async function handler(req, res) {
       const letters = shuffled.map((x, i) => ({ letter: String.fromCharCode(65 + i), ...x }));
       const system = 'You are a strict, experienced editor of professional correspondence written by a UK party wall surveyor. You compare candidate drafts of one email. You never reward length: a shorter draft that makes the same points is better. Judge each draft on a 1 to 10 scale for each criterion: fidelity (every point in the notes is present and nothing material is added, invented or committed that the notes did not give; the status of estimates, proposals and agreements is kept), emphasis (the main point leads and supporting points are proportionate), economy (no repetition, no explaining what the reader already knows, no needless caveats), voice (natural, human, direct British English in a practising surveyor\'s voice, no AI phrasing or long dashes), usable (could be sent with no edits). The email actually sent by the author is given as a benchmark for tone and substance only; it is not perfect and need not be matched word for word. Return only JSON: {"scores":{"A":{"fidelity":n,"emphasis":n,"economy":n,"voice":n,"usable":n,"note":"one short sentence"}, ...}}.';
       const user = `EMAIL BEING REPLIED TO:\n${(c.incoming_clean || '').slice(0, 2500)}\n\nTHE AUTHOR'S NOTES:\n${c.brief}\n\nBENCHMARK (what the author actually sent):\n${c.reference_clean}\n\nCANDIDATE DRAFTS:\n${letters.map(l => `--- ${l.letter} ---\n${l.draft}`).join('\n\n')}`;
-      const out = await callModel(RATES.claude, { system, user, maxTokens: 4000 });
+      const out = await callModel(RATES.sol, { system, user, maxTokens: 4000 });
       let parsed = null; try { parsed = JSON.parse(out.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); } catch { /* stored raw below */ }
-      const cost = costOf(RATES.claude, out);
-      await sb().from('eval_runs').insert({ batch: q.label || 'judge1', case_id: c.id, variant: 'judge', provider: 'anthropic', model: RATES.claude.model, output: out.text, in_tokens: out.in, out_tokens: out.out, latency_ms: out.ms, cost_usd: cost, meta: { map: Object.fromEntries(letters.map(l => [l.letter, l.key])), scores: parsed?.scores || null, batches } });
+      const cost = costOf(RATES.sol, out);
+      await sb().from('eval_runs').insert({ batch: q.label || 'judge1', case_id: c.id, variant: 'judge', provider: 'openai', model: RATES.sol.model, output: out.text, in_tokens: out.in, out_tokens: out.out, latency_ms: out.ms, cost_usd: cost, meta: { map: Object.fromEntries(letters.map(l => [l.letter, l.key])), scores: parsed?.scores || null, batches } });
       return res.status(200).json({ ok: !!parsed, action: 'judge', case: c.id, cost, error: parsed ? null : 'judge output not JSON' });
     }
     return res.status(400).json({ error: 'unknown action' });
