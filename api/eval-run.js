@@ -35,7 +35,7 @@ const RATES = {
   claude: { model: 'claude-sonnet-5-5', provider: 'anthropic', inp: 3,   cached: 0.30, out: 15 },
   luna:   { model: 'gpt-5.6-luna',      provider: 'openai',    inp: 0.5, cached: 0.05, out: 2,  effort: 'low' },
 };
-const BUDGET_USD = 17.0; // about GBP 13.5 of the GBP 15 authorised; a hard stop
+const BUDGET_USD = 18.6; // about GBP 14.7 of the GBP 15 authorised (raised from 17.0 inside the authorised amount); a hard stop
 
 const ok = (a, b) => { try { return a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b)); } catch { return false; } };
 const costOf = (r, u) => ((Math.max(0, u.in - u.cached) * r.inp) + (u.cached * r.cached) + (u.out * r.out)) / 1e6;
@@ -226,6 +226,31 @@ async function runHandoff(c, qModel, qVariant, batch) {
   return { turns: turns.length, cost: total, final_has_draft: !!(lastRow && lastRow.draft) };
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Amendment replay: the real draft that existed, the real conversation before the request, the author's real request.
+const KEEP_RULE = "(Amending the current draft: change only what I have asked for and keep every other paragraph word for word. If I have asked for the whole draft to be redone, shortened or tightened, every argument and point already in the current draft stays unless I have told you to drop it. Add nothing I have not asked for. Return the complete draft between the draft markers, and nothing else unless something needs my attention.)";
+
+async function runAmend(c, qVariant, batch) {
+  const rate = RATES.sol;
+  const ctx = await loadHandoffContext({ ...c, first_user_at: c.req_at, turns: [{ text: c.request }] });
+  const hist = Array.isArray(c.history) ? c.history : [];
+  const modeHint = inferModeHint('project_chat', c.request, { chatHistory: hist });
+  const extra = hist.slice(-40).map((m, k) => ({ category: 'chatHistory', source_id: `history_${k}`, content: `${m.role}: ${m.content}` }));
+  for (const d of extractCurrentDraftState(c.prior_draft)) extra.push({ category: 'currentDraftState', source_id: 'current_draft_state', content: d.content });
+  const { prompt: system, cachePrefixes } = assembleTurnPrompt(ctx, { modeHint, extraItems: extra, turnText: c.request });
+  const user = qVariant === 'keep' ? c.request + '\n\n' + KEEP_RULE : c.request;
+  const out = await callModel(rate, { system, user, cachePrefixes, maxTokens: 8000 });
+  const cost = costOf(rate, out);
+  const split = splitDraftFromCommentary(out.text);
+  const row = { batch, amend_id: c.id, turn: 1, variant: qVariant, provider: rate.provider, model: rate.model, effort: rate.effort || null, output: out.text, draft: split.draft,
+    in_tokens: out.in, out_tokens: out.out, cached_tokens: out.cached, reasoning_tokens: out.reasoning, latency_ms: out.ms, cost_usd: cost,
+    meta: { final: true, mode_hint: modeHint, system_chars: system.length, commentary_chars: (split.reply || '').length } };
+  const { error } = await sb().from('eval_runs').insert(row);
+  if (error) throw error;
+  return { cost, draft: !!split.draft };
+}
+
 export default async function handler(req, res) {
   const token = process.env.EVAL_TOKEN;
   const given = String(req.query?.token || req.headers['x-eval-token'] || '');
@@ -233,6 +258,15 @@ export default async function handler(req, res) {
   try {
     const q = req.query || {};
     if (q.action === 'spend') return res.status(200).json({ spend_usd: Number((await spendSoFar()).toFixed(4)), budget_usd: BUDGET_USD });
+    if (q.action === 'plan' && q.kind === 'amend') {
+      const { data } = await sb().from('eval_amends').select('id').order('id');
+      const { data: done } = await sb().from('eval_runs').select('amend_id, variant').eq('batch', q.batch || 'a1').not('amend_id', 'is', null);
+      const fin = new Set((done || []).map(r => `${r.amend_id}|${r.variant}`));
+      const jobs = [];
+      if (q.judge) for (const a of data || []) jobs.push({ action: 'judgea', case: a.id, batches: q.judge, label: q.label || 'judgea1' });
+      else for (const a of data || []) for (const v of String(q.variants || 'prod').split(',')) if (!fin.has(`${a.id}|${v}`)) jobs.push({ action: 'amend', case: a.id, variant: v, batch: q.batch || 'a1' });
+      return res.status(200).json({ jobs });
+    }
     if (q.action === 'plan' && q.kind === 'handoff') {
       const { data } = await sb().from('eval_handoffs').select('id, split').order('id');
       const hs = (data || []).filter(h => h.split === (q.split || 'dev'));
@@ -259,6 +293,29 @@ export default async function handler(req, res) {
       return res.status(200).json({ jobs: jobs.sort((a, b) => (a.action === 'brief' ? -1 : 0) - (b.action === 'brief' ? -1 : 0)) });
     }
     if ((await spendSoFar()) >= BUDGET_USD) return res.status(402).json({ error: 'budget_reached' });
+    if (q.action === 'amend') {
+      const { data: a } = await sb().from('eval_amends').select('*').eq('id', Number(q.case)).maybeSingle();
+      if (!a) return res.status(404).json({ error: 'no such amend' });
+      try { const r = await runAmend(a, q.variant, q.batch || 'a1'); return res.status(200).json({ ok: true, action: 'amend', case: a.id, variant: q.variant, cost: r.cost, draft: r.draft }); }
+      catch (err) { return res.status(200).json({ ok: false, action: 'amend', case: a.id, error: String(err.message || err).slice(0, 300) }); }
+    }
+    if (q.action === 'judgea') {
+      const { data: a } = await sb().from('eval_amends').select('*').eq('id', Number(q.case)).maybeSingle();
+      if (!a) return res.status(404).json({ error: 'no such amend' });
+      const batches = String(q.batches || '').split(',').filter(Boolean);
+      const { data: runs } = await sb().from('eval_runs').select('variant, batch, draft').eq('amend_id', a.id).in('batch', batches);
+      const cands = (runs || []).map(r => ({ key: `${r.batch}|${r.variant}`, draft: r.draft || '(NO DRAFT WAS PRODUCED)' }));
+      cands.push({ key: 'real|prod', draft: a.real_next_draft });
+      let seed = a.id * 7919; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+      const letters = cands.map(x => ({ x, r: rnd() })).sort((p, q2) => p.r - q2.r).map((o, i) => ({ letter: String.fromCharCode(65 + i), ...o.x }));
+      const system = 'You are a strict editor of correspondence by a UK party wall surveyor. The author already has a current draft and has now asked for a change. For each candidate revised draft, judge only against the author\'s request and the current draft. Count: lost (substantive arguments or points present in the current draft that are missing from the candidate and that the author did not ask to remove), unrequested_changes (paragraphs or points the candidate altered, added or reworded although the request did not call for it; if the request asked for the whole draft to be shortened or redone, count only changes beyond that), additions (new arguments, caveats, assurances or explanations the author never gave), request_done (true if the candidate actually does what was asked), effort (0 = send as is, 5 = needs a rewrite). Never reward length. Return only JSON: {"scores":{"A":{"lost":n,"unrequested_changes":n,"additions":n,"request_done":true,"effort":n,"note":"one short sentence"}, ...}}.';
+      const user = `THE CURRENT DRAFT:\n${a.prior_draft}\n\nTHE AUTHOR'S REQUEST:\n${a.request}\n\nCANDIDATE REVISED DRAFTS:\n${letters.map(l => `--- ${l.letter} ---\n${l.draft}`).join('\n\n')}`;
+      const out = await callModel(RATES.sol, { system, user, maxTokens: 4000 });
+      let parsed = null; try { parsed = JSON.parse(out.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); } catch { /* raw kept */ }
+      const cost = costOf(RATES.sol, out);
+      await sb().from('eval_runs').insert({ batch: q.label || 'judgea1', amend_id: a.id, variant: 'judge', provider: 'openai', model: RATES.sol.model, output: out.text, in_tokens: out.in, out_tokens: out.out, latency_ms: out.ms, cost_usd: cost, meta: { map: Object.fromEntries(letters.map(l => [l.letter, l.key])), scores: parsed?.scores || null, batches } });
+      return res.status(200).json({ ok: !!parsed, action: 'judgea', case: a.id, cost, error: parsed ? null : 'judge output not JSON' });
+    }
     if (q.action === 'handoff') {
       const { data: h } = await sb().from('eval_handoffs').select('*').eq('id', Number(q.case)).maybeSingle();
       if (!h) return res.status(404).json({ error: 'no such handoff' });

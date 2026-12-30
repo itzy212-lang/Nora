@@ -43,6 +43,8 @@
     ['M1: real conversations on Terra and Claude, production behaviour', 'kind=handoff&split=dev&variants=prod&models=terra,claude&batch=h4'],
     ['M1b: finish Terra only (skips finished cases)', 'kind=handoff&split=dev&variants=prod&models=terra&batch=h4'],
     ['M2: judge Sol vs Terra vs my fix (blind, OpenAI marker)', 'kind=handoff&split=dev&judge=h1,h2,h4&label=judge-models2'],
+    ['R1: real amendment requests, today vs with a keep-it-as-it-is rule (Sol)', 'kind=amend&variants=prod,keep&batch=a1'],
+    ['R2: judge the amendments (blind)', 'kind=amend&judge=a1&label=judgea1'],
     ['B: judge dev set (blind)', 'split=dev&variants=none&judge=dev1,dev2&label=judge-dev'],
   ];
   const extra = new URLSearchParams(location.search).get('presets');
