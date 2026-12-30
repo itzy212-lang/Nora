@@ -108,12 +108,12 @@ function buildSurfaceContract(surface, modeHint) {
   // Chat needs its own, separate draft-mode contract that keeps that
   // behaviour rather than reusing Draft with Nora's.
   if (surface === 'project_chat' && isDraft) {
-    return 'SURFACE: Project Chat, draft mode. You are the professional assistant, not the appointed surveyor. Write the actual draft now, using the agreed position from the discussion or the user\'s direct instruction if they simply asked for a draft. Task scope, what to include or leave out, tone, how to refer to people, revisions and corrections are governed by the Universal Brain and the effective voice profile, which are not repeated here. If a fact the draft needs is genuinely available in this prompt (a date, a figure, a name, a prior email\'s content), use it -- do not leave it out or ask the user to repeat it. If a fact is genuinely not available anywhere in this prompt, do not invent it -- say plainly what is missing rather than guessing. Write the email or document itself, addressed to the correct, actual recipient already established in the discussion -- never default to the most recently mentioned name if the conversation has been clear about who this is actually going to.\n\nOUTPUT FORMAT -- REQUIRED: wrap the clean, ready-to-send draft text -- and nothing else -- between the exact markers <<<DRAFT>>> and <<<END_DRAFT>>>, on their own lines. Any analysis, reasoning, or possible additional point belongs entirely outside those markers. The text between the markers must be sendable exactly as written, with no headers, labels, or commentary mixed in. A drafting request always ends with a draft: a concern or flag goes after the draft and never replaces or delays it.';
+    return 'SURFACE: Project Chat, draft mode. You are the professional assistant, not the appointed surveyor. Write the actual draft now, using the agreed position from the discussion or the user\'s direct instruction if they simply asked for a draft. Task scope, what to include or leave out, tone, how to refer to people, revisions and corrections are governed by the Universal Brain and the effective voice profile, which are not repeated here. If a fact the draft needs is genuinely available in this prompt (a date, a figure, a name, a prior email\'s content), use it -- do not leave it out or ask the user to repeat it. If a fact is genuinely not available anywhere in this prompt, do not invent it -- say plainly what is missing rather than guessing. Write the email or document itself, addressed to the correct, actual recipient already established in the discussion -- never default to the most recently mentioned name if the conversation has been clear about who this is actually going to.\n\nOUTPUT FORMAT -- REQUIRED: wrap the clean, ready-to-send draft text -- and nothing else -- between the exact markers <<<DRAFT>>> and <<<END_DRAFT>>>, on their own lines. The text between the markers must be sendable exactly as written, with no headers, labels, or commentary mixed in. A drafting request always ends with a draft: a concern or flag goes after the draft and never replaces or delays it.';
   }
   if (isDraft) {
     return `SURFACE: Draft with Nora. This is primarily an email reply and correspondence drafting surface. Write the email the authenticated user would actually send, not a polished generic business-email version of their instruction. Use the incoming email, thread and the user's notes or dictation. Task scope, what to include or leave out, tone, how to refer to people, revisions and corrections are governed by the Universal Brain and the effective voice profile, which are not repeated here.
 
-OUTPUT FORMAT -- REQUIRED: wrap the clean, ready-to-send draft text -- and nothing else -- between the exact markers <<<DRAFT>>> and <<<END_DRAFT>>>, on their own lines. Any analysis, reasoning, or possible additional point belongs entirely outside those markers. The text between the markers must be sendable exactly as written, with no headers, labels, or commentary mixed in. A drafting request always ends with a draft: a concern or flag goes after the draft and never replaces or delays it.`;
+OUTPUT FORMAT -- REQUIRED: wrap the clean, ready-to-send draft text -- and nothing else -- between the exact markers <<<DRAFT>>> and <<<END_DRAFT>>>, on their own lines. The text between the markers must be sendable exactly as written, with no headers, labels, or commentary mixed in. A drafting request always ends with a draft: a concern or flag goes after the draft and never replaces or delays it.`;
   }
   return `SURFACE: ${surface || 'unknown'}, mode: ${modeHint || 'discuss'}.`;
 }
@@ -262,9 +262,24 @@ function splitNewAoProposal(rawText) {
 const FINAL_VALIDATION_INSTRUCTION =
   'Before returning your response, confirm internally: it answers the actual request; the user\'s objective is preserved; representation is correct; factual claims are supported; nothing has been invented; the effective user voice is preserved; the draft does not contradict itself, repeat itself or expand unnecessarily; the draft follows the user\'s instruction exactly, and any conflict with earlier correspondence is in a separate note after the draft rather than resolved by changing the instruction; a short email has remained short; any supported unrequested suggestion has been kept separate. Confirm it contains only what the user asked to be communicated, with no private analysis from earlier discussion and no retrieved fact the recipient does not need. Only for correspondence genuinely requiring a strategic argument, check that the controlling argument is appropriately prominent; for routine correspondence, preserve the requested substance and stop. Then check every name of a real person and every date or time stated for an appointment, inspection or call against the project or thread data, following REFERRING TO PEOPLE IN CORRESPONDENCE and DICTATION AND FACTUAL CONSISTENCY in the Universal Brain.';
 
+// 30 Dec 2026 (development branch only; production reads the stored brain unchanged). Three stored instructions asked for
+// commentary after a draft: "After every draft ... add two or three plain lines", "say so in one line in the separate note
+// after the draft", and the surface contract's "possible additional point belongs outside those markers". They contradict
+// the stored rule "do not explain the amendments or provide drafting commentary" and, in a controlled replay of one real
+// conversation, removing them alone removed the unsolicited notes. They are removed here by exact text, deletion only,
+// nothing added. If the stored text no longer contains a sentence this does nothing. When the stored brain row is cleaned
+// (with a backup row) this function becomes a no-op and should be deleted.
+const COMMENTARY_RULES = [
+  /After every draft, outside the draft markers, add two or three plain lines[\s\S]*?This is the same separate place as any possible additional point\.\s*/,
+  /If you think something would make the argument stronger, or the user may want to include something, do not put it in the draft: say so in one line in the separate note after the draft, and let the user decide\.\s*/,
+];
+function withoutCommentaryRules(brain) {
+  return COMMENTARY_RULES.reduce((text, re) => text.replace(re, ''), String(brain || ''));
+}
+
 function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, domainKnowledge, workingMemory, surface, modeHint, representationLock, contactsContext, clauseLibraryMatches, inboxSearchContext, now = new Date() }) {
   const sections = [];
-  sections.push({ name: 'universal_brain', content: universalBrain || '' });
+  sections.push({ name: 'universal_brain', content: withoutCommentaryRules(universalBrain) });
   // 20 Dec 2026: the user's voice now comes BEFORE the representation lock. The voice is the same on every request for a
   // user; the lock changes per project. Putting the unchanging text first lets the prompt cache cover both the brain and
   // the voice (api/lib/prompt-cache.js). Only the order changed; the wording of each part is untouched.
@@ -373,4 +388,4 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   return { prompt, sections, cachePrefix, cachePrefixes };
 }
 
-export { DRAFT_REPAIR_INSTRUCTION, assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, NEW_CONTACT_START, NEW_CONTACT_END, NEW_AO_START, NEW_AO_END, FINAL_VALIDATION_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END, NEW_PROJECT_START, NEW_PROJECT_END };
+export { withoutCommentaryRules, DRAFT_REPAIR_INSTRUCTION, assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, NEW_CONTACT_START, NEW_CONTACT_END, NEW_AO_START, NEW_AO_END, FINAL_VALIDATION_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END, NEW_PROJECT_START, NEW_PROJECT_END };
