@@ -288,7 +288,9 @@ export default async function handler(req, res) {
       for (const c of cases) {
         if (!c.brief) jobs.push({ action: 'brief', case: c.id });
       }
-      if (q.variants !== 'none') for (const c of cases) for (const m of models) for (const v of variants) jobs.push({ action: 'draft', case: c.id, model: m, variant: v, batch: q.batch || 'b1' });
+      const { data: doneD } = await sb().from('eval_runs').select('case_id, variant, model').eq('batch', q.batch || 'b1').not('case_id', 'is', null);
+      const doneSet = new Set((doneD || []).map(r => `${r.case_id}|${r.variant}`));
+      if (q.variants !== 'none') for (const c of cases) for (const m of models) for (const v of variants) { if (!doneSet.has(`${c.id}|${v}`)) jobs.push({ action: 'draft', case: c.id, model: m, variant: v, batch: q.batch || 'b1' }); }
       if (q.judge) for (const c of cases) jobs.push({ action: 'judge', case: c.id, batches: q.judge, label: q.label || 'judge1' });
       return res.status(200).json({ jobs: jobs.sort((a, b) => (a.action === 'brief' ? -1 : 0) - (b.action === 'brief' ? -1 : 0)) });
     }
