@@ -4068,4 +4068,4 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
 // Does not change production behaviour — the default export (the Vercel
 // handler) is unchanged. Exposed only so Phase 2A's Stage 1 logic can be
 // unit-tested without mocking the entire request pipeline.
-export { hasExplicitDraftRequest, confirmedDraftFromBody, inferModeHint, parseBookingIntent, extractEmailSenderFromPrompt, generateStage1Brief, emptyRetrievedAuthority, STAGE1_VALIDATION_RESULT, semanticSearchProject, runStage1ShadowTask, STAGE1_COMPLETION_TOKEN_LIMIT };
+export { buildRepresentationLockText, normaliseRepresentationRole, hasExplicitDraftRequest, confirmedDraftFromBody, inferModeHint, parseBookingIntent, extractEmailSenderFromPrompt, generateStage1Brief, emptyRetrievedAuthority, STAGE1_VALIDATION_RESULT, semanticSearchProject, runStage1ShadowTask, STAGE1_COMPLETION_TOKEN_LIMIT };

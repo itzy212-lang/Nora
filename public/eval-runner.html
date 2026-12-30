@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Nora evaluation runner</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; color: #1c1c1c; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid #888; background: #f4f4f4; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  pre { background: #f6f6f6; padding: 10px; border-radius: 6px; white-space: pre-wrap; max-height: 320px; overflow: auto; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  input { font: inherit; padding: 6px 8px; border: 1px solid #aaa; border-radius: 6px; min-width: 0; }
+</style>
+</head>
+<body>
+<h1>Nora evaluation runner</h1>
+<p>Temporary test page. It runs the planned model calls one at a time and shows only counts and cost. No email text appears here and nothing is sent to anyone.</p>
+<div class="row">
+  <input id="plan" value="split=dev&variants=prod,contract&models=sol&batch=dev1" size="52" aria-label="Plan">
+  <button id="start">Run plan</button>
+  <button id="stop" disabled>Stop</button>
+  <button id="spend">Check spend</button>
+</div>
+<p id="status">Idle.</p>
+<pre id="log"></pre>
+<script>
+  const token = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  const $ = id => document.getElementById(id);
+  let stop = false;
+  const log = t => { $('log').textContent += t + '\n'; $('log').scrollTop = 1e9; };
+  const call = async params => {
+    const r = await fetch('/api/eval-run?' + new URLSearchParams({ token, ...params }).toString());
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  $('spend').onclick = async () => { const r = await call({ action: 'spend' }); log(JSON.stringify(r.body)); };
+  $('stop').onclick = () => { stop = true; };
+  $('start').onclick = async () => {
+    if (!token) { log('Open this page with #YOUR_TOKEN at the end of the address.'); return; }
+    stop = false; $('start').disabled = true; $('stop').disabled = false; $('log').textContent = '';
+    const plan = Object.fromEntries(new URLSearchParams($('plan').value));
+    const p = await call({ action: 'plan', ...plan });
+    if (p.status !== 200) { log('Plan failed: ' + p.status); $('start').disabled = false; return; }
+    const jobs = p.body.jobs; let done = 0, failed = 0, cost = 0;
+    for (const job of jobs) {
+      if (stop) break;
+      const r = await call(job);
+      done++;
+      if (r.status === 402) { log('Budget limit reached. Stopped.'); break; }
+      if (r.status !== 200 || r.body.ok === false) { failed++; log(`FAIL ${job.action} case ${job.case} ${job.model || ''} ${job.variant || ''}: ${r.body.error || r.status}`); }
+      cost += Number(r.body.cost || 0);
+      $('status').textContent = `${done} of ${jobs.length} done, ${failed} failed, about $${cost.toFixed(2)} spent in this run`;
+    }
+    log(`Finished: ${done} of ${jobs.length}, ${failed} failed, about $${cost.toFixed(2)}`);
+    $('start').disabled = false; $('stop').disabled = true;
+  };
+</script>
+</body>
+</html>
