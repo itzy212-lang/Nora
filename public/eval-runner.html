@@ -42,7 +42,7 @@
     ['H3: judge H1 vs H2 against what you approved (blind)', 'kind=handoff&split=dev&judge=h1,h2&label=judge-h12'],
     ['M1: real conversations on Terra and Claude, production behaviour', 'kind=handoff&split=dev&variants=prod&models=terra,claude&batch=h4'],
     ['M1b: finish Terra only (skips finished cases)', 'kind=handoff&split=dev&variants=prod&models=terra&batch=h4'],
-    ['M2: judge Sol vs Terra vs Claude (blind)', 'kind=handoff&split=dev&judge=h1,h4&label=judge-models'],
+    ['M2: judge Sol vs Terra vs my fix (blind, OpenAI marker)', 'kind=handoff&split=dev&judge=h1,h2,h4&label=judge-models2'],
     ['B: judge dev set (blind)', 'split=dev&variants=none&judge=dev1,dev2&label=judge-dev'],
   ];
   const extra = new URLSearchParams(location.search).get('presets');

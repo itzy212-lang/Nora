@@ -270,17 +270,17 @@ export default async function handler(req, res) {
       if (!h) return res.status(404).json({ error: 'no such handoff' });
       const batches = String(q.batches || '').split(',').filter(Boolean);
       const { data: runs } = await sb().from('eval_runs').select('variant, model, batch, draft, meta').eq('handoff_id', h.id).in('batch', batches);
-      const finals = (runs || []).filter(r => r.meta?.final);
+      const finals = (runs || []).filter(r => r.meta?.final && !/claude/i.test(r.model || ''));
       if (!finals.length) return res.status(200).json({ ok: true, action: 'judgeh', case: h.id, cost: 0, skipped: true });
       const cands = finals.map(r => ({ key: `${r.batch}|${r.model}|${r.variant}`, draft: r.draft || '(NO DRAFT WAS PRODUCED)', commentary: r.meta?.commentary_chars || 0 }));
       let seed = h.id * 104729; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
       const letters = cands.map(x => ({ x, r: rnd() })).sort((a, b) => a.r - b.r).map((o, i) => ({ letter: String.fromCharCode(65 + i), ...o.x }));
       const system = 'You are a strict, experienced editor of correspondence by a UK party wall surveyor. The author discussed a matter with an assistant and then asked for a draft. You are given the author\'s own words (the instructions), the email the author finally approved and sent (the target), and candidate drafts. For each candidate, work out what the author would have to change to turn it into the approved email, and count: missing (substantive points in the approved email that the candidate lacks), additions (statements, arguments, caveats or reservations in the candidate that the author did not ask for and the approved email lacks), repeats (the same point made more than once), wording (phrases that sound unlike the author, AI-like, over-formal, defensive or explanatory). Then rate effort from 0 (could be sent as it is) to 5 (needs a rewrite), say whether the strongest argument leads (true or false), and give one short sentence. Never reward length. Return only JSON: {"scores":{"A":{"missing":n,"additions":n,"repeats":n,"wording":n,"effort":n,"leads":true,"note":"..."}, ...}}.';
       const user = `THE AUTHOR'S INSTRUCTIONS IN ORDER:\n${(h.turns || []).map((t, i) => `${i + 1}. ${t.text.slice(0, 1800)}`).join('\n')}\n\nAPPROVED EMAIL (the target):\n${h.accepted_email}\n\nCANDIDATES:\n${letters.map(l => `--- ${l.letter} ---\n${l.draft}`).join('\n\n')}`;
-      const out = await callModel(RATES.claude, { system, user, maxTokens: 4000 });
+      const out = await callModel(RATES.sol, { system, user, maxTokens: 4000 });
       let parsed = null; try { parsed = JSON.parse(out.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); } catch { /* raw kept */ }
-      const cost = costOf(RATES.claude, out);
-      await sb().from('eval_runs').insert({ batch: q.label || 'judgeh1', handoff_id: h.id, variant: 'judge', provider: 'anthropic', model: RATES.claude.model, output: out.text, in_tokens: out.in, out_tokens: out.out, latency_ms: out.ms, cost_usd: cost, meta: { map: Object.fromEntries(letters.map(l => [l.letter, l.key])), scores: parsed?.scores || null, batches } });
+      const cost = costOf(RATES.sol, out);
+      await sb().from('eval_runs').insert({ batch: q.label || 'judgeh1', handoff_id: h.id, variant: 'judge', provider: 'openai', model: RATES.sol.model, output: out.text, in_tokens: out.in, out_tokens: out.out, latency_ms: out.ms, cost_usd: cost, meta: { map: Object.fromEntries(letters.map(l => [l.letter, l.key])), scores: parsed?.scores || null, batches } });
       return res.status(200).json({ ok: !!parsed, action: 'judgeh', case: h.id, cost, error: parsed ? null : 'judge output not JSON' });
     }
     const { data: c } = await sb().from('eval_cases').select('*').eq('id', Number(q.case)).maybeSingle();
