@@ -23,3 +23,30 @@ export function buildUserMessage(variant, notes) {
   const base = String(notes || '').trim();
   return { text: variant.contract ? `${base}\n\n${CONTRACT}` : base };
 }
+
+
+// ---- Multi-turn (handoff) variants, 30 Dec 2026 ----
+// prod  : exactly what production does: earlier turns flattened into the system prompt, current draft as one memory item.
+// fix1  : same single call, but the conversation is carried as a short record, a working-position ledger that the model
+//         updates in the SAME call, and the current draft placed beside the author's latest words.
+export const HANDOFF_VARIANTS = { prod: { state: false }, fix1: { state: true } };
+
+export const TURN_CONTRACT = `THIS TURN
+You are working with the author on one piece of correspondence over a conversation. First decide what the author's latest words are:
+- Discussion or a question: answer as a professional adviser. Challenge the author where it helps and say what you think. Do not write a draft.
+- A request to draft: write the email the author would send.
+- A request to amend: change only what was asked and return the complete draft with every other paragraph exactly as it was.
+- A request to show or repeat the draft: return the current draft unchanged.
+A draft goes between <<<DRAFT>>> and <<<END_DRAFT>>>. Add nothing else to the reply unless something material needs the author's attention; then add one short sentence after the draft.
+Drafting: build the email from the working position below. The objective and the principal position lead; supporting points follow in proportion to their importance; each point is made once. Do not present rejected or disputed material as the author's position. Keep the status of every fact (established, estimate, allegation, question). Do not add any argument, reservation, caveat or explanation of your own, and do not explain your reasoning to the recipient. Length follows the purpose of the email.
+Working position: end every reply with <<<LEDGER>>>{json}<<<END_LEDGER>>> holding the complete updated position: {"objective":"what the author wants from this email","principal_position":"the strongest argument, in one sentence","agreed_positions":["the author's own stated positions and decisions, most important first"],"supporting":["points that support the principal position"],"established_facts":["facts supported by documents or correspondence"],"disputed":["assertions by others the author has not accepted"],"rejected":["arguments the author has dropped or rejected"],"open_questions":["still unresolved"]}. Keep every earlier entry unless the author has changed or withdrawn it. One short sentence per entry. Record only what the author said or accepted as agreed positions; what was merely discussed or suggested goes under open_questions.`;
+
+export function buildStateMessage({ record, ledger, draft, turn }) {
+  const parts = [];
+  if (record.length) parts.push('THE CONVERSATION SO FAR (earlier drafts are not repeated; the current draft is below):\n' + record.map(r => `${r.role === 'user' ? 'Author' : 'Nora'}: ${r.text}`).join('\n\n'));
+  parts.push('WORKING POSITION (settled so far):\n' + (ledger ? JSON.stringify(ledger) : '(none yet)'));
+  parts.push('CURRENT DRAFT:\n' + (draft || '(none yet)'));
+  parts.push('THE AUTHOR\'S LATEST WORDS:\n' + turn);
+  parts.push(TURN_CONTRACT);
+  return parts.join('\n\n---\n\n');
+}

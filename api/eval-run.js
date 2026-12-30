@@ -17,7 +17,10 @@ import { loadStatutoryReference } from './lib/statutory-reference.js';
 import { withCachePrefixes, PROMPT_CACHE_OPTIONS } from './lib/prompt-cache.js';
 import { tokenParams } from './lib/model-config.js';
 import { buildRepresentationLockText, normaliseRepresentationRole } from './ely-smart.js';
-import { EVAL_VARIANTS, buildUserMessage } from './lib/eval-variants.js';
+import { EVAL_VARIANTS, buildUserMessage, HANDOFF_VARIANTS, buildStateMessage } from './lib/eval-variants.js';
+import { inferModeHint } from './ely-smart.js';
+import { extractCurrentDraftState } from './lib/v2-working-memory.js';
+import { DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 
 export const config = { maxDuration: 300 };
 
@@ -121,6 +124,108 @@ async function briefFor(c) {
   return out;
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Multi-turn replay: the author's real turns in order, the model's OWN output carried forward.
+async function loadHandoffContext(c) {
+  const at = c.first_user_at;
+  const [ub, dv, ubv2, proj, memory, knowledge, ex1, ex2, emails] = await Promise.all([
+    sb().from('ai_instruction_sets').select('system_prompt').eq('name', 'universal_brain_v2').maybeSingle(),
+    sb().from('ai_instruction_sets').select('system_prompt').eq('name', 'default_voice_profile_v2').maybeSingle(),
+    sb().from('user_brain_v2').select('*').eq('user_id', c.owner_user_id).maybeSingle(),
+    sb().from('projects').select('*').eq('id', c.project_id).maybeSingle(),
+    sb().from('project_memory').select('created_at, title, summary, content').eq('project_id', c.project_id).lt('created_at', at).order('created_at', { ascending: false }).limit(200),
+    sb().rpc('get_ely_brain_v2', { p_user_id: c.owner_user_id, p_project_id: null, p_surface: 'project_chat', p_mode: 'draft' }),
+    sb().from('ai_drafting_examples').select('*').eq('active', true).eq('category', 'short_factual_reply').limit(1),
+    sb().from('ai_drafting_examples').select('*').eq('active', true).eq('category', 'complex_analytical').limit(1),
+    sb().rpc('eval_emails_before', { p_project: c.project_id, p_at: at, p_limit: 14 }),
+  ]);
+  const userBrainV2 = ubv2.data || null;
+  const p = proj.data || {};
+  const knowledgeText = knowledge.data?.knowledge_layer?.system_prompt || '';
+  const statutory = await loadStatutoryReference(sb(), (c.turns || []).map(t => t.text).join(' ').slice(0, 4000), { fullAct: !!knowledgeText });
+  const facts = [`Project reference: ${p.ref || ''}`, `Site address: ${p.site_address || ''}`, `Building Owner: ${p.bo_1_name || p.bos_name || ''}`, `Adjoining Owner: ${p.ao_client_name || ''}`].filter(x => !/: $/.test(x)).join('\n');
+  const items = [];
+  if (facts) items.push({ category: 'projectFacts', source_id: 'project_facts', content: facts });
+  for (const m of memory.data || []) items.push({ category: 'projectMemory', source_id: null, date: m.created_at, content: String(m.summary || m.content || m.title || '').slice(0, 600) });
+  for (const e of emails.data || []) items.push({ category: 'thread', source_id: 'thread', date: e.date, content: `Date: ${e.date} | From: ${e.from || ''} | Subject: ${e.subject || ''} | Direction: ${e.direction === 'outgoing' ? 'sent by the user' : 'received'}\n${e.text}` });
+  return {
+    universalBrain: ub.data?.system_prompt || '', defaultVoice: dv.data?.system_prompt || null, userBrainV2, items,
+    domain: withUserKnowledge([knowledgeText, statutory || ''].filter(Boolean).join('\n\n') || null, userBrainV2),
+    representationLock: buildRepresentationLockText({ role: normaliseRepresentationRole(p.role) || 'BO_SURVEYOR', source: 'linked project', selectedAO: null, aos: [] }),
+    shortEx: (ex1.data || [])[0] || null, longEx: (ex2.data || [])[0] || null, at,
+  };
+}
+
+function assembleTurnPrompt(ctx, { modeHint, extraItems, turnText }) {
+  const effectiveVoice = resolveEffectiveVoice({ defaultVoiceProfile: ctx.defaultVoice, userBrainV2: ctx.userBrainV2 });
+  const words = String(turnText || '').split(/\s+/).filter(Boolean).length;
+  const goldStandardBlock = modeHint === 'draft' ? buildGoldStandardBlock({ example: words > 60 ? ctx.longEx : ctx.shortEx, userBrainV2: ctx.userBrainV2 }) : null;
+  return assembleV2Prompt({
+    universalBrain: ctx.universalBrain, effectiveVoice, goldStandardBlock, domainKnowledge: ctx.domain,
+    workingMemory: { included: [...ctx.items, ...extraItems] }, surface: 'project_chat', modeHint,
+    representationLock: ctx.representationLock, contactsContext: null, now: new Date(ctx.at),
+  });
+}
+
+const LEDGER_RE = /<<<LEDGER>>>([\s\S]*?)<<<END_LEDGER>>>/;
+
+async function runHandoff(c, qModel, qVariant, batch) {
+  const rate = RATES[qModel];
+  const variant = HANDOFF_VARIANTS[qVariant];
+  if (!rate || !variant) throw new Error('bad model or variant');
+  const ctx = await loadHandoffContext(c);
+  const turns = Array.isArray(c.turns) ? c.turns : [];
+  const history = [];   // { role, content }  what production would flatten into the prompt
+  const record = [];    // compact record for the state variant
+  let lastDraft = null, ledger = null, total = 0, lastRow = null;
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i].text;
+    const modeHint = inferModeHint('project_chat', turn, { chatHistory: history });
+    let system, cachePrefixes, user;
+    if (!variant.state) {
+      const extra = history.slice(-40).map((m, k) => ({ category: 'chatHistory', source_id: `history_${k}`, content: `${m.role}: ${m.content}` }));
+      if (lastDraft) for (const d of extractCurrentDraftState(lastDraft)) extra.push({ category: 'currentDraftState', source_id: 'current_draft_state', content: d.content });
+      ({ prompt: system, cachePrefixes } = assembleTurnPrompt(ctx, { modeHint, extraItems: extra, turnText: turn }));
+      user = turn;
+    } else {
+      ({ prompt: system, cachePrefixes } = assembleTurnPrompt(ctx, { modeHint: 'draft', extraItems: [], turnText: turn }));
+      user = buildStateMessage({ record, ledger, draft: lastDraft, turn });
+    }
+    let out = await callModel(rate, { system, user, cachePrefixes, maxTokens: 8000 });
+    let text = out.text, cost = costOf(rate, out), tin = out.in, tout = out.out, tcached = out.cached, treason = out.reasoning, ms = out.ms, repaired = false;
+    // Production's guaranteed-draft repair (one more call) applies to the prod variant only.
+    if (!variant.state && modeHint === 'draft' && !splitDraftFromCommentary(text).draft) {
+      repaired = true;
+      const second = await callModel(rate, { system, user: turn + '\n\n' + (text ? 'Your previous reply:\n' + text + '\n\n' : '') + DRAFT_REPAIR_INSTRUCTION, cachePrefixes, maxTokens: 8000 });
+      text = second.text; cost += costOf(rate, second); tin += second.in; tout += second.out; tcached += second.cached; treason += second.reasoning; ms += second.ms;
+    }
+    let newLedger = ledger, ledgerOk = null;
+    if (variant.state) {
+      const m = text.match(LEDGER_RE);
+      if (m) { try { newLedger = JSON.parse(m[1].trim()); ledgerOk = true; } catch { ledgerOk = false; } } else ledgerOk = false;
+      text = text.replace(LEDGER_RE, '').trim();
+    }
+    const split = splitDraftFromCommentary(text);
+    if (split.draft) lastDraft = split.draft;
+    ledger = newLedger;
+    history.push({ role: 'user', content: turn });
+    history.push({ role: 'assistant', content: text });
+    record.push({ role: 'user', text: turn });
+    record.push({ role: 'assistant', text: split.draft ? '[showed a draft; the current draft is below]' + (split.reply ? ' ' + split.reply : '') : text });
+    total += cost;
+    const final = i === turns.length - 1;
+    const row = { batch, handoff_id: c.id, turn: i + 1, variant: qVariant, provider: rate.provider, model: rate.model, effort: rate.effort || null, output: text, draft: split.draft, ledger: variant.state ? ledger : null,
+      in_tokens: tin, out_tokens: tout, cached_tokens: tcached, reasoning_tokens: treason, latency_ms: ms, cost_usd: cost,
+      meta: { final, mode_hint: modeHint, repaired, ledger_ok: ledgerOk, system_chars: system.length, commentary_chars: (split.reply || '').length } };
+    const { error } = await sb().from('eval_runs').insert(row);
+    if (error) throw error;
+    lastRow = row;
+    if ((await spendSoFar()) >= BUDGET_USD) throw new Error('budget_reached');
+  }
+  return { turns: turns.length, cost: total, final_has_draft: !!(lastRow && lastRow.draft) };
+}
+
 export default async function handler(req, res) {
   const token = process.env.EVAL_TOKEN;
   const given = String(req.query?.token || req.headers['x-eval-token'] || '');
@@ -128,6 +233,14 @@ export default async function handler(req, res) {
   try {
     const q = req.query || {};
     if (q.action === 'spend') return res.status(200).json({ spend_usd: Number((await spendSoFar()).toFixed(4)), budget_usd: BUDGET_USD });
+    if (q.action === 'plan' && q.kind === 'handoff') {
+      const { data } = await sb().from('eval_handoffs').select('id, split').order('id');
+      const hs = (data || []).filter(h => h.split === (q.split || 'dev'));
+      const jobs = [];
+      for (const h of hs) for (const m of String(q.models || 'sol').split(',')) for (const v of String(q.variants || 'prod').split(',')) jobs.push({ action: 'handoff', case: h.id, model: m, variant: v, batch: q.batch || 'h1' });
+      if (q.judge) for (const h of hs) jobs.push({ action: 'judgeh', case: h.id, batches: q.judge, label: q.label || 'judgeh1' });
+      return res.status(200).json({ jobs });
+    }
     if (q.action === 'plan') {
       const { data } = await sb().from('eval_cases').select('id, split, band, brief').order('id');
       const split = q.split || 'dev';
@@ -143,6 +256,30 @@ export default async function handler(req, res) {
       return res.status(200).json({ jobs: jobs.sort((a, b) => (a.action === 'brief' ? -1 : 0) - (b.action === 'brief' ? -1 : 0)) });
     }
     if ((await spendSoFar()) >= BUDGET_USD) return res.status(402).json({ error: 'budget_reached' });
+    if (q.action === 'handoff') {
+      const { data: h } = await sb().from('eval_handoffs').select('*').eq('id', Number(q.case)).maybeSingle();
+      if (!h) return res.status(404).json({ error: 'no such handoff' });
+      try { const r = await runHandoff(h, q.model, q.variant, q.batch || 'h1'); return res.status(200).json({ ok: true, action: 'handoff', case: h.id, model: q.model, variant: q.variant, cost: r.cost, turns: r.turns, draft: r.final_has_draft }); }
+      catch (err) { return res.status(200).json({ ok: false, action: 'handoff', case: h.id, error: String(err.message || err).slice(0, 300) }); }
+    }
+    if (q.action === 'judgeh') {
+      const { data: h } = await sb().from('eval_handoffs').select('*').eq('id', Number(q.case)).maybeSingle();
+      if (!h) return res.status(404).json({ error: 'no such handoff' });
+      const batches = String(q.batches || '').split(',').filter(Boolean);
+      const { data: runs } = await sb().from('eval_runs').select('variant, model, batch, draft, meta').eq('handoff_id', h.id).in('batch', batches);
+      const finals = (runs || []).filter(r => r.meta?.final);
+      if (!finals.length) return res.status(200).json({ ok: true, action: 'judgeh', case: h.id, cost: 0, skipped: true });
+      const cands = finals.map(r => ({ key: `${r.batch}|${r.model}|${r.variant}`, draft: r.draft || '(NO DRAFT WAS PRODUCED)', commentary: r.meta?.commentary_chars || 0 }));
+      let seed = h.id * 104729; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+      const letters = cands.map(x => ({ x, r: rnd() })).sort((a, b) => a.r - b.r).map((o, i) => ({ letter: String.fromCharCode(65 + i), ...o.x }));
+      const system = 'You are a strict, experienced editor of correspondence by a UK party wall surveyor. The author discussed a matter with an assistant and then asked for a draft. You are given the author\'s own words (the instructions), the email the author finally approved and sent (the target), and candidate drafts. For each candidate, work out what the author would have to change to turn it into the approved email, and count: missing (substantive points in the approved email that the candidate lacks), additions (statements, arguments, caveats or reservations in the candidate that the author did not ask for and the approved email lacks), repeats (the same point made more than once), wording (phrases that sound unlike the author, AI-like, over-formal, defensive or explanatory). Then rate effort from 0 (could be sent as it is) to 5 (needs a rewrite), say whether the strongest argument leads (true or false), and give one short sentence. Never reward length. Return only JSON: {"scores":{"A":{"missing":n,"additions":n,"repeats":n,"wording":n,"effort":n,"leads":true,"note":"..."}, ...}}.';
+      const user = `THE AUTHOR'S INSTRUCTIONS IN ORDER:\n${(h.turns || []).map((t, i) => `${i + 1}. ${t.text.slice(0, 1800)}`).join('\n')}\n\nAPPROVED EMAIL (the target):\n${h.accepted_email}\n\nCANDIDATES:\n${letters.map(l => `--- ${l.letter} ---\n${l.draft}`).join('\n\n')}`;
+      const out = await callModel(RATES.claude, { system, user, maxTokens: 4000 });
+      let parsed = null; try { parsed = JSON.parse(out.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); } catch { /* raw kept */ }
+      const cost = costOf(RATES.claude, out);
+      await sb().from('eval_runs').insert({ batch: q.label || 'judgeh1', handoff_id: h.id, variant: 'judge', provider: 'anthropic', model: RATES.claude.model, output: out.text, in_tokens: out.in, out_tokens: out.out, latency_ms: out.ms, cost_usd: cost, meta: { map: Object.fromEntries(letters.map(l => [l.letter, l.key])), scores: parsed?.scores || null, batches } });
+      return res.status(200).json({ ok: !!parsed, action: 'judgeh', case: h.id, cost, error: parsed ? null : 'judge output not JSON' });
+    }
     const { data: c } = await sb().from('eval_cases').select('*').eq('id', Number(q.case)).maybeSingle();
     if (!c) return res.status(404).json({ error: 'no such case' });
     if (q.action === 'brief') {
