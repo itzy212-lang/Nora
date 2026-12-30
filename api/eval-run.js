@@ -237,7 +237,10 @@ export default async function handler(req, res) {
       const { data } = await sb().from('eval_handoffs').select('id, split').order('id');
       const hs = (data || []).filter(h => h.split === (q.split || 'dev'));
       const jobs = [];
-      if (!q.judge) for (const h of hs) for (const m of String(q.models || 'sol').split(',')) for (const v of String(q.variants || 'prod').split(',')) jobs.push({ action: 'handoff', case: h.id, model: m, variant: v, batch: q.batch || 'h1' });
+      const { data: done } = await sb().from('eval_runs').select('handoff_id, model, variant, meta').eq('batch', q.batch || 'h1').not('handoff_id', 'is', null);
+      const finished = new Set((done || []).filter(r => r.meta?.final).map(r => `${r.handoff_id}|${r.model}|${r.variant}`));
+      const modelName = { sol: 'gpt-6.2-sol', terra: 'gpt-5.6-terra', claude: 'claude-sonnet-5-5' };
+      if (!q.judge) for (const h of hs) for (const m of String(q.models || 'sol').split(',')) for (const v of String(q.variants || 'prod').split(',')) { if (!finished.has(`${h.id}|${modelName[m] || m}|${v}`)) jobs.push({ action: 'handoff', case: h.id, model: m, variant: v, batch: q.batch || 'h1' }); }
       if (q.judge) for (const h of hs) jobs.push({ action: 'judgeh', case: h.id, batches: q.judge, label: q.label || 'judgeh1' });
       return res.status(200).json({ jobs });
     }
