@@ -17,6 +17,7 @@
 <body>
 <h1>Nora evaluation runner</h1>
 <p>Temporary test page. It runs the planned model calls one at a time and shows only counts and cost. No email text appears here and nothing is sent to anyone.</p>
+<div class="row" id="presets"></div>
 <div class="row">
   <input id="plan" value="split=dev&variants=prod,contract&models=sol&batch=dev1" size="52" aria-label="Plan">
   <button id="start">Run plan</button>
@@ -34,6 +35,17 @@
     const r = await fetch('/api/eval-run?' + new URLSearchParams({ token, ...params }).toString());
     return { status: r.status, body: await r.json().catch(() => ({})) };
   };
+  const PRESETS = [
+    ['A: Terra and Claude on dev set', 'split=dev&variants=prod,contract&models=terra,claude&batch=dev2'],
+    ['B: judge dev set (blind)', 'split=dev&variants=none&judge=dev1,dev2&label=judge-dev'],
+  ];
+  const extra = new URLSearchParams(location.search).get('presets');
+  if (extra) { try { for (const x of JSON.parse(extra)) PRESETS.push(x); } catch (e) {} }
+  for (const [label, plan] of PRESETS) {
+    const b = document.createElement('button'); b.textContent = label;
+    b.onclick = () => { $('plan').value = plan; $('start').click(); };
+    $('presets').appendChild(b);
+  }
   $('spend').onclick = async () => { const r = await call({ action: 'spend' }); log(JSON.stringify(r.body)); };
   $('stop').onclick = () => { stop = true; };
   $('start').onclick = async () => {
