@@ -200,13 +200,15 @@ export function computeAssistantMessagesFromResult(result, wantsDraft, projectId
   // A reply that is really a sendable email but came back as ordinary chat
   // text (no draft delimiters) is promoted to a draft, so it gets the same
   // copy / send / open-in-composer buttons as the first draft in the chat.
-  if (!result.draft && !result.documentText && !result.replyText && looksLikeEmailDraft(cleanReply(result.reply))) {
+  if (!result.draftOperation && !result.draft && !result.documentText && !result.replyText && looksLikeEmailDraft(cleanReply(result.reply))) {
     const parts = splitAssistantResponse(cleanReply(result.reply));
     if (parts.draft) {
       result = { ...result, draft: parts.draft, reply: [parts.brief, parts.after].filter(Boolean).join('\n\n') };
       wantsDraft = true;
     }
   }
+
+  if (result.draftOperation) wantsDraft = !!result.draft;
 
   if (!wantsDraft) {
     if (result.draft) {

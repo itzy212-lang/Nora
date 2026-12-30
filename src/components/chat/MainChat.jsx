@@ -639,6 +639,7 @@ export default function MainChat({ onOpenComposer, onClose }) {
     // "set this email up as a new project" make the page think a draft was asked for, and the draft branch below
     // never attaches the project card (18 Dec 2026: Nora said "press Confirm" and there was no card). If the
     // server returned a proposal, show it through the plain branch, which attaches the card.
+    if (result.draftOperation) wantsDraft = !!result.draft;
     if (!wantsDraft || (result.pending_project && !result.draft)) {
       if (result.draft) {
         setMessages(prev => [...prev, {
