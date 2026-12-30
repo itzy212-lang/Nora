@@ -237,7 +237,7 @@ export default async function handler(req, res) {
       const { data } = await sb().from('eval_handoffs').select('id, split').order('id');
       const hs = (data || []).filter(h => h.split === (q.split || 'dev'));
       const jobs = [];
-      for (const h of hs) for (const m of String(q.models || 'sol').split(',')) for (const v of String(q.variants || 'prod').split(',')) jobs.push({ action: 'handoff', case: h.id, model: m, variant: v, batch: q.batch || 'h1' });
+      if (!q.judge) for (const h of hs) for (const m of String(q.models || 'sol').split(',')) for (const v of String(q.variants || 'prod').split(',')) jobs.push({ action: 'handoff', case: h.id, model: m, variant: v, batch: q.batch || 'h1' });
       if (q.judge) for (const h of hs) jobs.push({ action: 'judgeh', case: h.id, batches: q.judge, label: q.label || 'judgeh1' });
       return res.status(200).json({ jobs });
     }
