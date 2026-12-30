@@ -138,7 +138,8 @@ export default async function handler(req, res) {
       for (const c of cases) {
         if (!c.brief) jobs.push({ action: 'brief', case: c.id });
       }
-      for (const c of cases) for (const m of models) for (const v of variants) jobs.push({ action: 'draft', case: c.id, model: m, variant: v, batch: q.batch || 'b1' });
+      if (q.variants !== 'none') for (const c of cases) for (const m of models) for (const v of variants) jobs.push({ action: 'draft', case: c.id, model: m, variant: v, batch: q.batch || 'b1' });
+      if (q.judge) for (const c of cases) jobs.push({ action: 'judge', case: c.id, batches: q.judge, label: q.label || 'judge1' });
       return res.status(200).json({ jobs: jobs.sort((a, b) => (a.action === 'brief' ? -1 : 0) - (b.action === 'brief' ? -1 : 0)) });
     }
     if ((await spendSoFar()) >= BUDGET_USD) return res.status(402).json({ error: 'budget_reached' });
@@ -166,6 +167,23 @@ export default async function handler(req, res) {
       const { error } = await sb().from('eval_runs').insert(row);
       if (error) throw error;
       return res.status(200).json({ ok: !row.error, action: 'draft', case: c.id, model: q.model, variant: q.variant, in: row.in_tokens, out: row.out_tokens, cached: row.cached_tokens, cost: row.cost_usd, error: row.error || null });
+    }
+    if (q.action === 'judge') {
+      const batches = String(q.batches || '').split(',').filter(Boolean);
+      const { data: runs } = await sb().from('eval_runs').select('variant, model, batch, draft').eq('case_id', c.id).in('batch', batches).not('draft', 'is', null);
+      const cands = (runs || []).map(r => ({ key: `${r.batch}|${r.model}|${r.variant}`, draft: r.draft }));
+      if (!cands.length) return res.status(200).json({ ok: true, action: 'judge', case: c.id, cost: 0, skipped: true });
+      // Deterministic shuffle so the judge cannot learn which model or variant a letter is.
+      let seed = c.id * 7919; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+      const shuffled = cands.map(x => ({ x, r: rnd() })).sort((a, b) => a.r - b.r).map(o => o.x);
+      const letters = shuffled.map((x, i) => ({ letter: String.fromCharCode(65 + i), ...x }));
+      const system = 'You are a strict, experienced editor of professional correspondence written by a UK party wall surveyor. You compare candidate drafts of one email. You never reward length: a shorter draft that makes the same points is better. Judge each draft on a 1 to 10 scale for each criterion: fidelity (every point in the notes is present and nothing material is added, invented or committed that the notes did not give; the status of estimates, proposals and agreements is kept), emphasis (the main point leads and supporting points are proportionate), economy (no repetition, no explaining what the reader already knows, no needless caveats), voice (natural, human, direct British English in a practising surveyor\'s voice, no AI phrasing or long dashes), usable (could be sent with no edits). The email actually sent by the author is given as a benchmark for tone and substance only; it is not perfect and need not be matched word for word. Return only JSON: {"scores":{"A":{"fidelity":n,"emphasis":n,"economy":n,"voice":n,"usable":n,"note":"one short sentence"}, ...}}.';
+      const user = `EMAIL BEING REPLIED TO:\n${(c.incoming_clean || '').slice(0, 2500)}\n\nTHE AUTHOR'S NOTES:\n${c.brief}\n\nBENCHMARK (what the author actually sent):\n${c.reference_clean}\n\nCANDIDATE DRAFTS:\n${letters.map(l => `--- ${l.letter} ---\n${l.draft}`).join('\n\n')}`;
+      const out = await callModel(RATES.claude, { system, user, maxTokens: 4000 });
+      let parsed = null; try { parsed = JSON.parse(out.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); } catch { /* stored raw below */ }
+      const cost = costOf(RATES.claude, out);
+      await sb().from('eval_runs').insert({ batch: q.label || 'judge1', case_id: c.id, variant: 'judge', provider: 'anthropic', model: RATES.claude.model, output: out.text, in_tokens: out.in, out_tokens: out.out, latency_ms: out.ms, cost_usd: cost, meta: { map: Object.fromEntries(letters.map(l => [l.letter, l.key])), scores: parsed?.scores || null, batches } });
+      return res.status(200).json({ ok: !!parsed, action: 'judge', case: c.id, cost, error: parsed ? null : 'judge output not JSON' });
     }
     return res.status(400).json({ error: 'unknown action' });
   } catch (err) {
