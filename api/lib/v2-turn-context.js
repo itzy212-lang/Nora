@@ -47,7 +47,11 @@ export function conversationMessages(chatHistory, { currentPrompt = '', keepEarl
   });
 }
 
-export function buildTurnPrompt({ prompt, positionText = '', currentDraft = '', earlierWording = '', modeHint = '', surface = '' }) {
+// For a conversation that began before the working position was kept: one line, once, asking for the record to be
+// built from the conversation already in the turns. Same operations and same integrity rules as any other update.
+export const BACKFILL_POSITION_NOTE = '(This conversation began before the working position was kept. In your position update for this reply, also record from our conversation so far what I have decided, argued, rejected or left open, as described under WORKING POSITION. Take it only from what I said or explicitly adopted; what other parties wrote is recorded as such.)';
+
+export function buildTurnPrompt({ prompt, positionText = '', currentDraft = '', earlierWording = '', modeHint = '', surface = '', backfillPosition = false }) {
   const parts = [];
   if (positionText) parts.push(`WORKING POSITION OF THIS CONVERSATION (the record kept from what we have discussed; my message below overrides it):\n${positionText}`);
   const draftHere = !!(currentDraft && String(currentDraft).trim()) && DRAFT_SURFACES_FOR_RULE.has(surface);
@@ -56,6 +60,7 @@ export function buildTurnPrompt({ prompt, positionText = '', currentDraft = '', 
   let out = String(prompt || '');
   if (parts.length) out = `${parts.join('\n\n---\n\n')}\n\n---\n\nMY MESSAGE:\n${out}`;
   if (draftHere && modeHint === 'draft') out = `${out}\n\n${amendmentRule({ hasPosition: !!positionText })}`;
+  if (backfillPosition) out = `${out}\n\n${BACKFILL_POSITION_NOTE}`;
   return out;
 }
 

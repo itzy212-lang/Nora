@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { emptyPosition, applyPositionOps, renderPosition, splitPositionOps, verifyNoLoss, POSITION_START, POSITION_END } from '../v2-working-position.js';
-import { conversationMessages, buildTurnPrompt, paragraphDelta, amendmentRule } from '../v2-turn-context.js';
+import { conversationMessages, buildTurnPrompt, paragraphDelta, amendmentRule, BACKFILL_POSITION_NOTE } from '../v2-turn-context.js';
 import { splitPatch, applyPatch, numberedDraft } from '../v2-draft-patch.js';
-import { addVersion, earlierWordingBlock } from '../v2-draft-versions.js';
+import { addVersion, earlierWordingBlock, versionsFromMessages } from '../v2-draft-versions.js';
+import { inferModeHint } from '../../ely-smart.js';
 
 const sentence = 'Any right to use or enclose upon either wall may have survived the demolition, continued while the land stayed unbuilt, passed to Mr Shah with the adjoining land, and still be exercisable for his proposed works; Mr French is to determine each of those separately.';
 
@@ -176,5 +177,38 @@ describe('turn context', () => {
   });
   it('counts surviving paragraphs without altering anything', () => {
     expect(paragraphDelta('One.\n\nTwo.\n\nThree.', 'One.\n\nTwo changed.\n\nThree.\n\nFour.')).toEqual({ previous_paragraphs: 3, new_paragraphs: 4, kept_word_for_word: 2, changed_or_removed: 1, added: 2 });
+  });
+});
+
+describe('older conversations (31 Dec 2026)', () => {
+  it('rebuilds versions from the drafts already saved in the conversation, oldest first, ignoring unmarked replies', () => {
+    const v = versionsFromMessages([
+      { role: 'user', content: 'x' },
+      { role: 'assistant', content: 'Note.\n<<<DRAFT>>>\nDear A,\n\nOne.\n<<<END_DRAFT>>>', created_at: '2026-12-30T15:25:00Z' },
+      { role: 'assistant', content: 'Just talking.' },
+      { role: 'assistant', content: '<<<DRAFT>>>\nDear A,\n\nOne.\n<<<END_DRAFT>>>' },
+      { role: 'assistant', content: '<<<DRAFT>>>\nDear A,\n\nTwo.\n<<<END_DRAFT>>>' },
+    ]);
+    expect(v.map(x => x.v)).toEqual([1, 2]);
+    expect(v[0].at).toBe('2026-12-30T15:25:00.000Z');
+    expect(versionsFromMessages(null)).toEqual([]);
+  });
+  it('asks once for the position to be built only when told to', () => {
+    expect(buildTurnPrompt({ prompt: 'Next.', modeHint: 'discuss', surface: 'project_chat', backfillPosition: true })).toContain(BACKFILL_POSITION_NOTE);
+    expect(buildTurnPrompt({ prompt: 'Next.', modeHint: 'discuss', surface: 'project_chat' })).toBe('Next.');
+  });
+});
+
+describe('a change to drafted wording is a drafting request when a draft exists', () => {
+  const body = { surface: 'project_chat', context: { previousDraft: 'Dear A,\n\nBody.' } };
+  const mode = (prompt, b = body) => inferModeHint('project_chat', prompt, { ...b, prompt });
+  it('the real miss and ordinary phrasings', () => {
+    expect(mode("Just one last little thing to change, which is where we put we accept. That the original wall between numbers was once a party wall. Don't make that so definitive. Say, may once have been a party wall.")).toBe('draft');
+    for (const p of ['Reword the second paragraph.', 'Say fine instead of acceptable.', 'Soften that a bit.', 'Where you put the deadline, make it Friday.']) expect(mode(p)).toBe('draft');
+  });
+  it('questions and discussion stay discussion, and nothing changes without a current draft', () => {
+    expect(mode('What do you think of his last email?')).toBe('discuss');
+    expect(mode('Let us discuss the fee point.')).toBe('discuss');
+    expect(mode('Reword the second paragraph.', { surface: 'project_chat' })).toBe('discuss');
   });
 });

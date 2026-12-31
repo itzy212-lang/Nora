@@ -22,7 +22,7 @@ import { conversationMessages, buildTurnPrompt, paragraphDelta, DRAFT_SURFACES_F
 import { POSITION_SURFACES, splitPositionOps, applyPositionOps, renderPosition, verifyNoLoss } from './lib/v2-working-position.js';
 import { loadSessionState, saveSessionState } from './lib/v2-session-state.js';
 import { splitPatch, applyPatch } from './lib/v2-draft-patch.js';
-import { addVersion, earlierWordingBlock } from './lib/v2-draft-versions.js';
+import { addVersion, earlierWordingBlock, versionsFromMessages } from './lib/v2-draft-versions.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 import { reportStatus, withProgress } from './lib/progress.js';
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
@@ -1448,6 +1448,16 @@ async function runV2Pipeline({
   }
   const workingMemory = assembleWorkingMemory(rawSources, workingMemoryOptions);
 
+  // A conversation that began before versions were kept: rebuild them from the drafts saved in the conversation, so earlier
+  // wording can still be restored or compared. Done once; saved with the rest below.
+  if (sessionState && !sessionState.versions.length) {
+    try {
+      const { data: saved } = await getSupabase().from('ai_messages').select('role, content, created_at').eq('session_id', sessionId).eq('role', 'assistant').order('created_at', { ascending: true }).limit(300);
+      sessionState.versions = versionsFromMessages(saved);
+      if (sessionState.versions.length) sessionState.backfilled = true;
+    } catch { /* best effort */ }
+  }
+  const backfillPosition = !!sessionState && !sessionState.position.entries.length && (Array.isArray(chatHistory) ? chatHistory.filter((m) => typeof m?.content === 'string' && m.content.trim() && m.content.trim() !== String(prompt || '').trim()).length >= 2 : false);
   const positionText = sessionState ? renderPosition(sessionState.position) : '';
   const earlierWording = sessionState && draftInTurn ? earlierWordingBlock(sessionState.versions, confirmedDraftText) : '';
 
@@ -1514,7 +1524,7 @@ async function runV2Pipeline({
     const baseMessages = [
       { role: 'system', content: systemPrompt },
       ...conversationMessages(chatHistory, { currentPrompt: prompt, keepEarlierDrafts: !stateActive, currentDraftSupplied: draftInTurn }),
-      { role: 'user', content: buildTurnPrompt({ prompt, positionText, currentDraft: draftInTurn ? confirmedDraftText : '', earlierWording, modeHint, surface }) },
+      { role: 'user', content: buildTurnPrompt({ prompt, positionText, currentDraft: draftInTurn ? confirmedDraftText : '', earlierWording, modeHint, surface, backfillPosition }) },
     ];
     // A change to part of the current draft comes back as a patch; it is applied here to the stored draft, so every
     // paragraph it does not name is kept exactly. A patch that cannot be applied is dropped, which leaves no draft and
@@ -1582,7 +1592,7 @@ async function runV2Pipeline({
 
   // Save what is kept for this conversation: the updated position and, when a draft came back, its version. A draft made
   // before versions were kept is stored first as the earlier version.
-  if (stateActive && (updatedPosition || splitDraft)) {
+  if (stateActive && (updatedPosition || splitDraft || sessionState.backfilled)) {
     let versions = sessionState.versions;
     if (splitDraft) {
       if (!versions.length && confirmedDraftText) versions = addVersion(versions, confirmedDraftText);
@@ -2268,7 +2278,18 @@ function looksLikeAmendmentInstruction(prompt = '') {
     // message that was unmistakably a targeted amendment instruction.
     /\b(one|1|a|single) (minor|small|quick) (change|amendment|tweak|edit)\b/i.test(p) ||
     /\bjust (that one|this one|that|this)\b/i.test(p) ||
-    /\bonly (change|amend) (that|this|the)\b/i.test(p)
+    /\bonly (change|amend) (that|this|the)\b/i.test(p) ||
+    // 31 Dec 2026 (real miss in a new Project Chat: "Just one last little thing to change, which is where we put we
+    // accept ... Don't make that so definitive. Say, may once have been ...", classed as discussion, so the model was
+    // not given the amendment instructions and answered with an unmarked draft plus a note). Everyday ways of asking for
+    // a change to wording that is already drafted; only reached when a confirmed current draft exists.
+    /\b(little|last|small|minor|quick|one more|other) (thing|change|tweak|edit|amendment|point)\b/i.test(p) ||
+    /\bthing to change\b/i.test(p) ||
+    /\b(re-?word|rephrase|replace|swap|soften|tone down|tighten|simplify|shorten|lengthen|expand|reorder)\b/i.test(p) ||
+    /\b(don'?t|do not) (make|say|put|write|state) (that|it|this)\b/i.test(p) ||
+    /\b(say|put|write|use|call it|make it say|change (it )?to)\b[^.?!]{0,80}\binstead\b/i.test(p) ||
+    /\bwhere (we|you|i) (put|said|say|wrote|write|have|had)\b/i.test(p) ||
+    /\b(that|this) (paragraph|sentence|line|bit|part|wording|clause)\b/i.test(p)
   );
 }
 

@@ -45,3 +45,15 @@ export function earlierWordingBlock(versions, currentDraft, { maxChars = 20000 }
   const index = list.map((v) => `v${v.v} ${String(v.at).slice(11, 16)}`).join(', ');
   return `EARLIER WORDING OF THIS DRAFT (reference only. Use it if I ask you to restore, compare or recover earlier wording. It is never a source of positions.)\nVersions so far: ${index}. The current draft is v${cur.v}.\nParagraphs that were in earlier versions but are not in the current draft, newest first, with the versions they appeared in:\n${lines.join('\n\n')}${omitted ? `\n\n(${omitted} older paragraphs omitted for length.)` : ''}`;
 }
+
+// A conversation that began before versions were kept: build them from the drafts already saved in it (marked drafts in
+// Nora's own messages, oldest first). `messages` is [{ role, content, created_at? }].
+export function versionsFromMessages(messages) {
+  let out = [];
+  for (const m of Array.isArray(messages) ? messages : []) {
+    if (!m || m.role !== 'assistant' || typeof m.content !== 'string') continue;
+    const found = m.content.match(/<<<DRAFT>>>([\s\S]*?)<<<END_DRAFT>>>/);
+    if (found && found[1].trim()) out = addVersion(out, found[1], m.created_at ? new Date(m.created_at).toISOString() : undefined);
+  }
+  return out;
+}
