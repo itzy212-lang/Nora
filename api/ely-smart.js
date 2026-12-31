@@ -18,6 +18,11 @@ import { assembleWorkingMemory, CATEGORY_BUDGETS, extractConfirmedProjectAnchors
 import { buildSenderFilter, buildOwnerFilter, buildNamePairsFilter } from './lib/sender-search.js';
 import { extractEmailSenderFromPrompt, emailRequestPrompt, candidateNamePairs } from './lib/email-request.js';
 import { resolveContacts } from './lib/user-contacts.js';
+import { conversationMessages, buildTurnPrompt, paragraphDelta, DRAFT_SURFACES_FOR_RULE } from './lib/v2-turn-context.js';
+import { POSITION_SURFACES, splitPositionOps, applyPositionOps, renderPosition, verifyNoLoss } from './lib/v2-working-position.js';
+import { loadSessionState, saveSessionState } from './lib/v2-session-state.js';
+import { splitPatch, applyPatch } from './lib/v2-draft-patch.js';
+import { addVersion, earlierWordingBlock } from './lib/v2-draft-versions.js';
 import { assembleV2Prompt, splitDraftFromCommentary, splitNewProjectProposal, splitNewAoProposal, splitNewContactProposal, DRAFT_REPAIR_INSTRUCTION } from './lib/v2-prompt-assembly.js';
 import { reportStatus, withProgress } from './lib/progress.js';
 import { PROMPT_CACHE_OPTIONS, withCachePrefixes, isCacheOptionError } from './lib/prompt-cache.js';
@@ -1137,7 +1142,6 @@ async function logStage1Diagnostics({ projectId, userId, surface, userPrompt, di
 async function loadV2Sources({ userId }) {
   const sb = getSupabase();
   if (!sb) return { universalBrain: null, defaultVoiceProfile: null, userBrainV2: null };
-
   const [ubRes, dvpRes, ubv2Res] = await Promise.all([
     sb.from('ai_instruction_sets').select('system_prompt').eq('name', 'universal_brain_v2').maybeSingle(),
     sb.from('ai_instruction_sets').select('system_prompt').eq('name', 'default_voice_profile_v2').maybeSingle(),
@@ -1164,7 +1168,7 @@ async function runV2Pipeline({
   userId, surface, modeHint, prompt, representation, effectiveProjectId,
   projectBundle, scopedEmailContext, chatHistory, hasExplicitEmailSelection,
   confirmedDraftText, draftingExamples, domainKnowledgeText, contactsContext,
-  clauseLibraryMatches, inboxSearchContext,
+  clauseLibraryMatches, inboxSearchContext, sessionId = null,
 }) {
   const t0 = Date.now();
   const { universalBrain, defaultVoiceProfile, userBrainV2 } = await loadV2Sources({ userId });
@@ -1382,6 +1386,14 @@ async function runV2Pipeline({
       evidential_status: 'prior_project_chat_recency_based', // interim mechanism — recency-based, not relevance-ranked; stated explicitly rather than implied
     }));
 
+  // 30 Dec 2026: what is kept for this conversation (working position and draft versions), for conversational surfaces with
+  // a verified session. Read here, updated from the model's own reply below: no extra model call.
+  const positionActive = POSITION_SURFACES.has(surface) && !!sessionId;
+  const sessionState = positionActive ? await loadSessionState(getSupabase(), sessionId, userId) : null;
+  const stateActive = !!sessionState;
+  // The current draft travels with the user's turn (numbered, so an amendment can name paragraphs) instead of as a memory item.
+  const draftInTurn = !!(confirmedDraftText && String(confirmedDraftText).trim()) && DRAFT_SURFACES_FOR_RULE.has(surface);
+
   const rawSources = {
     currentInstruction: prompt ? [{ id: 'current_instruction', content: prompt, evidential_status: 'current_request' }] : [],
     // Fixed 13 Oct 2026: scoped emails arrive already normalised (date/from, not
@@ -1399,7 +1411,7 @@ async function runV2Pipeline({
     keywordMatches,
     // Protects the most recent accepted draft from the chatHistory
     // per-category cap, so a minor-amendment request can never lose it.
-    currentDraftState: extractCurrentDraftState(confirmedDraftText),
+    currentDraftState: draftInTurn ? [] : extractCurrentDraftState(confirmedDraftText),
     // Mechanical extraction only — matches AO name/address substrings
     // against the current request + selected email text, never infers
     // which party is "relevant". See v2-working-memory.js.
@@ -1416,7 +1428,7 @@ async function runV2Pipeline({
     projectMemory: [...directProjectMemory, ...supplementalMemoryFromSearch],
     projectDocuments,
     projectChatHistory,
-    chatHistory: (chatHistory || []).slice(-40).map((m, i) => ({ id: `history_${i}`, content: `${m.role}: ${m.content}` })),
+    // 30 Dec 2026: the conversation is no longer flattened into the system prompt; it is sent as turns (v2-turn-context.js).
   };
   // When the user named a correspondent, all of that person's emails (up to 40)
   // are the evidence being asked for, so the thread category gets headroom for
@@ -1436,6 +1448,9 @@ async function runV2Pipeline({
   }
   const workingMemory = assembleWorkingMemory(rawSources, workingMemoryOptions);
 
+  const positionText = sessionState ? renderPosition(sessionState.position) : '';
+  const earlierWording = sessionState && draftInTurn ? earlierWordingBlock(sessionState.versions, confirmedDraftText) : '';
+
   const { prompt: systemPrompt, sections, cachePrefixes } = assembleV2Prompt({
     universalBrain,
     effectiveVoice,
@@ -1448,6 +1463,7 @@ async function runV2Pipeline({
     contactsContext,
     clauseLibraryMatches,
     inboxSearchContext,
+    workingPositionContract: stateActive,
   });
 
   const mainModelConfig = modelFor('chat_main');
@@ -1497,9 +1513,20 @@ async function runV2Pipeline({
   try {
     const baseMessages = [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: prompt },
+      ...conversationMessages(chatHistory, { currentPrompt: prompt, keepEarlierDrafts: !stateActive, currentDraftSupplied: draftInTurn }),
+      { role: 'user', content: buildTurnPrompt({ prompt, positionText, currentDraft: draftInTurn ? confirmedDraftText : '', earlierWording, modeHint, surface }) },
     ];
-    replyText = await callModel(baseMessages);
+    // A change to part of the current draft comes back as a patch; it is applied here to the stored draft, so every
+    // paragraph it does not name is kept exactly. A patch that cannot be applied is dropped, which leaves no draft and
+    // triggers the guaranteed-draft repair below (the existing, conditional second call).
+    const resolvePatch = (text) => {
+      const sp = splitPatch(text);
+      if (!sp.found) return text;
+      const merged = draftInTurn && sp.ops ? applyPatch(confirmedDraftText, sp.ops) : null;
+      if (!merged) { console.warn('[nora-v2] patch could not be applied exactly; dropped'); return sp.reply; }
+      return `${sp.before.trimEnd()}\n\n<<<DRAFT>>>\n${merged}\n<<<END_DRAFT>>>${sp.after ? `\n\n${sp.after.trim()}` : ''}`.trim();
+    };
+    replyText = resolvePatch(await callModel(baseMessages));
     // 3 Dec 2026: a drafting request must always end with an actual draft. If the reply has no draft between the
     // fixed markers (the model only commented, skipped the markers, or spent its whole budget thinking), ask once
     // more, in the same conversation, for just the draft. Mechanical: it checks for the markers, never judges the
@@ -1513,12 +1540,26 @@ async function runV2Pipeline({
       ];
       const repaired = await callModel(repairMessages);
       // The first reply (commentary with no draft) is dropped: it would only repeat or contradict the draft.
-      replyText = splitDraftFromCommentary(repaired).draft ? repaired : (replyText || repaired);
+      const repairedText = resolvePatch(repaired);
+      replyText = splitDraftFromCommentary(repairedText).draft ? repairedText : (replyText || repairedText);
     }
   } catch (err) {
     console.warn('[nora-v2] model call failed, no fallback model used:', err.message);
     fallbackOccurred = false; // explicitly: this codebase never silently falls back to another model for V2
     throw err;
+  }
+
+  // The working position block is taken out of the reply whether or not it was asked for. When the position is active the
+  // operations are applied (bookkeeping only; nothing here reads the content) and saved with the draft version below.
+  let updatedPosition = null;
+  {
+    const { reply: withoutPosition, ops, found } = splitPositionOps(replyText);
+    if (found) replyText = withoutPosition;
+    if (stateActive && ops) {
+      const next = applyPositionOps(sessionState.position, ops);
+      if (verifyNoLoss(sessionState.position, next)) updatedPosition = next;
+      else console.warn('[nora-v2] working position update would have lost an entry; not applied');
+    }
   }
 
   // Mechanical split only — a fixed-delimiter extraction, not a judgement
@@ -1539,6 +1580,18 @@ async function runV2Pipeline({
     : { reply: projectSplit.reply, proposal: null };
   const { reply: splitReply, draft: splitDraft } = splitDraftFromCommentary(contactSplit.reply);
 
+  // Save what is kept for this conversation: the updated position and, when a draft came back, its version. A draft made
+  // before versions were kept is stored first as the earlier version.
+  if (stateActive && (updatedPosition || splitDraft)) {
+    let versions = sessionState.versions;
+    if (splitDraft) {
+      if (!versions.length && confirmedDraftText) versions = addVersion(versions, confirmedDraftText);
+      versions = addVersion(versions, splitDraft);
+    }
+    const saved = await saveSessionState(getSupabase(), sessionId, userId, { metadata: sessionState.metadata, position: updatedPosition || sessionState.position, versions });
+    if (!saved) console.warn('[nora-v2] conversation state not saved');
+  }
+
   const diagnostics = buildDiagnosticsEnvelope({
     architectureVersion: 'v2',
     modelReturned,
@@ -1553,7 +1606,7 @@ async function runV2Pipeline({
     contextExcluded: workingMemory.excluded,
     goldStandardExampleId: goldStandardBlock?.exampleId || null,
     fallbackOccurred,
-    validationResult: null,
+    validationResult: (confirmedDraftText && splitDraft) ? { status: 'recorded', paragraphs: paragraphDelta(confirmedDraftText, splitDraft) } : null,
   });
 
   try {
@@ -4011,6 +4064,7 @@ IMPORTANT: Include at the very end of your response, on its own line, this JSON 
           scopedEmailContext,
           hasExplicitEmailSelection: !!(suppliedEmailContext || body.threadId || body.emailId || body.emailContext?.threadId || body.emailContext?.id),
           chatHistory: body.chatHistory || [],
+          sessionId: typeof body.sessionId === 'string' ? body.sessionId : null,
           confirmedDraftText: confirmedDraftFromBody(body),
           draftingExamples,
           domainKnowledgeText: [brain?.knowledge_layer?.system_prompt || '', statutoryReferenceText || ''].filter(Boolean).join('\n\n') || null,

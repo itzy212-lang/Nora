@@ -177,3 +177,11 @@ describe('a note written inside the draft markers never stays in the draft', () 
     expect(splitDraftFromCommentary(`<<<DRAFT>>>\n${email}\nItzik\n<<<END_DRAFT>>>`).draft).toBe(email + '\nItzik');
   });
 });
+
+describe('draft surface contract (30 Dec 2026)', () => {
+  it('the draft surface contract no longer invites additional points outside the markers but still allows a flag after the draft', () => {
+    const c = buildSurfaceContract('project_chat', 'draft');
+    expect(c).not.toMatch(/possible additional point/);
+    expect(c).toMatch(/a concern or flag goes after the draft/);
+  });
+});

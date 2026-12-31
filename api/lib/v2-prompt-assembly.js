@@ -1,6 +1,7 @@
 // api/lib/v2-prompt-assembly.js
 //
 // Final ordered assembly into the single prompt sent to Terra.
+import { POSITION_CONTRACT } from './v2-working-position.js';
 
 // Fixed 2026-09-03, real, directly-evidenced problem reported live:
 // the Draft with Nora surface contract's own rules were actively
@@ -108,12 +109,12 @@ function buildSurfaceContract(surface, modeHint) {
   // Chat needs its own, separate draft-mode contract that keeps that
   // behaviour rather than reusing Draft with Nora's.
   if (surface === 'project_chat' && isDraft) {
-    return 'SURFACE: Project Chat, draft mode. You are the professional assistant, not the appointed surveyor. Write the actual draft now, using the agreed position from the discussion or the user\'s direct instruction if they simply asked for a draft. Task scope, what to include or leave out, tone, how to refer to people, revisions and corrections are governed by the Universal Brain and the effective voice profile, which are not repeated here. If a fact the draft needs is genuinely available in this prompt (a date, a figure, a name, a prior email\'s content), use it -- do not leave it out or ask the user to repeat it. If a fact is genuinely not available anywhere in this prompt, do not invent it -- say plainly what is missing rather than guessing. Write the email or document itself, addressed to the correct, actual recipient already established in the discussion -- never default to the most recently mentioned name if the conversation has been clear about who this is actually going to.\n\nOUTPUT FORMAT -- REQUIRED: wrap the clean, ready-to-send draft text -- and nothing else -- between the exact markers <<<DRAFT>>> and <<<END_DRAFT>>>, on their own lines. Any analysis, reasoning, or possible additional point belongs entirely outside those markers. The text between the markers must be sendable exactly as written, with no headers, labels, or commentary mixed in. A drafting request always ends with a draft: a concern or flag goes after the draft and never replaces or delays it.';
+    return 'SURFACE: Project Chat, draft mode. You are the professional assistant, not the appointed surveyor. Write the actual draft now, using the agreed position from the discussion or the user\'s direct instruction if they simply asked for a draft. Task scope, what to include or leave out, tone, how to refer to people, revisions and corrections are governed by the Universal Brain and the effective voice profile, which are not repeated here. If a fact the draft needs is genuinely available in this prompt (a date, a figure, a name, a prior email\'s content), use it -- do not leave it out or ask the user to repeat it. If a fact is genuinely not available anywhere in this prompt, do not invent it -- say plainly what is missing rather than guessing. Write the email or document itself, addressed to the correct, actual recipient already established in the discussion -- never default to the most recently mentioned name if the conversation has been clear about who this is actually going to.\n\nOUTPUT FORMAT -- REQUIRED: wrap the clean, ready-to-send draft text -- and nothing else -- between the exact markers <<<DRAFT>>> and <<<END_DRAFT>>>, on their own lines. The text between the markers must be sendable exactly as written, with no headers, labels, or commentary mixed in. A drafting request always ends with a draft: a concern or flag goes after the draft and never replaces or delays it.';
   }
   if (isDraft) {
     return `SURFACE: Draft with Nora. This is primarily an email reply and correspondence drafting surface. Write the email the authenticated user would actually send, not a polished generic business-email version of their instruction. Use the incoming email, thread and the user's notes or dictation. Task scope, what to include or leave out, tone, how to refer to people, revisions and corrections are governed by the Universal Brain and the effective voice profile, which are not repeated here.
 
-OUTPUT FORMAT -- REQUIRED: wrap the clean, ready-to-send draft text -- and nothing else -- between the exact markers <<<DRAFT>>> and <<<END_DRAFT>>>, on their own lines. Any analysis, reasoning, or possible additional point belongs entirely outside those markers. The text between the markers must be sendable exactly as written, with no headers, labels, or commentary mixed in. A drafting request always ends with a draft: a concern or flag goes after the draft and never replaces or delays it.`;
+OUTPUT FORMAT -- REQUIRED: wrap the clean, ready-to-send draft text -- and nothing else -- between the exact markers <<<DRAFT>>> and <<<END_DRAFT>>>, on their own lines. The text between the markers must be sendable exactly as written, with no headers, labels, or commentary mixed in. A drafting request always ends with a draft: a concern or flag goes after the draft and never replaces or delays it.`;
   }
   return `SURFACE: ${surface || 'unknown'}, mode: ${modeHint || 'discuss'}.`;
 }
@@ -260,11 +261,11 @@ function splitNewAoProposal(rawText) {
 // output worse rather than better, revert this specific commit — it
 // changes only this constant, nothing else.
 const FINAL_VALIDATION_INSTRUCTION =
-  'Before returning your response, confirm internally: it answers the actual request; the user\'s objective is preserved; representation is correct; factual claims are supported; nothing has been invented; the effective user voice is preserved; the draft does not contradict itself, repeat itself or expand unnecessarily; the draft follows the user\'s instruction exactly, and any conflict with earlier correspondence is in a separate note after the draft rather than resolved by changing the instruction; a short email has remained short; any supported unrequested suggestion has been kept separate. Confirm it contains only what the user asked to be communicated, with no private analysis from earlier discussion and no retrieved fact the recipient does not need. Only for correspondence genuinely requiring a strategic argument, check that the controlling argument is appropriately prominent; for routine correspondence, preserve the requested substance and stop. Then check every name of a real person and every date or time stated for an appointment, inspection or call against the project or thread data, following REFERRING TO PEOPLE IN CORRESPONDENCE and DICTATION AND FACTUAL CONSISTENCY in the Universal Brain.';
+  'Before returning your response, confirm internally: it answers the actual request; the user\'s objective is preserved; representation is correct; factual claims are supported; nothing has been invented; the effective user voice is preserved; the draft does not contradict itself, repeat itself or expand unnecessarily; the draft follows the user\'s instruction exactly, and any conflict with earlier correspondence is in a separate note after the draft rather than resolved by changing the instruction; a short email has remained short. Confirm it contains only what the user asked to be communicated, with no private analysis from earlier discussion and no retrieved fact the recipient does not need. Only for correspondence genuinely requiring a strategic argument, check that the controlling argument is appropriately prominent; for routine correspondence, preserve the requested substance and stop. Then check every name of a real person and every date or time stated for an appointment, inspection or call against the project or thread data, following REFERRING TO PEOPLE IN CORRESPONDENCE and DICTATION AND FACTUAL CONSISTENCY in the Universal Brain.';
 
-function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, domainKnowledge, workingMemory, surface, modeHint, representationLock, contactsContext, clauseLibraryMatches, inboxSearchContext, now = new Date() }) {
+function assembleV2Prompt({ workingPositionContract = false, universalBrain, effectiveVoice, goldStandardBlock, domainKnowledge, workingMemory, surface, modeHint, representationLock, contactsContext, clauseLibraryMatches, inboxSearchContext, now = new Date() }) {
   const sections = [];
-  sections.push({ name: 'universal_brain', content: universalBrain || '' });
+  sections.push({ name: 'universal_brain', content: universalBrain });
   // 20 Dec 2026: the user's voice now comes BEFORE the representation lock. The voice is the same on every request for a
   // user; the lock changes per project. Putting the unchanging text first lets the prompt cache cover both the brain and
   // the voice (api/lib/prompt-cache.js). Only the order changed; the wording of each part is untouched.
@@ -288,10 +289,13 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   const standingMemory = standingItems.filter((item) => item.category === 'projectMemory');
   if (standingFacts.length) sections.push({ name: 'project_standing_context', content: standingFacts.map(formatMemoryItem).join('\n\n---\n\n') });
   const todayStr = new Date(now).toISOString().slice(0, 10);
-  const memoryLine = (item) => `[${String(item.date || 'undated').slice(0, 10)}] ${String(item.content || '').replace(/\s*\n\s*/g, ' ').trim()}`;
+  // 30 Dec 2026: every line says where the fact came from, so a fact taken from the user's own sent email (their position
+  // on that date) is not confused with something another party asserted or with a note the user wrote.
+  const SOURCE_TAGS = { email_sent: 'sent by you', email_received: 'received', user_note: 'your note' };
+  const memoryLine = (item) => `[${String(item.date || 'undated').slice(0, 10)}${SOURCE_TAGS[item.author] ? ' · ' + SOURCE_TAGS[item.author] : ''}] ${String(item.content || '').replace(/\s*\n\s*/g, ' ').trim()}`;
   const settledMemory = standingMemory.filter((item) => !item.date || String(item.date).slice(0, 10) < todayStr);
   const todayMemory = standingMemory.filter((item) => item.date && String(item.date).slice(0, 10) >= todayStr);
-  if (settledMemory.length) sections.push({ name: 'project_memory_settled', content: `PROJECT MEMORY: facts stored from this project's emails and notes, newest first. Each line begins with its date.\n${settledMemory.map(memoryLine).join('\n')}` });
+  if (settledMemory.length) sections.push({ name: 'project_memory_settled', content: `PROJECT MEMORY: facts stored from this project's emails and notes, newest first. Each line begins with its date and where it came from: "sent by you" is an email you sent (your position on that date, replaced by anything you have said since), "received" is an email from another party (what they assert, not established fact), "your note" is a note you wrote.\n${settledMemory.map(memoryLine).join('\n')}` });
   if (todayMemory.length) sections.push({ name: 'project_memory_today', content: `PROJECT MEMORY ADDED TODAY:\n${todayMemory.map(memoryLine).join('\n')}` });
   if (goldStandardBlock?.text) sections.push({ name: 'gold_standard_examples', content: goldStandardBlock.text });
   if (domainKnowledge) sections.push({ name: 'domain_knowledge', content: domainKnowledge });
@@ -350,6 +354,7 @@ function assembleV2Prompt({ universalBrain, effectiveVoice, goldStandardBlock, d
   // not the parallel V1 codepath those fixes lived in, is what
   // actually runs for main_chat. Wired directly in now.
   if (inboxSearchContext) sections.push({ name: 'inbox_calendar_search', content: inboxSearchContext });
+  if (workingPositionContract) sections.push({ name: 'working_position_contract', content: POSITION_CONTRACT });
   sections.push({ name: 'surface_contract', content: buildSurfaceContract(surface, modeHint) });
   sections.push({ name: 'final_validation', content: FINAL_VALIDATION_INSTRUCTION });
   const SECTION_SEPARATOR = '\n\n---\n\n';

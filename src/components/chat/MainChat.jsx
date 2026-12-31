@@ -10,6 +10,7 @@ import NewProjectCard from './NewProjectCard';
 import NewContactCard from './NewContactCard';
 import SaveToProjectBar, { looksLikeLetter } from './SaveToProjectBar';
 import { uid } from '../../utils/formatters';
+import { latestConfirmedDraft } from '../../utils/editorialDraftState.js';
 import sb from '../../supabaseClient';
 
 const ACTIVE_SESSION_KEY = 'ely_main_chat_active_session_id';
@@ -546,7 +547,7 @@ export default function MainChat({ onOpenComposer, onClose }) {
       const bundle = await loadSession(chat.id);
       setMessages(bundle?.messages || []);
       setActiveChatId(chat.id);
-      setLastDraft('');
+      setLastDraft(latestConfirmedDraft(bundle?.messages));
       setSidebarOpen(false);
 
       try {

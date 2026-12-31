@@ -9,6 +9,7 @@ import UnifiedVoice from '../shared/UnifiedVoice';
 import VoiceInput from '../shared/VoiceInput';
 import DictationOverlay from '../shared/DictationOverlay';
 import { uid } from '../../utils/formatters';
+import { latestConfirmedDraft } from '../../utils/editorialDraftState.js';
 import { supabase } from '../../supabaseClient';
 
 // ── Project brain helpers ─────────────────────────────────────────────────
@@ -325,13 +326,16 @@ export default function ProjectChat({ project, onOpenComposer, onClose }) {
       if (savedActive?.messages?.length) {
         setActiveSessionId(savedActive.id || uid());
         setMessages(savedActive.messages || []);
+        setLastDraft(latestConfirmedDraft(savedActive.messages));
       } else {
         setActiveSessionId(uid());
         setMessages([]);
+        setLastDraft('');
       }
     } catch {
       setSessions([]);
       setMessages([]);
+      setLastDraft('');
       setActiveSessionId(uid());
     }
   }, [projectId]);
@@ -448,7 +452,7 @@ export default function ProjectChat({ project, onOpenComposer, onClose }) {
     setInput('');
     setAttachments([]);
     setUploadError('');
-    setLastDraft('');
+    setLastDraft(latestConfirmedDraft(session.messages));
     resetSession();
   }, [resetSession, stopVoice]);
 
@@ -494,7 +498,9 @@ export default function ProjectChat({ project, onOpenComposer, onClose }) {
       // messages visible.
       if (deletedSet.has(activeSessionId)) {
         setMessages([]);
+        setLastDraft('');
         setActiveSessionId(uid());
+        resetSession();
       }
 
       if (data.failed?.length) {
@@ -505,7 +511,7 @@ export default function ProjectChat({ project, onOpenComposer, onClose }) {
       console.error('[ProjectChat] delete sessions failed:', err.message);
       return { deleted: [], failed: sessionIds.map(id => ({ session_id: id, reason: err.message })) };
     }
-  }, [activeSessionId]);
+  }, [activeSessionId, resetSession]);
 
   const handleFilesSelected = useCallback(async (event) => {
     const files = Array.from(event.target.files || []);

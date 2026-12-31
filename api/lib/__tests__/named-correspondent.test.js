@@ -54,6 +54,7 @@ describe('duplicates and evidence headers', () => {
     const h = emailEvidenceHeader({ date: '2026-09-14T08:33:44Z', from: 'John Kelly', subject: 'S', direction: 'incoming' });
     expect(h).toContain('Date: 2026-09-14');
     expect(h).toContain('From: John Kelly');
-    expect(h).toContain('Direction: incoming');
+    expect(h).toContain('Source: received from another party');
+    expect(emailEvidenceHeader({ date: '2026-09-14', from: 'Me', direction: 'outgoing' })).toContain('Source: sent by the user');
   });
 });
