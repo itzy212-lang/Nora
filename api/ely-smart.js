@@ -1142,12 +1142,8 @@ async function logStage1Diagnostics({ projectId, userId, surface, userPrompt, di
 async function loadV2Sources({ userId }) {
   const sb = getSupabase();
   if (!sb) return { universalBrain: null, defaultVoiceProfile: null, userBrainV2: null };
-
-  // 30 Dec 2026 (development branch): the reduced brain is a separate, inactive row, so production, which reads only
-  // 'universal_brain_v2', is unaffected. If the candidate row is absent the live row is used. At merge the candidate's
-  // text is promoted into 'universal_brain_v2' (with a dated backup row) and this lookup returns to a single name.
   const [ubRes, dvpRes, ubv2Res] = await Promise.all([
-    sb.from('ai_instruction_sets').select('name, system_prompt').in('name', ['universal_brain_v2_candidate_20261230', 'universal_brain_v2']),
+    sb.from('ai_instruction_sets').select('system_prompt').eq('name', 'universal_brain_v2').maybeSingle(),
     sb.from('ai_instruction_sets').select('system_prompt').eq('name', 'default_voice_profile_v2').maybeSingle(),
     userId
       ? sb.from('user_brain_v2').select('*').eq('user_id', userId).maybeSingle()
@@ -1155,7 +1151,7 @@ async function loadV2Sources({ userId }) {
   ]);
 
   return {
-    universalBrain: (ubRes?.data || []).find((r) => r.name === 'universal_brain_v2_candidate_20261230')?.system_prompt || (ubRes?.data || []).find((r) => r.name === 'universal_brain_v2')?.system_prompt || null,
+    universalBrain: ubRes?.data?.system_prompt || null,
     defaultVoiceProfile: dvpRes?.data?.system_prompt || null,
     userBrainV2: ubv2Res?.data || null,
   };

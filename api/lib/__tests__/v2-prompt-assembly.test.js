@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { withoutCommentaryRules, assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, DRAFT_REPAIR_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END } from '../v2-prompt-assembly.js';
+import { assembleV2Prompt, buildSurfaceContract, splitDraftFromCommentary, DRAFT_REPAIR_INSTRUCTION, DRAFT_DELIMITER_START, DRAFT_DELIMITER_END } from '../v2-prompt-assembly.js';
 
 describe('assembleV2Prompt — section order', () => {
   it('orders sections: universal brain, voice, representation (voice moved ahead of it 20 Dec 2026 for prompt caching), gold standard, domain, working memory, surface contract, final validation', () => {
@@ -178,24 +178,7 @@ describe('a note written inside the draft markers never stays in the draft', () 
   });
 });
 
-describe('unsolicited commentary instructions (30 Dec 2026)', () => {
-  const brain = 'Keep the voice.\n\nAfter every draft, outside the draft markers, add two or three plain lines saying what you did. Never use headers. This is the same separate place as any possible additional point.\n\nProfessional does not mean formal.\n\nIf you think something would make the argument stronger, or the user may want to include something, do not put it in the draft: say so in one line in the separate note after the draft, and let the user decide. Keep the user\'s facts.';
-  it('removes the two commentary instructions and nothing else', () => {
-    const out = withoutCommentaryRules(brain);
-    expect(out).not.toMatch(/two or three plain lines/);
-    expect(out).not.toMatch(/separate note after the draft/);
-    expect(out).toContain('Keep the voice.');
-    expect(out).toContain('Professional does not mean formal.');
-    expect(out).toContain("Keep the user's facts.");
-  });
-  it('is a no-op on a brain that no longer contains them, and on empty input', () => {
-    expect(withoutCommentaryRules('Plain brain.')).toBe('Plain brain.');
-    expect(withoutCommentaryRules(undefined)).toBe('');
-  });
-  it('is applied when the prompt is assembled', () => {
-    const { prompt } = assembleV2Prompt({ universalBrain: brain, effectiveVoice: { text: 'V' }, workingMemory: { included: [] }, surface: 'project_chat', modeHint: 'draft' });
-    expect(prompt).not.toMatch(/two or three plain lines/);
-  });
+describe('draft surface contract (30 Dec 2026)', () => {
   it('the draft surface contract no longer invites additional points outside the markers but still allows a flag after the draft', () => {
     const c = buildSurfaceContract('project_chat', 'draft');
     expect(c).not.toMatch(/possible additional point/);

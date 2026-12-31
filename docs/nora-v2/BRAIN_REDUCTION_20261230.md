@@ -37,7 +37,13 @@ Identity and expertise; discuss versus draft; transforming dictation (all craft 
 
 1. Save `universal_brain_v2` to `universal_brain_v2_backup_<date>` (inactive).
 2. Copy the candidate's `system_prompt` into `universal_brain_v2`.
-3. In `loadV2Sources`, restore the single lookup; delete `withoutCommentaryRules` in `v2-prompt-assembly.js`.
+3. Done 31 Dec 2026: `loadV2Sources` is a single lookup again and `withoutCommentaryRules` is deleted.
 4. Rollback: restore the backup row.
 
 If `universal_brain_v2` is edited before the merge, repeat the build from the new text.
+
+## Promotion record (31 Dec 2026)
+
+Restore point: `universal_brain_v2_backup_20261231` (inactive, 45,713 chars, identical to the previous live `universal_brain_v2`, md5 75bf5818…). The live row now holds the candidate text (43,574 chars, md5 e0cb27e5…). The candidate row is kept.
+
+Roll back the brain: `update ai_instruction_sets set system_prompt = (select system_prompt from ai_instruction_sets where name='universal_brain_v2_backup_20261231') where name='universal_brain_v2' and active;` The code before the merge is main commit `2682fd61`; reverting the merge commit restores it.
