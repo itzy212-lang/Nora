@@ -25,7 +25,6 @@ import { edgeErrorMessage } from '../../utils/edgeError';
 import NoraTyping from '../shared/NoraTyping';
 import { useComposerSpell } from './useComposerSpell';
 import { readProgressReply } from '../../api/progressStream';
-import { inboxEditorialParts } from '../../utils/editorialDraftState.js';
 
 // Added 2026-09-17, same defense-in-depth reasoning as the email
 // query timeout above (and the IndexedDB connection fix before that):
@@ -333,7 +332,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
         }));
 
       // Only inject workingDraft if it is a genuine draft body, not a summary/brief
-      const safeWorkingDraft = !isAuto && typeof workingDraft === 'string' && workingDraft.trim() ? workingDraft : null;
+      const safeWorkingDraft = !isAuto && typeof workingDraft === 'string' && workingDraft.trim() && !isBriefContent(workingDraft) ? workingDraft : null;
 
       const { data: { session: _inboxSession } } = await (sb?.auth.getSession() || Promise.resolve({ data: { session: null } }));
       const contactsForRequest = await getContactsForRequest();
@@ -412,10 +411,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
       // cleanly on the backend (fallback_occurred: false, mode: draft,
       // architecture_version: v2) — this was never a generation failure.
       let reply, draft, explanation;
-      const editorialParts = inboxEditorialParts(data);
-      if (editorialParts) {
-        ({ reply, draft, explanation } = editorialParts);
-      } else if (data.draft) {
+      if (data.draft) {
         draft = data.draft;
         reply = data.reply || '';
         explanation = reply || draft;
@@ -468,7 +464,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
       }
 
       const msgId = Date.now() + 1;
-      const newMsg = { id: msgId, role: 'ely', explanation: explanation?.trim(), draft, missingPoints, draftOperation: data.draftOperation || null };
+      const newMsg = { id: msgId, role: 'ely', explanation: explanation?.trim(), draft, missingPoints };
 
       if (isAuto) {
         setMessages([newMsg]);
@@ -477,7 +473,7 @@ function DraftWithElyOverlay({ email, threadEmails, onSendWithDraft, onUseDraft,
       }
 
       // Only store as workingDraft if it is an actual email draft body, not a brief/summary
-      if (draft && (editorialParts || !isBriefContent(draft))) {
+      if (draft && !isBriefContent(draft)) {
         setWorkingDraft(draft);
         workingDraftRef.current = draft;
         logDiag('draft_ready', { draftLen: (typeof draft === 'string' ? draft : (draft?.body || '')).length });

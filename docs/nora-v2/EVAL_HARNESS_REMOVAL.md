@@ -1,14 +1,9 @@
-# Evaluation harness: must be removed before any merge to main
+# Evaluation harness: removed
 
-Added 30 Dec 2026 on branch `nora-sol-editorial-20261230` for the Nora drafting evaluation. It is preview-only test tooling, not a product feature.
+Added 30 Dec 2026 on branch `nora-sol-editorial-20261230` for the Nora drafting evaluation, and removed on 31 Dec 2026 once the evaluation was finished.
 
-Delete before merging to `main`:
+Removed from the branch: `api/eval-run.js`, `api/lib/eval-variants.js`, `api/lib/eval-diag.js`, `public/eval-runner.html`, `api/lib/__tests__/eval-run-auth.test.js`. The temporary exports in `api/ely-smart.js` that only the harness used were removed too. The frontend plumbing from the abandoned editorial approach (`draftOperation`, `inboxEditorialParts`, `workingDraft` message fields) was removed; the parts that help (sending the current draft as `context.previousDraft`, restoring the last draft when a chat is reopened, clearing the session on delete) stay.
 
-- `api/eval-run.js` (token-protected route; answers 404 unless `EVAL_TOKEN` is set and supplied)
-- `api/lib/eval-variants.js`
-- `public/eval-runner.html`
-- `api/lib/__tests__/eval-run-auth.test.js`
-- The `EVAL_TOKEN` environment variable on the Vercel preview environment
-- Optionally the Supabase tables `eval_cases` and `eval_runs` and the function `eval_clean_html` (they hold test cases built from sent emails and model outputs; keep them until the report is accepted, then remove only with the owner's agreement)
+Kept on purpose: the Supabase tables `eval_cases`, `eval_runs`, `eval_handoffs`, `eval_amends`, the functions `eval_clean_html` and `eval_emails_before`, and the findings reports. They are historical records and are not to be deleted without the owner's authorisation.
 
-The route never returns email text or project content; it writes results to `eval_runs` and returns counts and costs only.
+Still to do, with the owner's authorisation: the `EVAL_TOKEN` environment variable on Vercel is no longer read by anything and can be removed.

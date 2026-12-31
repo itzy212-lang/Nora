@@ -258,8 +258,9 @@ describe('looksLikeAmendmentInstruction gate — requires a confirmed draft, not
 
 describe('extractCurrentDraftState call site — no longer passed raw chat history (state-integrity correction)', () => {
   it('runV2Pipeline calls extractCurrentDraftState with confirmedDraftText, not chatHistory', () => {
-    const idx = source.indexOf('currentDraftState: extractCurrentDraftState(');
-    const line = source.slice(idx, idx + 80);
+    const idx = source.indexOf('currentDraftState: ');
+    const line = source.slice(idx, idx + 120);
+    // 30 Dec 2026: when the draft is sent with the user's turn (numbered) it is left out of memory so it is not given twice.
     expect(line).toContain('extractCurrentDraftState(confirmedDraftText)');
     expect(line).not.toContain('chatHistory');
   });

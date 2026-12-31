@@ -83,8 +83,6 @@ export async function callEly({
     sessionId: data.sessionId || null,
     action: data.action || 'general_answer',
     draftType: data.draftType || 'general',
-    // The editorial operation is authoritative, including a deliberate no-draft response.
-    draftOperation: data.draftOperation || null,
     suggestedActions: data.suggestedActions || [],
     mode: data.mode || mode || null,
     workflowStage: data.workflowStage || workflowStage || null,

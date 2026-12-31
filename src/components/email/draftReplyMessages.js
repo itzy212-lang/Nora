@@ -13,15 +13,13 @@
  */
 export function draftReplyParts(result = {}, splitLocal = () => ({ draft: '' })) {
   const reply = String(result.reply || '').trim();
-  const draft = result.draftOperation ? String(result.draft || '') : String(result.draft || '').trim();
+  const draft = String(result.draft || '').trim();
 
   if (draft) {
     const parts = [{ kind: 'draft', text: draft }];
     if (reply && reply !== draft) parts.push({ kind: 'note', text: reply });
     return parts;
   }
-
-  if (result.draftOperation) return reply ? [{ kind: 'plain', text: reply }] : [];
 
   // No separate draft from the server: older behaviour, the email may be inline in the reply.
   const raw = reply;

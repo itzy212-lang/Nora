@@ -282,7 +282,7 @@ export default function DraftWithEly({ email, threadId, projectId, onUseDraft, o
 
       const newMsgs = parts.map((part) => {
         if (part.kind === 'draft') {
-          const cleanDraft = result.draftOperation ? part.text : cleanSignOff(part.text.trim());
+          const cleanDraft = cleanSignOff(part.text.trim());
           return {
             id: uid(), role: 'ely',
             content: cleanDraft,
